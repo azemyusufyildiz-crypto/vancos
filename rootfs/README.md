@@ -6,10 +6,11 @@ Bios buradan başlatılır; çalıştırılabilirler `dos/` altındadır.
 ```
 rootfs/
 ├── bios        # çekirdek/kabuk ana programı
-├── bootaa64.efi  # UEFI A: AArch64 PE32+ iskeleti
+├── bootaa64.efi  # UEFI A: AArch64 PE32+ ELF yükleyici
 ├── efi/
 │   ├── bootaa64.efi  # ikiz A UEFI kopyası
-│   └── bootx64.efi   # ikiz B UEFI (x86_64 PE32+)
+│   ├── bootx64.efi   # ikiz B UEFI (x86_64 PE32+ ELF yükleyici)
+│   └── kernel        # B'nin uzantısız ELF payload'u (uefi64.elf kopyası)
 ├── dos/
 │   ├── pcomm   # komut işlemcisi
 │   ├── uemacs  # editör

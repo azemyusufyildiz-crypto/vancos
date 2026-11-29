@@ -76,6 +76,8 @@ cp "$ROOT/kernel/x64-compiler/hello64c.c" "$ROOT/rootfs/compat/hello64c.c"
 cp "$ROOT/kernel/x64-compiler/hello64c" "$ROOT/rootfs/compat/hello64c"
 cp "$ROOT/boot/bootaa64.efi" "$ROOT/rootfs/efi/bootaa64.efi"
 cp "$ROOT/kernel/x64/bootx64.efi" "$ROOT/rootfs/efi/bootx64.efi"
+# B UEFI'si ESP'de uzantisiz \kernel ELF'ini arar.
+cp "$ROOT/kernel/x64/uefi64.elf" "$ROOT/rootfs/efi/kernel"
 
 echo "== 12/12 ikiz cekirdek dogrulama =="
 "$ROOT/kernel/compat/uefi.sh"

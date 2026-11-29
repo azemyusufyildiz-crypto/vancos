@@ -1,15 +1,21 @@
 /*
- * boot/efi_main.c -- AArch64 UEFI uygulamasi + ELF64 yukleyici.
+ * boot/efi_main.c -- UEFI uygulamasi + ELF64 yukleyici (A ve B ortak).
  *
  * Harici header kullanilmaz; UEFI 2.x tablo/protokol ofsetleri elle
  * tanimlanir ve derleme aninda dogrulanir. Hedef:
- *   aarch64-unknown-windows-msvc (UEFI AArch64 = Win64 arama kurali).
+ *   aarch64 / x86_64-unknown-windows-msvc (ikisi de Win64 arama kurali).
  *
- * Akis: ConOut -> SimpleFileSystem -> \bios (ELF64 AArch64 ET_EXEC) ->
+ * Akis: ConOut -> SimpleFileSystem -> UCA_BOOT_FILE (uzantisiz ET_EXEC) ->
  *       AllocatePool + PT_LOAD kopyasi -> ExitBootServices -> entry'a dalis.
+ * A: \bios (EM_AARCH64), B: \kernel (EM_X86_64).
  */
 
 #include "elf64.h"
+
+/* ESP'den yüklenecek uzantısız ELF adı. x64 sürümü bunu \kernel yapar. */
+#ifndef UCA_BOOT_FILE
+#define UCA_BOOT_FILE u"\\bios"
+#endif
 
 typedef unsigned char      UINT8;
 typedef unsigned short     UINT16;
@@ -204,7 +210,7 @@ _Static_assert(__builtin_offsetof(EFI_FILE_PROTOCOL, GetInfo) == 0x40,
                "EFI_FILE_PROTOCOL.GetInfo offseti");
 _Static_assert(sizeof(EFI_GUID) == 16, "EFI_GUID 16 bayt olmali");
 
-extern void uefi_jump_to_elf(void *entry, void *base);
+extern void EFIAPI uefi_jump_to_elf(void *entry, void *base);
 
 /* --- yardimcilar -------------------------------------------------------- */
 
@@ -332,10 +338,10 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st)
         say(con, (UINT16 *)u"UCA64: ESP root acilamadi\r\n");
         return EFI_NOT_FOUND;
     }
-    if (root->Open(root, &file, (UINT16 *)u"\\bios", EFI_FILE_MODE_READ,
+    if (root->Open(root, &file, (UINT16 *)UCA_BOOT_FILE, EFI_FILE_MODE_READ,
                    0) != EFI_SUCCESS || file == 0)
     {
-        say(con, (UINT16 *)u"UCA64: \\bios bulunamadi\r\n");
+        say(con, (UINT16 *)u"UCA64: ELF dosyasi bulunamadi\r\n");
         return EFI_NOT_FOUND;
     }
 
@@ -387,7 +393,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st)
 
     if (uca_elf64_load(&io, &img) != 0)
     {
-        say(con, (UINT16 *)u"UCA64: \\bios ELF64 yuklenemedi\r\n");
+        say(con, (UINT16 *)u"UCA64: ELF64 yuklenemedi\r\n");
         boot_free(filedata);
         file->Close(file);
         return EFI_LOAD_ERROR;

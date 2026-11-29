@@ -122,10 +122,40 @@ int main(int argc, char **argv)
                 (unsigned long long)base + entry - lo, entry, lo);
         return 1;
     }
-    if (memcmp(base, mem.data, 4) != 0)
+    /* Entry'nin bulundugu PT_LOAD file offset'iyle kopya ayni olmali.
+       (x64 payload'unda ELF basligiyla .text ayni vaddr'e gelir;usta
+       segment kazanir, bu yuzden base[0] ELF magic olmak zorunda degil.) */
     {
-        fprintf(stderr, "test_elf_loader: segment kopyasi yanlis\n");
-        return 1;
+        int found = 0;
+        unsigned long long fo = 0, dst = 0, n = 0;
+        for (i = 0; i < phnum; i++)
+        {
+            const unsigned char *ph = mem.data + rd64(hdr + 32) + i * 56;
+            unsigned long long v = rd64(ph + 16);
+            unsigned long long fsz = rd64(ph + 32);
+            if (rd32(ph) == 1 && entry >= v && entry < v + fsz)
+            {
+                /* Ust uste binen segmentlerde son kopya kazanir. */
+                fo = rd64(ph + 8) + (entry - v);
+                dst = entry - lo;
+                n = 4;
+                if (fo + n > mem.size)
+                {
+                    n = mem.size - fo;
+                }
+                if (dst + n > img.size)
+                {
+                    n = img.size - dst;
+                }
+                found = 1;
+            }
+        }
+        if (!found || n == 0 ||
+            memcmp(base + dst, mem.data + fo, (size_t)n) != 0)
+        {
+            fprintf(stderr, "test_elf_loader: entry segment kopyasi yanlis\n");
+            return 1;
+        }
     }
     /* Son PT_LOAD'in bss kismi sifirlanmis olmali. */
     {
@@ -147,14 +177,19 @@ int main(int argc, char **argv)
         return 1;
     }
     mem.data[1] = 'E';
-    mem.data[18] = 62;            /* e_machine = x86_64 */
-    mem.data[19] = 0;
+    /* Hedef makine disindaki bir ELF mutlaka reddedilmeli. */
+    {
+        unsigned short wrong = (UCA_ELF_MACHINE == UCA_EM_X86_64)
+                               ? UCA_EM_AARCH64 : UCA_EM_X86_64;
+        mem.data[18] = (unsigned char)(wrong & 0xFFU);
+        mem.data[19] = (unsigned char)(wrong >> 8);
+    }
     if (uca_elf64_load(&io, &img) == 0)
     {
-        fprintf(stderr, "test_elf_loader: x86_64 ELF kabul edildi\n");
+        fprintf(stderr, "test_elf_loader: yanlis makine kabul edildi\n");
         return 1;
     }
-    mem.data[18] = hdr[18];       /* geri: 183 (EM_AARCH64) */
+    mem.data[18] = hdr[18];       /* geri: hedef makine */
     mem.data[19] = hdr[19];
     mem.data[16] = 3;             /* e_type = ET_DYN */
     mem.data[17] = 0;
@@ -166,6 +201,6 @@ int main(int argc, char **argv)
 
     free(base);
     free(mem.data);
-    printf("elf64: ET_EXEC/AArch64 yukleme + bss + red testleri OK\n");
+    printf("elf64: ET_EXEC yukleme + bss + makine/red testleri OK\n");
     return 0;
 }

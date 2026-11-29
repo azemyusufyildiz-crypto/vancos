@@ -177,6 +177,8 @@ Mimari ayrıntıları `kernel/README.md`, tek komutluk derleme `kernel/build.sh`
   `boot/bootaa64.efi` (PE32+, Machine=0xAA64, Subsystem=10).
 - **Çekirdek B (x86_64):** çalışan sistem `kernel/ucx64.vhd` (PDOS); UEFI
   girişi `kernel/x64/bootx64.efi` (PE32+, Machine=0x8664, Subsystem=10).
+  Artık PE iskeleti değil: ESP'den uzantısız `\kernel` ELF'ini okuyup
+  PT_LOAD + bss yükler, ExitBootServices sonrası entry'a dallar.
   Ayrıca ARM host'ta çapraz derlenen `kernel/x64/kernel.elf` var; PVH ile
   long mode'a geçip **iki** gömülü ELF64'ü ring3'te çalıştırıyor
   (`write`/`exit`), PIT ile round-robin zamanlayıcı yapıyor.
@@ -298,9 +300,10 @@ Sınır: x64 sanallaştırılmış çalışır. A ve B artık **aynı syscall nu
 `compat/ucbridge` ARM64 host'ta bu frame'leri gerçek host syscall'lerine
 çeviriyor, `pcomm bridge` komutu testi çalıştırıyor. `fork`/`exec`/`wait`
 köprü üzerinden taşınmaz (-1); B çekirdeği bunları yerel uygular.
-`boot/` tarafında UEFI ELF64 yükleyici var: ESP'den `\bios` okunur, ET_EXEC /
-EM_AARCH64 doğrulanır, PT_LOAD + bss yüklenir, ExitBootServices sonrası
-entry'a dallanır. Host testi `boot/test.sh` gerçek ELF üzerinde çalışır.
+`boot/` tarafında A ve B'nin paylaştığı UEFI ELF64 yükleyici var: A ESP'den
+`\bios` (EM_AARCH64), B `\kernel` (EM_X86_64) okur; ET_EXEC doğrulanır,
+PT_LOAD + bss yüklenir, ExitBootServices sonrası entry'a dallanır. Host testi
+`boot/test.sh` iki gerçek ELF üzerinde çalışır; donanım/OVMF boot testi yok.
 Süreçler ayrı CR3 ile izole; RAM fs, dosya syscall'leri, PIE ASLR,
 heap/fork/exec/wait ve kasıtlı #PF izolasyon testi var.
 

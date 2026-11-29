@@ -67,8 +67,9 @@ süreç/dosya düzeyindedir; paylaşılan syscall ABI yoktur.
   frame'leri gerçek syscall'lere çevirir; `pcomm bridge` testi çalıştırır.
   x64 çekirdeği `UC_SYS_*` sabitlerini doğrudan kullanır.
 - UEFI: `kernel/x64/bootx64.efi` → PE32+ x86_64, `Machine=0x8664`, `Subsystem=10`.
-  A tarafı `boot/bootaa64.efi` artık ESP'den `bios` ELF'ini yükleyip
-  çalıştırıyor (`boot/test.sh` host testiyle doğrulanır; donanım testi yok).
+  B tarafı ESP'den uzantısız `kernel` ELF'ini (`uefi64.elf`) yükleyip
+  çalıştırıyor; A tarafı `boot/bootaa64.efi` aynı kaynak kodu `bios` ELF'iyle
+  kullanıyor (`boot/test.sh` iki host testiyle doğrulanır; donanım testi yok).
 
 ## ARM üzerinde x64 derleyici
 
@@ -112,9 +113,9 @@ rootfs/test.sh         # ARM64 uygulamaları + köprü komutları
   Disk yazma mevcut dosya içine overwrite ile sınırlı; büyüme/yeni dosya/alt
   dizin yok; USB/görüntü/ağ sürücüsü yok. VHD'deki PDOS ayrı,
   daha eksiksiz bir B çekirdeği.
-- ARM64 UEFI `bootaa64.efi` ESP'den `\bios` ELF'ini yükler (`boot/test.sh` host
-  testi geçer); x64 `bootx64.efi` ise hâlâ PE iskeleti, x64 boot PVH/QEMU
-  `-kernel` ile yapılır. Gerçek donanım boot testi bu cihazda yok.
+- UEFI: `bootaa64.efi` ESP'den `\bios`, `bootx64.efi` uzantısız `\kernel`
+  ELF'ini yükler (`boot/test.sh` iki host testi geçer). Gerçek donanım/OVMF
+  boot testi bu cihazda yok; x64 sistem boot'u PVH/QEMU `-kernel` ile yapılır.
 - A↔B paylaşılan ABI (48/24 bayt CRC frame) ve `pcomm bridge` var; ancak
   `fork`/`exec`/`wait` tünellenmez, gerçek paylaşımlı bellek/IPC yok.
 - `cc64 -arm64` tamsayı altkümede gerçek AArch64 assembly üretir

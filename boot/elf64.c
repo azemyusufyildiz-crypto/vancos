@@ -1,8 +1,8 @@
 #include "elf64.h"
 
-/* UEFI icin kucuk ELF64 yukleyici: ET_EXEC / EM_AARCH64 / PT_LOAD.
+/* UEFI icin kucuk ELF64 yukleyici: ET_EXEC / UCA_ELF_MACHINE / PT_LOAD.
    Segmentleri tek bir contiguous pool'a yukler, bss'i sifirlar ve
-   girdi noktasini base goreli olarak dondurur. */
+   girdi noktasini base goreli olarak dondurur. A/B ayni kaynak kodu kullanir. */
 
 static int hdr_ok(const struct uca_ehdr *h)
 {
@@ -17,7 +17,7 @@ static int hdr_ok(const struct uca_ehdr *h)
     {
         return 0;
     }
-    if (h->e_type != UCA_ET_EXEC || h->e_machine != UCA_EM_AARCH64 ||
+    if (h->e_type != UCA_ET_EXEC || h->e_machine != UCA_ELF_MACHINE ||
         h->e_phentsize != UCA_PHDR_SIZE || h->e_phnum == 0 ||
         h->e_phnum > 16)
     {

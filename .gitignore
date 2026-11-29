@@ -23,6 +23,8 @@ rootfs/arm64test
 rootfs/arm64moretest
 ucbridge
 test_elf_loader
+test_elf_loader_x64
+rootfs/efi/kernel
 compat/ucabi_check.o
 
 # Geçici / günlük dosyalar

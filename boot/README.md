@@ -1,17 +1,17 @@
-# `boot/` -- AArch64 UEFI iskeleti
+# `boot/` -- UEFI ELF yükleyici (A + B ortak kaynak)
 
 Bu dizin, PDOS UCA64 ağacının **dışına dokunmadan** oluşturulmuş bağımsız bir
-UEFI uygulama iskeletidir. Tek yürütülebilir çıktı **`bootaa64.efi`**
-(uzantı `.efi`, `.exe` değil).
+UEFI uygulamasıdır. A çıktısı **`bootaa64.efi`**; B çıktısı aynı kaynak kodun
+x86_64 derlemesi olan `kernel/x64/bootx64.efi` (uzantı `.efi`, `.exe` değil).
 
 ## Üretilenler
 
 | Dosya | Açıklama |
 |---|---|
-| `efi_main.c` | UEFI tabloları, SimpleFileSystem, ELF yükleme akışı; harici header yok |
-| `elf64.h` / `elf64.c` | ET_EXEC / EM_AARCH64 ELF64 yükleyici (PT_LOAD + bss) |
-| `elf_jump.S` | `ExitBootServices` sonrası ELF entry’ına dalan AArch64 kodu |
-| `test_elf_loader.c` / `test.sh` | Gerçek `generic/bios` ELF’i üzerinde host testi + PE doğrulaması |
+| `efi_main.c` | UEFI tabloları, SimpleFileSystem, ELF yükleme akışı; harici header yok. `UCA_BOOT_FILE` / `UCA_ELF_MACHINE` ile A/B'ye uyarlanır |
+| `elf64.h` / `elf64.c` | ET_EXEC / hedef makine ELF64 yükleyici (PT_LOAD + bss) |
+| `elf_jump.S` | `ExitBootServices` sonrası ELF entry’ına dalan AArch64 kodu (x64 karşılığı `kernel/x64/efi_jump.S`) |
+| `test_elf_loader.c` / `test.sh` | Gerçek AArch64 `generic/bios` ve x86_64 `uefi64.elf` üzerinde host testi + PE doğrulaması |
 | `build.sh` | Derleme + PE doğrulama betiği (çalıştırılabilir) |
 | `lld-link.rsp` | `lld-link` argümanları (`/subsystem:efi_application`, `/entry:efi_main`, `/nodefaultlib`, `/machine:arm64`, `/base:0x400000`) |
 | `efi_main.o`, `elf64.o`, `elf_jump.o` | COFF ARM64 ara dosyalar |
@@ -28,11 +28,13 @@ Doğrulanmış özellikler:
   `OutputString`, `blr x8` çağrısını üretiyor (UEFI tablo ofsetleri doğru)
 
 Uygulama artık UEFI konsoluna başlangıç satırı yazıyor, ESP kökünde
-`\bios` dosyasını `SimpleFileSystemProtocol` ile açıyor, ELF64 başlığını
-doğruluyor (ET_EXEC, EM_AARCH64), `PT_LOAD` segmentlerini `AllocatePool`
-ile yükleyip bss’i sıfırlıyor, `ExitBootServices` çağrısından sonra
-`uefi_jump_to_elf` ile girdi noktasına dalıyor. Hata durumunda konsola
-mesaj basıp uygun `EFI_STATUS` döndürüyor.
+`\bios` (A) / `\kernel` (B) dosyasını `SimpleFileSystemProtocol` ile açıyor,
+ELF64 başlığını doğruluyor (ET_EXEC, EM_AARCH64 / EM_X86_64), `PT_LOAD`
+segmentlerini `AllocatePool` ile yükleyip bss’i sıfırlıyor,
+`ExitBootServices` çağrısından sonra `uefi_jump_to_elf` ile girdi noktasına
+dalıyor. Hata durumunda konsola mesaj basıp uygun `EFI_STATUS` döndürüyor.
+B payload'u `kernel/x64/uefi64.elf` `-fPIE` ile derlenir; yükleyici ET_EXEC'u
+rastgele pool'a taşıdığı için RIP-relative erişim zorunludur.
 
 `LoadImage`/`StartImage` kullanılmıyor: onlar PE/COFF bekler, bizim
 `bios` dosyamız uzantısız ELF64 olduğu için doğrudan dallanma gerekli.

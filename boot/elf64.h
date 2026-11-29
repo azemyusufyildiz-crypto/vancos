@@ -8,6 +8,11 @@
 #define UCA_ELFDATA2LSB  1
 #define UCA_ET_EXEC      2
 #define UCA_EM_AARCH64   183
+#define UCA_EM_X86_64     62
+/* Varsayilan AArch64; x64 UEFI derlemesi -DUCA_ELF_MACHINE=62 kullanir. */
+#ifndef UCA_ELF_MACHINE
+#define UCA_ELF_MACHINE  UCA_EM_AARCH64
+#endif
 #define UCA_PT_LOAD      1
 #define UCA_EHDR_SIZE    64
 #define UCA_PHDR_SIZE    56
