@@ -279,6 +279,17 @@ değil** `win[i]` penceresine göre kurmalı; aksi halde boot'ta ilk süreçler
 #PF alır (5/5 test geçti). Entropi PIT ch0 latch okumasından gelir; QEMU'da
 çalıştırmalar arası değişir ama aynı çıkması da olası (kriptografik değil).
 
+Kendi x64 çekirdeğinde gerçek disk yolu da var: ATA PIO (IDE primary master,
+28-bit LBA) + tek bölümlü salt-okunur FAT16 kök dizini. `disk.img`
+`mformat -i disk.img -4` ile üretilir (`-F` FAT32 verir, doğrulamayı bozar),
+`DISK.TXT` kök dizinde açılır; `open/read/close/lseek` RAM fs'e ek olarak
+diskten de okur ve `exec` disk fallback kullanır. `cc64` artık `-arm64`
+seçeneğiyle **gerçek AArch64 assembly** üretiyor: lexer/parser/MCL aynen
+kalır, son metin katmanı MCL opcode'larını AArch64'e çevirir; tamsayı altküme
+(aritmetik, yerel değişken, döngü, karşılaştırma, çağrı, bölme/mod, string
+tablosu) native ELF olarak derlenip çalıştırılıyor (`rootfs/arm64test.sh`).
+Float/SIMD, DLL import'ları ve raw x86/Win64 parçaları henüz çevrilmiyor.
+
 Sınır: x64 sanallaştırılmış çalışır. A ve B artık **aynı syscall numaralarını**
 (`compat/ucabi.h`) ve 48/24 baytlık CRC'li frame protokolünü paylaşıyor;
 `compat/ucbridge` ARM64 host'ta bu frame'leri gerçek host syscall'lerine
@@ -294,12 +305,13 @@ heap/fork/exec/wait ve kasıtlı #PF izolasyon testi var.
 
 - **Süreç izolasyonu / bellek koruması:** kendi x64 çekirdeğinde U/S sayfa
   ayrımı, ring3, IDT, PIT, 4 süreğe kadar round-robin, süreç başına CR3,
-  `brk` heap, `fork`/`exec`/`wait`, RAM fs'den `open`/`read`/`close`, PIE ASLR
-  ve kasıtlı ihlalde #PF var. Ama gerçek disk dosya sistemi yok (RAM fs
-  build sırasında gömülü); ARM tarafı hâlâ userspace ELF'ler.
-- **Sürücüler:** UEFI ELF yükleyici var ama disk/USB/görüntü sürücüsü yok.
-- **ARM64 kod üreten derleyici:** `cc64` x64 asm üretiyor; gerçek self-hosting
-  için ARM64 backend gerekir (en büyük uzun vadeli iş).
+  `brk` heap, `fork`/`exec`/`wait`, RAM fs + FAT16 disk, PIE ASLR ve kasıtlı
+  ihlalde #PF var. Disk salt okunur, alt dizin yok; yazma desteği yok.
+- **Sürücüler:** UEFI ELF yükleyici ve ATA PIO/FAT16 okuma var; USB/görüntü/
+  ağ sürücüsü yok.
+- **ARM64 kod üreten derleyici:** `cc64 -arm64` tamsayı altküme için gerçek
+  AArch64 üretiyor ve native testten geçiyor; float/SIMD, DLL import'ları ve
+  Win64 callback/shadow-space kuralları eksik. Self-hosting henüz yok.
 - **ARM64 tarafında gerçek donanım önyüklemesi:** UEFI ELF yükleyici kod ve
   host testi düzeyinde doğrulandı; EDK2 firmware / donanım yokluğundan gerçek
   boot testi yapılamadı. ARM64 çekirdek hâlâ Termux içinden başlatılıyor.

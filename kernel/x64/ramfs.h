@@ -2,7 +2,7 @@
 #define UCA64_X64_RAMFS_H
 
 #define RAMFS_NAME_MAX 16
-#define RAMFS_MAX_FILES 5
+#define RAMFS_MAX_FILES 6
 
 struct ramfs_file
 {

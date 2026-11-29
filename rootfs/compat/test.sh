@@ -20,6 +20,9 @@ python3 ./x64probe.py
 echo "== kendi x64 ELF'imiz (PVH -> long mode) =="
 ./x64longboot.sh
 
+echo "== x64 ATA PIO + FAT16 disk =="
+./x64diskboot.sh
+
 echo "== paylasilan A<->B syscall ABI =="
 ../../compat/ucabi.sh
 

@@ -82,6 +82,9 @@ qemu-x86_64 ./hello64c           # ARM host üzerinde çalıştırma
 
 `pcomm` içinden: `x64cc -o compat/deneme64 compat/hello64c.c` → `x64 compat/deneme64`.
 
+ARM64 hedefi için `cc64 -arm64 -s dosya.c` MCL'yi korur, son katmanı
+AArch64 assembly olarak yazar; tamsayı altküme native testi `rootfs/arm64test.sh`.
+
 ## Kabuk komutları (pcomm)
 
 ```
@@ -102,13 +105,17 @@ rootfs/test.sh         # ARM64 uygulamaları + köprü komutları
 ## Dürüst sınırlar
 
 - x64 donanımda değil, **QEMU'da sanallaştırılmış** çalışır.
-- Kendi x64 `kernel.elf`'imiz long mode'a geçip **ring3'te üç süreç çalıştırıyor**
-  (`write`/`exit`), PIT ile preemptive round-robin ve süreç başına `CR3` ile
-  **adres uzayı izolasyonu** yapıyor; `getpid`/`gettick`/`brk` ve
-  `fork`/`exec`/`wait` var. Ama ELF'ler hâlâ kernel içine gömülü; dosya
-  sistemli ELF yükleme, sürücü/disk ve paylaşılan A↔B ABI yok. VHD'deki PDOS
-  ayrı, daha eksiksiz bir B çekirdeği.
-- UEFI görüntüleri konsola mesaj basan iskeletler; ELF yükleyici yok.
-  ARM64 donanım önyüklemesi bu cihazda test edilemedi.
-- İki çekirdek arasında bellek/sistem çağrısı paylaşımı yok; veri alışverişi
-  dosya ve terminal üzerinden.
+- Kendi x64 `kernel.elf`'imiz long mode'a geçip ring3'te süreçleri çalıştırır;
+  PIT ile preemptive round-robin, süreç başına `CR3`, `getpid`/`gettick`/`brk`,
+  `fork`/`exec`/`wait`, RAM fs ve salt-okunur FAT16 disk (`open`/`read`/
+  `close`/`lseek`, `exec` disk fallback), PIE ASLR ve #PF izolasyon testi var.
+  Disk yazma/alt dizin yok; USB/görüntü/ağ sürücüsü yok. VHD'deki PDOS ayrı,
+  daha eksiksiz bir B çekirdeği.
+- ARM64 UEFI `bootaa64.efi` ESP'den `\bios` ELF'ini yükler (`boot/test.sh` host
+  testi geçer); x64 `bootx64.efi` ise hâlâ PE iskeleti, x64 boot PVH/QEMU
+  `-kernel` ile yapılır. Gerçek donanım boot testi bu cihazda yok.
+- A↔B paylaşılan ABI (48/24 bayt CRC frame) ve `pcomm bridge` var; ancak
+  `fork`/`exec`/`wait` tünellenmez, gerçek paylaşımlı bellek/IPC yok.
+- `cc64 -arm64` tamsayı altkümede gerçek AArch64 assembly üretir
+  (`rootfs/arm64test.sh` native testi geçer); float/SIMD ve Win64 import'ları
+  henüz desteklenmez.

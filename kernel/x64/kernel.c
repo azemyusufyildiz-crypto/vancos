@@ -2,6 +2,7 @@
    ARM host üzerinden clang --target=x86_64 ile cross-derlenir. */
 
 #include "ramfs.h"
+#include "diskfs.h"
 #include "../../compat/ucabi.h"   /* A ve B ile paylasilan syscall numalari */
 
 extern void enter_user(unsigned long entry, unsigned long rsp);
@@ -62,6 +63,9 @@ struct idtr
 struct fdent
 {
     int file;                    /* RAM fs dizin indeksi, -1 = kapali */
+    int disk;                    /* 1 = FAT16 disk dosyasi */
+    unsigned long disk_cluster;  /* disk dosyasinin ilk kumesi */
+    unsigned long disk_size;     /* disk dosyasinin bayt uzunlugu */
     unsigned long off;           /* dosya icindeki konum */
 };
 
@@ -263,6 +267,9 @@ static void paging_init(void)
         for (j = 0; j < MAX_FDS; j++)
         {
             procs[i].fds[j].file = -1;
+            procs[i].fds[j].disk = 0;
+            procs[i].fds[j].disk_cluster = 0;
+            procs[i].fds[j].disk_size = 0;
             procs[i].fds[j].off = 0;
         }
     }
@@ -362,19 +369,25 @@ static int load_user_elf(const unsigned char *elf, unsigned long size,
     return 0;
 }
 
-/* RAM fs uzerinden isimle ELF yukleme (exec ve boot icin ortak yol). */
+/* Isimle ELF yukleme: önce gömülü RAM fs, sonra gerçek FAT16 disk. */
 static int load_named_elf(const char *name, unsigned long *entry_out,
                           unsigned long phys_off, unsigned long vbase)
 {
     unsigned int idx;
     unsigned long len = kstrlen(name);
+    const unsigned char *data;
+    unsigned long size;
 
-    if (ramfs_lookup(name, len, &idx) != 0)
+    if (ramfs_lookup(name, len, &idx) == 0)
     {
-        return -1;
+        return load_user_elf(ramfs_data(idx), ramfs_size(idx), entry_out,
+                             phys_off, vbase);
     }
-    return load_user_elf(ramfs_data(idx), ramfs_size(idx), entry_out,
-                         phys_off, vbase);
+    if (diskfs_ready() && diskfs_load_elf(name, len, &data, &size) == 0)
+    {
+        return load_user_elf(data, size, entry_out, phys_off, vbase);
+    }
+    return -1;
 }
 
 /* fork sonrasi child, ebeveynin sanal tabanini miras alir; buna karsi
@@ -624,11 +637,12 @@ static void syscall_init(void)
    4  = gettick()                -> PIT tick sayisi
    5  = brk(addr)                -> yeni sinir / mevcut sinir (addr=0)
    6  = fork()                   -> cocukta 0, ebeveynde cocuk pid
-   7  = exec(name, len)          -> RAM fs'deki ELF ile sureci degistir
+   7  = exec(name, len)          -> RAM fs/disk ELF ile sureci degistir
    8  = wait(pid)                -> cocugun cikis kodu
-   9  = open(name, len, flags)   -> RAM fs dosya tanimlayicisi
+   9  = open(name, len, flags)   -> RAM fs/disk dosya tanimlayicisi
    10 = read(fd, buf, len)       -> okunan bayt sayisi
    11 = close(fd)
+   12 = lseek(fd, off, whence=0)
    60 = exit(code) */
 long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
                   unsigned long a4, unsigned long nr)
@@ -723,24 +737,37 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         }
         return (long)ci;
     }
-    if (nr == UC_SYS_EXEC)                  /* exec(name, len) - RAM fs */
+    if (nr == UC_SYS_EXEC)                  /* exec(name, len) - RAM fs/disk */
     {
         unsigned int idx;
         unsigned long saved, entry = 0;
+        const unsigned char *elf_data = 0;
+        unsigned long elf_size = 0;
         int rc;
 
         if (!user_range_ok(current, a1, a2))
         {
             return -1;
         }
-        if (ramfs_lookup((const char *)a1, a2, &idx) != 0)
+        if (ramfs_lookup((const char *)a1, a2, &idx) == 0)
+        {
+            elf_data = ramfs_data(idx);
+            elf_size = ramfs_size(idx);
+        }
+        else if (diskfs_ready() &&
+                 diskfs_load_elf((const char *)a1, a2,
+                                 &elf_data, &elf_size) == 0)
+        {
+            /* diskden okunan ELF kernel tamponunda (kimlik eslemeli) */
+        }
+        else
         {
             return -1;
         }
 
         saved = read_cr3();
         load_cr3(boot_cr3);
-        rc = load_user_elf(ramfs_data(idx), ramfs_size(idx), &entry,
+        rc = load_user_elf(elf_data, elf_size, &entry,
                            current->phys_off, current->vbase);
         prepare_user_stack(ARGV_BASE, "exec", current->phys_off,
                            current->vbase);
@@ -777,26 +804,44 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         current->state = 2;
         sched_iret(next_frame(0));
     }
-    if (nr == UC_SYS_OPEN)                  /* open(name, len, flags) - RAM fs */
+    if (nr == UC_SYS_OPEN)           /* open(name, len, flags) - RAM fs/disk */
     {
         unsigned int idx, fd;
+        struct diskfs_file df;
 
         if (!user_range_ok(current, a1, a2) || a2 == 0 || a3 != 0)
         {
             return -1;
         }
-        if (ramfs_lookup((const char *)a1, a2, &idx) != 0)
+        for (fd = 0; fd < MAX_FDS; fd++)
+        {
+            if (current->fds[fd].file < 0 && !current->fds[fd].disk)
+            {
+                break;
+            }
+        }
+        if (fd == MAX_FDS)
         {
             return -1;
         }
-        for (fd = 0; fd < MAX_FDS; fd++)
+        if (ramfs_lookup((const char *)a1, a2, &idx) == 0)
         {
-            if (current->fds[fd].file < 0)
-            {
-                current->fds[fd].file = (int)idx;
-                current->fds[fd].off = 0;
-                return (long)fd;
-            }
+            current->fds[fd].file = (int)idx;
+            current->fds[fd].disk = 0;
+            current->fds[fd].disk_cluster = 0;
+            current->fds[fd].disk_size = 0;
+            current->fds[fd].off = 0;
+            return (long)fd;
+        }
+        if (diskfs_ready() &&
+            diskfs_lookup((const char *)a1, a2, &df) == 0)
+        {
+            current->fds[fd].file = -1;
+            current->fds[fd].disk = 1;
+            current->fds[fd].disk_cluster = df.cluster;
+            current->fds[fd].disk_size = df.size;
+            current->fds[fd].off = 0;
+            return (long)fd;
         }
         return -1;
     }
@@ -804,15 +849,41 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
     {
         unsigned long fd = a1, n, size, off;
         const unsigned char *data;
+        struct diskfs_file df;
+        long got;
 
-        if (fd >= MAX_FDS || current->fds[fd].file < 0 ||
-            !user_range_ok(current, a2, a3))
+        if (fd >= MAX_FDS || !user_range_ok(current, a2, a3) ||
+            (current->fds[fd].file < 0 && !current->fds[fd].disk))
         {
             return -1;
         }
+        off = current->fds[fd].off;
+        if (current->fds[fd].disk)
+        {
+            df.cluster = current->fds[fd].disk_cluster;
+            df.size = current->fds[fd].disk_size;
+            size = df.size;
+            if (off >= size)
+            {
+                return 0;
+            }
+            n = size - off;
+            if (n > a3)
+            {
+                n = a3;
+            }
+            /* syscall sirasinda CR3 bu surecin: a2 sanal adresi diskfs
+               icinden dogrudan yazilabilir. */
+            got = diskfs_read(&df, off, (void *)a2, n);
+            if (got < 0)
+            {
+                return -1;
+            }
+            current->fds[fd].off = off + (unsigned long)got;
+            return got;
+        }
         data = ramfs_data((unsigned int)current->fds[fd].file);
         size = ramfs_size((unsigned int)current->fds[fd].file);
-        off = current->fds[fd].off;
         if (off >= size)
         {
             return 0;
@@ -830,13 +901,36 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
     {
         unsigned long fd = a1;
 
-        if (fd >= MAX_FDS || current->fds[fd].file < 0)
+        if (fd >= MAX_FDS ||
+            (current->fds[fd].file < 0 && !current->fds[fd].disk))
         {
             return -1;
         }
         current->fds[fd].file = -1;
+        current->fds[fd].disk = 0;
+        current->fds[fd].disk_cluster = 0;
+        current->fds[fd].disk_size = 0;
         current->fds[fd].off = 0;
         return 0;
+    }
+    if (nr == UC_SYS_LSEEK)            /* lseek(fd, off, whence=0) */
+    {
+        unsigned long fd = a1, size;
+
+        if (fd >= MAX_FDS || a3 != 0 ||
+            (current->fds[fd].file < 0 && !current->fds[fd].disk))
+        {
+            return -1;
+        }
+        size = current->fds[fd].disk ? current->fds[fd].disk_size
+                                     : ramfs_size(
+                                           (unsigned int)current->fds[fd].file);
+        if (a2 > size)
+        {
+            return -1;
+        }
+        current->fds[fd].off = a2;
+        return (long)a2;
     }
     if (nr == UC_SYS_EXIT)                 /* exit(code) */
     {
@@ -893,7 +987,15 @@ void kernel_main(void)
     syscall_init();
     paging_init();               /* boot CR3 aktifken sayfa tablolarini kur */
     ramfs_init();
-    serial_puts("RAMFS ready: 4 files\r\n");
+    serial_puts("RAMFS ready: 5 files\r\n");
+    if (diskfs_init() == 0)
+    {
+        serial_puts("DISKFS ready: FAT16 root\r\n");
+    }
+    else
+    {
+        serial_puts("DISKFS: no disk\r\n");
+    }
     serial_puts("ASLR vbase:\r\n");
     for (slot = 0; slot < MAX_PROCS; slot++)
     {

@@ -44,7 +44,10 @@ echo "== paylasilan A<->B ABI (pcomm uzerinden) =="
 printf 'pcomm\nbridge\nexit\nexit\n' | timeout 60 ./bios 2>&1 \
   | grep -E 'ucabi: A<->B protokolu OK'
 
-# cc64 testi bu dosyalari uretir; temiz birak.
-rm -f bcclib.asm con ../sdk/hello.asm
+echo "== cc64 ARM64 backend (native) =="
+./arm64test.sh
+
+# cc64 testleri bu dosyalari uretir; temiz birak.
+rm -f bcclib.asm con ../sdk/hello.asm arm64tiny.asm arm64call.asm arm64more.asm
 
 echo "Test tamam."

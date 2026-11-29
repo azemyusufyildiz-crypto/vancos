@@ -58,11 +58,12 @@ void _start(void)
                        : "userprog2: RAMFS read BAD\n",
             n == 14 ? 25 : 26);
 
-    /* fork/exec/wait: cocuk userprog'u exec eder, ebeveyin kodunu bekler. */
+    /* fork/exec/wait: cocuk userdisk'i exec eder (FAT16 disk testi),
+       ebeveyn cikis kodunu bekler. Disk yoksa userdisk yine 0 ile cikar. */
     pid = u_fork();
     if (pid == 0)
     {
-        u_exec("userprog", 8);
+        u_exec("userdisk", 8);
         u_exit(9);                /* exec basarisiz olursa */
     }
     code = u_wait(pid);

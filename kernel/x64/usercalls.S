@@ -133,3 +133,12 @@ u_close:
     syscall
     ret
 .size u_close, . - u_close
+
+.global u_lseek
+.type u_lseek, @function
+u_lseek:
+    /* RDI=fd, RSI=off, RDX=whence (0) */
+    movl $12, %eax
+    syscall
+    ret
+.size u_lseek, . - u_lseek

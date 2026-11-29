@@ -1,0 +1,33 @@
+#!/bin/bash
+# Gerçek IDE/FAT16 disk yolu: QEMU'ya raw imaj verilir, çekirdek ATA PIO
+# ile okur, userdisk dosyayı açar/okur/lseek yapar ve ebeveyn wait alır.
+set -e
+cd "$(dirname "$0")"
+
+if [ ! -f ../x64/disk.img ]; then
+    echo "HATA: ../x64/disk.img yok (kernel/x64/build.sh çalıştır)" >&2
+    exit 1
+fi
+
+out=$(timeout 15 qemu-system-x86_64 \
+      -kernel ../x64/kernel.elf -m 128 -nographic -no-reboot \
+      -drive file=../x64/disk.img,format=raw,if=ide,index=0 2>&1 || true)
+
+check() {
+    if ! printf '%s\n' "$out" | grep -q "$1"; then
+        printf '%s\n' "$out"
+        echo "HATA: $2" >&2
+        exit 1
+    fi
+}
+
+check 'UCA64 x64 kernel: boot OK' 'x64 boot başarısız'
+check 'DISKFS ready: FAT16 root' 'ATA/FAT16 sürücüsü diski tanımadı'
+check 'userdisk: open DISK.TXT' 'FAT16 kök dizin araması başarısız'
+check 'UCA64 disk OK' 'disk dosyasının içeriği okunamadı'
+check 'userdisk: DISKFS read OK' 'disk read syscall zinciri başarısız'
+check 'userdisk: lseek OK' 'lseek syscall zinciri başarısız'
+check 'exec OK' 'disk ELF exec başarısız'
+check 'userprog2: wait OK' 'disk child cikis kodu alınamadı'
+
+echo "x64 ATA PIO + FAT16 disk testi OK"

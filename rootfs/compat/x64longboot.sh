@@ -16,7 +16,7 @@ if ! printf '%s\n' "$out" | grep -q 'isolated CR3'; then
     echo "HATA: surec bazli CR3 izolasyonu bulunamadi" >&2
     exit 1
 fi
-if ! printf '%s\n' "$out" | grep -q 'RAMFS ready: 4 files'; then
+if ! printf '%s\n' "$out" | grep -q 'RAMFS ready: 5 files'; then
     printf '%s\n' "$out"
     echo "HATA: RAM fs kurulmadi" >&2
     exit 1

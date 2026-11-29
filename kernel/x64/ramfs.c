@@ -8,6 +8,7 @@
 extern unsigned char _binary_userprog_start[], _binary_userprog_end[];
 extern unsigned char _binary_userprog2_start[], _binary_userprog2_end[];
 extern unsigned char _binary_userbad_start[], _binary_userbad_end[];
+extern unsigned char _binary_userdisk_start[], _binary_userdisk_end[];
 extern unsigned char _binary_banner_txt_start[], _binary_banner_txt_end[];
 
 static struct ramfs_file files[RAMFS_MAX_FILES];
@@ -38,6 +39,7 @@ void ramfs_init(void)
     add("userprog", _binary_userprog_start, _binary_userprog_end);
     add("userprog2", _binary_userprog2_start, _binary_userprog2_end);
     add("userbad", _binary_userbad_start, _binary_userbad_end);
+    add("userdisk", _binary_userdisk_start, _binary_userdisk_end);
     add("banner", _binary_banner_txt_start, _binary_banner_txt_end);
 }
 
