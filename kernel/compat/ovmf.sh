@@ -1,14 +1,14 @@
 #!/bin/bash
 # Gercek OVMF firmware ile x64 UEFI boot testi.
-# ESP: EFI/BOOT/BOOTX64.EFI + uzantisiz \kernel (uefi64.elf).
-# Payload COM1'e "VancOs x64 UEFI ELF payload OK" yazdikca basarili.
+# ESP: EFI/BOOT/BOOTX64.EFI + uzantisiz \kernel (gercek kernel.elf).
+# Basari olcutu: UEFI loader mesaji + gerçek cekirdegin COM1 "boot OK" mesaji.
 set -e
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 
 EFI="$ROOT/x64/bootx64.efi"
-PAYLOAD="$ROOT/x64/uefi64.elf"
+PAYLOAD="$ROOT/x64/kernel.elf"
 [ -f "$EFI" ] && [ -f "$PAYLOAD" ] || {
-    echo "ovmf: bootx64.efi veya uefi64.elf yok (once build.sh)" >&2
+    echo "ovmf: bootx64.efi veya kernel.elf yok (once build.sh)" >&2
     exit 1
 }
 
@@ -52,10 +52,15 @@ timeout 45 "$QEMU" -machine pc -m 128 \
     -drive file="$TMP/esp.img",format=raw,if=ide,index=0,media=disk \
     -nographic -monitor none -no-reboot > "$TMP/serial.log" 2>&1 || true
 
-if ! grep -aq 'VancOs x64 UEFI ELF payload OK' "$TMP/serial.log"; then
-    echo "ovmf: payload mesaji gelmedi" >&2
+if ! grep -aq 'VancOs: ELF64 yuklendi' "$TMP/serial.log"; then
+    echo "ovmf: UEFI ELF yukleme mesaji gelmedi" >&2
     tr -d '\033' < "$TMP/serial.log" | tail -20 >&2
     exit 1
 fi
-grep -a 'VancOs' "$TMP/serial.log" | tr -d '\r\033' | head -10
-echo "ovmf: gercek firmware UEFI -> ELF -> payload OK"
+if ! grep -aq 'VancOs x64 kernel: boot OK' "$TMP/serial.log"; then
+    echo "ovmf: gercek cekirdek boot mesaji gelmedi" >&2
+    tr -d '\033' < "$TMP/serial.log" | tail -30 >&2
+    exit 1
+fi
+grep -a 'VancOs' "$TMP/serial.log" | tr -d '\r\033' | head -12
+echo "ovmf: gercek firmware UEFI -> ELF -> gercek cekirdek OK"

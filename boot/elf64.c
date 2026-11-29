@@ -1,8 +1,10 @@
 #include "elf64.h"
 
 /* UEFI icin kucuk ELF64 yukleyici: ET_EXEC / UCA_ELF_MACHINE / PT_LOAD.
-   Segmentleri tek bir contiguous pool'a yukler, bss'i sifirlar ve
-   girdi noktasini base goreli olarak dondurur. A/B ayni kaynak kodu kullanir. */
+   Segmentleri tek bir contiguous alana yukler, bss'i sifirlar ve
+   girdi noktasini base goreli olarak dondurur. A/B ayni kaynak kodu kullanir.
+   fixed != NULL ise alan caller tarafindan verilir ve entry mutlak
+   e_entry olur; bu, -fno-pie ET_EXEC cekirdegi icin gereklidir. */
 
 static int hdr_ok(const struct uca_ehdr *h)
 {
@@ -36,7 +38,8 @@ static void zero_bytes(void *p, unsigned long n)
     }
 }
 
-int uca_elf64_load(const struct uca_elf_io *io, struct uca_elf_image *out)
+static int load_common(const struct uca_elf_io *io, struct uca_elf_image *out,
+                       void *fixed)
 {
     unsigned char ehdr[UCA_EHDR_SIZE];
     struct uca_phdr ph[16];
@@ -45,7 +48,8 @@ int uca_elf64_load(const struct uca_elf_io *io, struct uca_elf_image *out)
     unsigned long total, i;
     unsigned char *base;
 
-    if (io == 0 || io->read_at == 0 || io->alloc == 0 || out == 0)
+    if (io == 0 || io->read_at == 0 || (fixed == 0 && io->alloc == 0) ||
+        out == 0)
     {
         return -1;
     }
@@ -74,7 +78,7 @@ int uca_elf64_load(const struct uca_elf_io *io, struct uca_elf_image *out)
         end = ph[i].p_vaddr + ph[i].p_memsz;
         if (end < ph[i].p_vaddr)
         {
-            return -4;             /* tasma */
+            return -4;                 /* tasma */
         }
         if (ph[i].p_vaddr < lo)
         {
@@ -93,9 +97,13 @@ int uca_elf64_load(const struct uca_elf_io *io, struct uca_elf_image *out)
     {
         return -6;
     }
+    if (fixed != 0 && (unsigned long long)fixed != lo)
+    {
+        return -10;                /* fixed adres ELF'in ilk vaddr'i degil */
+    }
 
     total = (unsigned long)(hi - lo);
-    base = (unsigned char *)io->alloc(total, 8);
+    base = fixed ? (unsigned char *)fixed : (unsigned char *)io->alloc(total, 8);
     if (base == 0)
     {
         return -7;
@@ -113,14 +121,14 @@ int uca_elf64_load(const struct uca_elf_io *io, struct uca_elf_image *out)
         off = (unsigned long)(ph[i].p_vaddr - lo);
         if (off > total || ph[i].p_memsz > total - off)
         {
-            io->free(base);
+            if (fixed == 0) { io->free(base); }
             return -8;
         }
         if (ph[i].p_filesz != 0 &&
             io->read_at(io->ctx, ph[i].p_offset, base + off,
                         (unsigned long)ph[i].p_filesz) != 0)
         {
-            io->free(base);
+            if (fixed == 0) { io->free(base); }
             return -9;
         }
         zero_bytes(base + off + (unsigned long)ph[i].p_filesz,
@@ -129,6 +137,18 @@ int uca_elf64_load(const struct uca_elf_io *io, struct uca_elf_image *out)
 
     out->base = base;
     out->size = total;
-    out->entry = (void *)(base + (unsigned long)(h->e_entry - lo));
+    out->entry = fixed ? (void *)(unsigned long long)h->e_entry
+                       : (void *)(base + (unsigned long)(h->e_entry - lo));
     return 0;
+}
+
+int uca_elf64_load(const struct uca_elf_io *io, struct uca_elf_image *out)
+{
+    return load_common(io, out, 0);
+}
+
+int uca_elf64_load_fixed(const struct uca_elf_io *io,
+                         struct uca_elf_image *out, void *dest)
+{
+    return load_common(io, out, dest);
 }

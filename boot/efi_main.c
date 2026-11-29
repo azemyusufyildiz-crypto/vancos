@@ -12,6 +12,13 @@
 
 #include "elf64.h"
 
+/* x64 gerçek çekirdeği -fno-pie ET_EXEC ve 1 MB'daki fiziksel adresine
+   bağlıdır; UEFI havuzuna rastgele taşınamaz. A payload'u (-fPIE) ise
+   UCA_BOOT_FIXED_VADDR tanımlı değil ve eski havuz yolunu kullanır. */
+#ifndef UCA_BOOT_FIXED_VADDR
+#define UCA_BOOT_FIXED_VADDR 0
+#endif
+
 /* ESP'den yüklenecek uzantısız ELF adı. x64 sürümü bunu \kernel yapar. */
 #ifndef UCA_BOOT_FILE
 #define UCA_BOOT_FILE u"\\bios"
@@ -399,7 +406,13 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st)
     io.alloc = boot_alloc;
     io.free = boot_free;
 
-    if (uca_elf64_load(&io, &img) != 0)
+#if UCA_BOOT_FIXED_VADDR != 0
+    rc = (EFI_STATUS)uca_elf64_load_fixed(
+        &io, &img, (void *)(unsigned long long)UCA_BOOT_FIXED_VADDR);
+#else
+    rc = (EFI_STATUS)uca_elf64_load(&io, &img);
+#endif
+    if (rc != 0)
     {
         say(con, (UINT16 *)u"VancOs: ELF64 yuklenemedi\r\n");
         boot_free(filedata);

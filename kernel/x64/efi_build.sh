@@ -25,7 +25,7 @@ fi
 
 CFLAGS="--target=x86_64-unknown-windows-msvc -ffreestanding -fno-builtin \
 -fno-stack-protector -fno-pic -fno-pie -O2 -Wall -Wextra -Werror \
--DUCA_ELF_MACHINE=62"
+-DUCA_ELF_MACHINE=62 -DUCA_BOOT_FIXED_VADDR=0x100000"
 
 echo "==> C -> COFF (x86_64): efi_main.c + boot/elf64.c"
 rm -f "$OBJ" "$ELF_OBJ" "$JUMP_OBJ"

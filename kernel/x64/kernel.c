@@ -5,6 +5,7 @@
 #include "diskfs.h"
 #include "../../compat/ucabi.h"   /* A ve B ile paylasilan syscall numalari */
 
+void kernel_main(void);
 extern void enter_user(unsigned long entry, unsigned long rsp);
 extern void syscall_entry(void);
 extern void sched_iret(unsigned long *frame);
@@ -27,6 +28,9 @@ struct tss64
 extern struct tss64 tss;
 extern unsigned long gdt[];          /* pvh32.S: 0x38/0x40 TSS girisleri */
 extern unsigned long pt0[512], pt1[512];  /* pvh32.S: 0-4MB kernel PT'leri */
+/* UEFI yolu da pvh32.S'in sayfa tablolarini kullanir; semboller global. */
+extern unsigned long pml4[512], pdpt[512], pd[512];
+extern unsigned long pt2[512], pt3[512], pt4[512], pt5[512];
 
 struct idt_gate
 {
@@ -131,7 +135,9 @@ static unsigned long serial_write(const char *s, unsigned long n)
     unsigned long i = 0;
     while (i < n)
     {
-        while (!((*(volatile unsigned char *)0x3FD) & 0x01))
+        /* LSR bit 5 = THRE. 0x3FD bir I/O portu; onceki kod burayi
+           bellek gibi okudugu icin UEFI altinda sonsuz donguye giriyordu. */
+        while (!(inb(0x3FD) & 0x20))
         {
             __asm__ volatile("pause");
         }
@@ -1005,6 +1011,45 @@ static void prepare_user_stack(unsigned long argv_base, const char *name,
     *--sp = vbase + (argv_base - USER_REGION_LO);  /* sanal argv[0] */
     *--sp = 0;                    /* argv NULL */
     *--sp = 0;                    /* envp NULL */
+}
+
+/* UEFI'den gelen gerçek çekirdek için PVH stub'ının yaptığı kurulumun
+   long-mode karşılığı: kimlik eşlemesi, GDT, syscall MSR'leri. QEMU/PVH
+   yolu pvh32.S'i kullandığı için etkilenmez. */
+void kernel_uefi_init(void)
+{
+    struct idtr gr;
+    unsigned long i;
+
+    pml4[0] = (unsigned long)pdpt | 7;
+    pdpt[0] = (unsigned long)pd | 7;
+    pd[0] = (unsigned long)pt0 | 7;
+    pd[1] = (unsigned long)pt1 | 7;
+    pd[2] = (unsigned long)pt2 | 7;
+    pd[3] = (unsigned long)pt3 | 7;
+    pd[4] = (unsigned long)pt4 | 7;
+    pd[5] = (unsigned long)pt5 | 7;
+
+    for (i = 0; i < 512; i++)
+    {
+        pt0[i] = ((i << 12) | 3);                       /* 0-2MB kernel */
+        pt1[i] = ((0x200000UL + (i << 12)) | 3);         /* 2-4MB kernel */
+        pt2[i] = ((0x400000UL + (i << 12)) | 7);         /* 4-6MB user */
+        pt3[i] = ((0x600000UL + (i << 12)) | 7);         /* 6-8MB user */
+        pt4[i] = ((0x800000UL + (i << 12)) | 3);         /* 8-10MB kopya */
+        pt5[i] = ((0xA00000UL + (i << 12)) | 3);         /* 10-12MB */
+    }
+    load_cr3((unsigned long)pml4);
+
+    gr.limit = (unsigned short)(9UL * 8UL - 1UL);
+    gr.base = (unsigned long)gdt;
+    __asm__ volatile("lgdt %0" : : "m"(gr));
+}
+
+/* CS/DS ve SCE, uefi_entry.S'de GDT yuklendikten sonra ayarlanir. */
+void kernel_uefi_go(void)
+{
+    kernel_main();
 }
 
 void kernel_main(void)

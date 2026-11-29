@@ -14,6 +14,9 @@ $CC -c diskfs.c -o diskfs.o
 echo "== boot.o (Multiboot2 + Xen/PVH notu) =="
 $CC -c boot.S -o boot.o
 
+echo "== uefi_entry.o (gercek cekirdegin UEFI girisi) =="
+$CC -c uefi_entry.S -o uefi_entry.o
+
 echo "== pvh32.o (32-bit -> long mode gecisi) =="
 $CC -c pvh32.S -o pvh32.o
 
@@ -51,7 +54,7 @@ echo "== FAT16 disk image =="
 
 echo "== kernel.elf =="
 ld -m elf_x86_64 -T linker.ld -nostdlib -o kernel.elf \
-   boot.o pvh32.o usermode.o idt.o kernel.o ramfs.o diskfs.o \
+   boot.o uefi_entry.o pvh32.o usermode.o idt.o kernel.o ramfs.o diskfs.o \
    userprog_bin.o userprog2_bin.o userbad_bin.o userdisk_bin.o banner_bin.o
 
 echo "== dogrulama =="

@@ -27,8 +27,12 @@ multiboot_end:
 .global _start
 .type _start, @function
 _start:
-    cmpl $0xE85250D6, %eax
+    cmpl $0xE85250D6, %eax      /* Multiboot2 (QEMU -kernel) */
+    je .Lmb_ok
+    cmpl $0x5543424F, %eax      /* 'UCBO' (UEFI -> ELF jump) */
     jne hang
+    jmp uefi_kernel_start       /* kendi CR3/GDT/stack'ini kurar */
+.Lmb_ok:
     mov $stack_top, %rsp
     call kernel_main
 hang:

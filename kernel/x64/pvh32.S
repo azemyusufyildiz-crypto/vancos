@@ -184,10 +184,13 @@ gdt_end:
 
 .section .bss
 .align 4096
+.global pml4
 pml4:
     .skip 4096
+.global pdpt
 pdpt:
     .skip 4096
+.global pd
 pd:
     .skip 4096
 .global pt0
@@ -196,12 +199,16 @@ pt0:
 .global pt1
 pt1:
     .skip 4096
+.global pt2
 pt2:
     .skip 4096
+.global pt3
 pt3:
     .skip 4096
+.global pt4
 pt4:
     .skip 4096
+.global pt5
 pt5:
     .skip 4096
 .align 65536

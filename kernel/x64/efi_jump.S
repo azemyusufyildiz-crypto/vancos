@@ -4,9 +4,10 @@
 .text
 .globl uefi_jump_to_elf
 uefi_jump_to_elf:
-    movq    %rcx, %rax          /* entry */
+    movq    %rcx, %r10          /* entry (RAX marker icin kullanilamaz) */
+    movl    $0x5543424F, %eax   /* 'UCBO': cekirdek boot.S UEFI yolunu secer */
     xorl    %edi, %edi          /* SysV argc = 0 */
     xorl    %esi, %esi          /* SysV argv = NULL */
     andq    $-16, %rsp          /* 16-byte hizalama */
     subq    $8, %rsp            /* SysV callee girisi: RSP % 16 == 8 */
-    jmp     *%rax
+    jmp     *%r10

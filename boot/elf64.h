@@ -63,7 +63,12 @@ struct uca_elf_image
     void *entry;
 };
 
-/* 0 = basarili, <0 = hatali ELF / IO / allocator. */
+/* 0 = basarili, <0 = hatali ELF / IO / allocator.
+   uca_elf64_load() segmentleri bos bir pool'a tasir (PIE payload).
+   uca_elf64_load_fixed() segmentleri verilen fiziksel adrese, ELF'in
+   kendi p_vaddr duzeninde yukler (ET_EXEC cekirdek; -fno-pie). */
 int uca_elf64_load(const struct uca_elf_io *io, struct uca_elf_image *out);
+int uca_elf64_load_fixed(const struct uca_elf_io *io,
+                         struct uca_elf_image *out, void *dest);
 
 #endif
