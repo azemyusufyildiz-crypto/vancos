@@ -1,4 +1,4 @@
-# UCA64 kök dizini (rootfs)
+# VancOs kök dizini (rootfs)
 
 Bios buradan başlatılır; çalıştırılabilirler `dos/` altındadır.
 `PosExec()` önce verilen yolu, sonra `./dos/`, `../dos/`, `../` yollarını dener.
@@ -26,5 +26,5 @@ pcomm icinden: `x64 compat/hello64` (x64 ELF), `x64boot` (ikinci çekirdek),
 `x64cc -o compat/deneme64 compat/hello64c.c` (ARM'de x64 derle), `uefi`.
 Ayrintilar: `../kernel/README.md`.
 
-`../uca64-dev/build.sh` son adımda dosyaları buraya kopyalar.
+`../vancos-dev/build.sh` son adımda dosyaları buraya kopyalar.
 Kaynak dosyalar değiştirilmez; bu dizin sadece çalışma kopyasıdır.

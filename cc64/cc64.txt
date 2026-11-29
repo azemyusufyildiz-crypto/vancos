@@ -520,7 +520,7 @@ executable, but I won't be using cc64 to create an executable.
 
 Note that the Win32 dynamic target of PDPCLIB links against
 msvcrt (only), and PDPCLIB does indeed have that getmainargs,
-but that's not relevant to the 64-bit PDOS-generic target which is
+but that's not relevant to the 64-bit VancOs-generic target which is
 my current interest.
 
 So - my question remains - can I just provide dummy functions
@@ -556,7 +556,7 @@ This is independent of how it ends up as an executable.
 
 > Note that the Win32 dynamic target of PDPCLIB links against
 > msvcrt (only), and PDPCLIB does indeed have that getmainargs,
-> but that's not relevant to the 64-bit PDOS-generic target which is
+> but that's not relevant to the 64-bit VancOs-generic target which is
 > my current interest.
 >
 > So - my question remains - can I just provide dummy functions
@@ -716,7 +716,7 @@ I ask because someone asked me "are you sure it's public
 domain?" and I wasn't sure how to answer that.
 
 Below is what it says - no sign of an author, but that's not
-really a problem - I have other code included in PDOS
+really a problem - I have other code included in VancOs
 where the author wishes to remain anonymous (even
 though I know his name) for some reason (which I've
 never asked).

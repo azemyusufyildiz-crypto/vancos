@@ -1,5 +1,5 @@
 # This builds a.out files for PDOS386, on Windows
-# For the 32-bit version of PDOS we define __PDOS386__
+# For the 32-bit version of VancOs we define __PDOS386__
 
 # Note that the traditional as386 assembler targeting
 # a.out treats .align as a power of 2, which the

@@ -1,4 +1,4 @@
-# This builds a PDOS-generic executable
+# This builds a VancOs-generic executable
 
 
 # Note that you can use Watcom tools instead by going:
@@ -13,9 +13,9 @@
 # pgastart.obj pdptest.obj fpfuncsw.obj
 
 
-# Note that a PDOS-generic executable can be run under
-# PDOS/386 (built with comp4w.bat, comp5w.bat and comp6w.bat),
-# PDOS-generic (built with generic/makefile.w32 and run under
+# Note that a VancOs-generic executable can be run under
+# VancOs/386 (built with comp4w.bat, comp5w.bat and comp6w.bat),
+# VancOs-generic (built with generic/makefile.w32 and run under
 # a suitable pseudobios such as makebios.efi) or it can be
 # run directly under the pseudobios itself if it happens to
 # export an entire C90 library in a compatible way (ie

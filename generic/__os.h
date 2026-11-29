@@ -17,8 +17,8 @@
    bios/exeload.c (STDTHUNK - not strictly related)
    generic/__os.h
    generic/bios.c
-   generic/pdos.c
-   src/pdos.c
+   generic/VancOs.c
+   src/VancOs.c
 */
 
 /* Note that a BIOS that uses this interface is unlikely to populate

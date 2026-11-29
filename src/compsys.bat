@@ -6,7 +6,7 @@ rem popped in INT 25H and 26H
 rem wcl -zp1 -q -I. -ml -DWATNATIVE sys.c pos.c
 
 
-rem To build an executable that works under PDOS/86 use this:
+rem To build an executable that works under VancOs/86 use this:
 
 rem wasm -zq -zcm -Dmemodel=large support.asm
 rem wcl -zp1 -q -w -c -I. -ml -zl -D__MSDOS__ -fpi87 -s -zdp -zu -I..\pdpclib sys.c pos.c

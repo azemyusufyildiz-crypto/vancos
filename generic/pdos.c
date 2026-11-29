@@ -6,7 +6,7 @@
 /*********************************************************************/
 /*********************************************************************/
 /*                                                                   */
-/*  pdos - generic OS                                                */
+/*  VancOs - generic OS                                                */
 /*                                                                   */
 /*********************************************************************/
 
@@ -278,7 +278,7 @@ int main(int argc, char **argv)
     memmgrSupply(&__memmgr, mem_base, bios->mem_amt);
 
     /* printf(CHAR_ESC_STR "[2J"); */
-    printf("welcome to PDOS-generic\n");
+    printf("welcome to VancOs-generic\n");
     printf("running as %s\n", argv[0]);
     if (argc < 2)
     {

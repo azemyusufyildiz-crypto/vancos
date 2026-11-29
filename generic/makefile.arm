@@ -8,7 +8,7 @@ LDFLAGS=
 AS=asarm
 AR=ararm
 # Testing on an old ARM Samsung Chromebook showed that a delay
-# (NEED_DELAY) was able to overcome a coredump when PDOS
+# (NEED_DELAY) was able to overcome a coredump when VancOs
 # attempted to execute pcomm. Pinebook Pro had the same issue.
 # Seems that we need a cache flush
 COPTS=-S $(CFLAGS) -fno-common -mapcs-32 -ansi \

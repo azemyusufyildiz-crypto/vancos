@@ -6,7 +6,7 @@
 /*********************************************************************/
 /*********************************************************************/
 /*                                                                   */
-/*  pcomm - command processor for pdos                               */
+/*  pcomm - command processor for VancOs                               */
 /*                                                                   */
 /*  Note that pcomm is pretty much an ordinary C program, however    */
 /*  if it is executed with /p it reads autoexec.bat and if it is     */
@@ -104,7 +104,7 @@ extern
 #endif
 char *__envptr;
 
-/* Flag set to true if genuine PDOS detected */
+/* Flag set to true if genuine VancOs detected */
 static int genuine_pdos = 0;
 
 /* Save the video state to restore it */
@@ -127,7 +127,7 @@ static char *stringTrimBoth(char *s);
 /*===== OPTION FACILITY =====*/
 /* The "OPTION" command is used to view or set flags which
  * control system behaviour. Some flags may control PCOMM
- * behaviour while other flags control PDOS itself. The
+ * behaviour while other flags control VancOs itself. The
  * options registry stores which options are known.
  */
 
@@ -277,7 +277,7 @@ static cmdBlock cmdRegistry[] =
     CMDDEF(echo,"","Displays a message"),
     CMDDEF(exit,"","Exits PCOMM"),
     CMDDEF(goto,"","GOTO label in batch file"),
-    CMDDEF(help,"","Provides information about PDOS commands"),
+    CMDDEF(help,"","Provides information about VancOs commands"),
     CMDDEF(keybmap,"","Remaps the keyboard"),
     CMDDEF(loadfont,"","Loads 8 * 14 fonts"),
     CMDDEF(mcd,"","Make new directory and change to it"),
@@ -306,7 +306,7 @@ static cmdBlock cmdRegistry[] =
     CMDDEF(type,"","Reads and displays a text file"),
     CMDDEF(unboot,"","Marks a disk as non-bootable"),
     CMDDEF(v,"","Video control"),
-    CMDDEF(ver,"","Displays the current version of PDOS"),
+    CMDDEF(ver,"","Displays the current version of VancOs"),
     CMD_REGISTRY_END
 };
 
@@ -407,10 +407,10 @@ static void showArgsRequiredMsg(void)
             curCmdName);
 }
 
-/* utility function - show an error if command requires genuine PDOS */
+/* utility function - show an error if command requires genuine VancOs */
 static void showGenuineRequiredMsg(void)
 {
-    printf("ERROR: Command '%s' requires genuine PDOS, which is not detected\n",
+    printf("ERROR: Command '%s' requires genuine VancOs, which is not detected\n",
             curCmdName);
 }
 
@@ -446,7 +446,7 @@ static void showUnrecognisedArgsMsg(char *args)
         } \
     }  while (0)
 
-/* utility macro - fail command if not genuine PDOS */
+/* utility macro - fail command if not genuine VancOs */
 #define CMD_REQUIRES_GENUINE() \
     do { \
         if (!genuine_pdos) { \
@@ -525,7 +525,7 @@ int main(int argc, char **argv)
 #ifdef USING_EXE
     pdosRun();
 #endif
-    /* Save whether this is genuine PDOS or not */
+    /* Save whether this is genuine VancOs or not */
     genuine_pdos = (PosGetMagic() == PDOS_MAGIC);
     /* Save video state at startup */
     if (genuine_pdos)
@@ -824,7 +824,7 @@ static int processInput(bool save_in_history)
 
             if (genuine_pdos) {
                 printf ("Command redirection is not "
-                        "supported on genuine PDOS.\n");
+                        "supported on genuine VancOs.\n");
                 break;
             }
 
@@ -1137,7 +1137,7 @@ static void showError(int ret)
     {
         return;
     }
-    /* Don't try to get error message if not genuine PDOS,
+    /* Don't try to get error message if not genuine VancOs,
        will return rubbish */
     if (genuine_pdos)
     {
@@ -1185,7 +1185,7 @@ static int cmd_exit_run(char *options)
             printf("ERROR: EXIT /TSR not allowed from primary shell\n");
             return 1;
         }
-        /* -1 is PDOS extension, means don't free any memory */
+        /* -1 is VancOs extension, means don't free any memory */
         PosTerminateAndStayResident(0, -1);
         printf("ERROR: PosTerminateAndStayResident failed\n");
         return 1;
@@ -1402,10 +1402,10 @@ static int cmd_dir_run(char *pattern)
                tms->tm_hour,
                tms->tm_min,
                tms->tm_sec,
-               /* We only print LFN if genuine PDOS. So if testing under
+               /* We only print LFN if genuine VancOs. So if testing under
                 * some DOS that doesn't support LFNs, we don't print garbage.
                 * (Actually maybe check should be if current DOS supports
-                * LFNs, i.e. INT 21,71, but PDOS doesn't implement that yet.)
+                * LFNs, i.e. INT 21,71, but VancOs doesn't implement that yet.)
                 */
                genuine_pdos ? (char *)dta->lfn : "");
         ret = PosFindNext();
@@ -1414,9 +1414,9 @@ static int cmd_dir_run(char *pattern)
 }
 
 #ifdef __32BIT__
-#define PDOS_FLAVOR "PDOS-32"
+#define PDOS_FLAVOR "VancOs-32"
 #else
-#define PDOS_FLAVOR "PDOS-16"
+#define PDOS_FLAVOR "VancOs-16"
 #endif
 
 /* Trim whitespace from end of string */
@@ -1528,13 +1528,13 @@ static int cmd_ver_run(char *arg)
     printf("Booted from drive %c\n", (PosGetBootDrive() - 1 + 'A'));
     printf("Current process is %04X\n", PosGetCurrentProcessId());
 
-    /* Test if this is genuine PDOS and not something else like MS-DOS.
-     * No point calling PDOS extension APIs if not really PDOS, they will
+    /* Test if this is genuine VancOs and not something else like MS-DOS.
+     * No point calling VancOs extension APIs if not really VancOs, they will
      * return meaningless values.
      */
     if (!genuine_pdos)
     {
-        printf("WARNING: PDOS not detected, "
+        printf("WARNING: VancOs not detected, "
                 "PCOMM running under another DOS\n");
         printf("Some features of PCOMM may not work.\n");
         return 0;
@@ -1655,7 +1655,7 @@ static int doExec(char *b,char *p)
     {
         if (!genuine_pdos)
         {
-            fprintf(stderr, "command too long for non-genuine PDOS\n");
+            fprintf(stderr, "command too long for non-genuine VancOs\n");
             return (1);
         }
         /* reconstitute temporarily */
@@ -1890,7 +1890,7 @@ static void cmd_exit_help(void)
     printf("/TSR = Terminate and Stay Resident\n");
     printf("(Note, PCOMM is not a real TSR, and so keeping it resident\n");
     printf("after exit serves little purpose. However, it does help in\n");
-    printf("testing the TSR functionality of PDOS\n");
+    printf("testing the TSR functionality of VancOs\n");
 }
 
 static void cmd_accmap_help(void)
@@ -1969,7 +1969,7 @@ static void cmd_ver_help(void)
 {
     printf("VER\n");
     printf("VER DOS=x.yy\n\n");
-    printf("Can be used to display PDOS/PCOMM version.\n");
+    printf("Can be used to display VancOs/PCOMM version.\n");
     printf("Can also be used to change reported DOS version.\n");
     printf("For example:\n");
     printf("VER DOS=6.22\n");
@@ -2185,8 +2185,8 @@ static void cmd_goto_help(void)
 {
     printf("GOTO [/16 | /32] label\n\n");
     printf("Transfer batch file execution to :label\n");
-    printf("Option /16 means only take branch if running PDOS-16\n");
-    printf("Option /32 means only take branch if running PDOS-32\n");
+    printf("Option /16 means only take branch if running VancOs-16\n");
+    printf("Option /32 means only take branch if running VancOs-32\n");
 }
 
 static void cmd_ps_help(void)
@@ -3210,7 +3210,7 @@ static optBlock *findOption(char optKey)
 
 static int opt_logunimp_get(void)
 {
-    /* If not PDOS, no such flag, just always return 0=off */
+    /* If not VancOs, no such flag, just always return 0=off */
     if (!genuine_pdos)
     {
         return 0;
@@ -3220,7 +3220,7 @@ static int opt_logunimp_get(void)
 
 static void opt_logunimp_set(int flag)
 {
-    /* Only try set flag if PDOS, API doesn't exist otherwise */
+    /* Only try set flag if VancOs, API doesn't exist otherwise */
     if (genuine_pdos)
     {
         PosSetLogUnimplemented(!!flag);

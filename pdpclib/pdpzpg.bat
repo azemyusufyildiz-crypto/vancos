@@ -1,4 +1,4 @@
-rem automatically build and run pdptest for z/pdos-generic
+rem automatically build and run pdptest for z/VancOs-generic
 rem will probably change from executable to .bat file when
 rem zpg becomes more sophisticated. probably one tape file
 rem for the .bat and one tape file for whatever the bat

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""UCA64 A<->B kopru protokolu testi (Python tarafi B gibi davranir)."""
+"""VancOs A<->B kopru protokolu testi (Python tarafi B gibi davranir)."""
 import os
 import struct
 import subprocess

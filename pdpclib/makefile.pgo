@@ -1,4 +1,4 @@
-# This builds the PDOS-generic OS library
+# This builds the VancOs-generic OS library
 
 CC=gccwin
 #CC=gcc386

@@ -1,4 +1,4 @@
-# This is the new new standard (using cc64) for PDOS/x64
+# This is the new new standard (using cc64) for VancOs/x64
 # It builds cc64 itself - you need to choose whether you
 # want a version that is "generic" in nature or the
 # standalone version that can produce an executable all

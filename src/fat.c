@@ -103,7 +103,7 @@ int fatInit(FAT *fat,
     fat->writeLogical = writeLogical;
     fat->parm = parm;
     fat->getDateTime = getDateTime;
-    /* BPB passed by PDOS is already at offset 11
+    /* BPB passed by VancOs is already at offset 11
      * (skipping jump code and OEM info). */
     fat->sector_size = bpb[0] | ((unsigned int)bpb[1] << 8);
     /* avoid divide by zero later */
@@ -2553,7 +2553,7 @@ static void fatChain(FAT *fat, FATFILE *fatfile)
         /* we need to set a return code on error in fatChain,
            and then all the callers of fatChain - a job for
            another day */
-        printf("PDOS can't handle disk full situation\n");
+        printf("VancOs can't handle disk full situation\n");
         PosMonitor();
     }
     /* sanity check */

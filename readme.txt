@@ -1,4 +1,4 @@
-          PDOS - Public Domain Operating System
+          VancOs - Public Domain Operating System
           -------------------------------------
 
 Version 0.9X, released YYYY-MM-DD
@@ -10,7 +10,7 @@ http://creativecommons.org/publicdomain/zero/1.0/
 That includes, but is not limited to, closed-source,
 proprietary commercial products. It is hoped that a
 company (possibly an American company) will convert
-PDOS into a commercial product that they sell to
+VancOs into a commercial product that they sell to
 compete with the Microsoft/IBM monopolies.
 
 (*) Two semi-optional bits of code have some theoretical questions.
@@ -22,27 +22,27 @@ compete with the Microsoft/IBM monopolies.
 INTRODUCTION
 ------------
 
-PDOS currently comes in quite a variety of flavors:
+VancOs currently comes in quite a variety of flavors:
 
 
 Mainframe:
 
-1. z/PDOS - runs on an IBM mainframe (z/Arch), nominally
+1. z/VancOs - runs on an IBM mainframe (z/Arch), nominally
 in AMODE 64, but (via the use of page tables) effectively
 AMODE 32, giving a normal 32-bit environment for MVS
 programs that would otherwise run as AMODE 31.
 
-2. PDOS/390 - runs on an IBM mainframe (S/390 architecture).
+2. VancOs/390 - runs on an IBM mainframe (S/390 architecture).
 Predominantly designed to be compatible with a subset of the
 31-bit MVS interface, so it can run programs as AMODE 31,
 RMODE ANY. Also intended to support Posix interface.
 
-3. PDOS/370 - runs on an IBM mainframe (S/370 architecture).
+3. VancOs/370 - runs on an IBM mainframe (S/370 architecture).
 Predominantly designed to be compatible with a subset of the
 24-bit MVS interface, so that it can run programs as
 RMODE 24, AMODE 24.
 
-4. PDOS/380 - runs on Hercules/380 (S/380 architecture).
+4. VancOs/380 - runs on Hercules/380 (S/380 architecture).
 Predominantly designed to be compatible with a subset of the
 MVS/380 interface, so that it can run programs as
 AMODE 32 (not just 31), RMODE ANY.
@@ -50,26 +50,26 @@ AMODE 32 (not just 31), RMODE ANY.
 
 PC:
 
-1. PDOS/86 (aka PDOS16) - long-term goal is to be compatible with
+1. VancOs/86 (aka PDOS16) - long-term goal is to be compatible with
 MSDOS, and thus supports a subset of the 16-bit MSDOS API.
 
-2. PDOS/386 (aka PDOS32) - designed to be a 32-bit version of MSDOS,
-so API is similar to PDOS/86, except most values take a
+2. VancOs/386 (aka PDOS32) - designed to be a 32-bit version of MSDOS,
+so API is similar to VancOs/86, except most values take a
 32-bit integer that would otherwise normally be 16-bit. This
 interface is not meant to be directly used, and is subject
 to change. You should be using the Win32 API instead.
 
 3. PD-Windows - similiar to how Windows 95 was built on top
 of MSDOS, PD-Windows is designed to support Win32
-applications, but built on top of 32-bit PDOS/386 instead of
+applications, but built on top of 32-bit VancOs/386 instead of
 16-bit MSDOS.
 
-4. PDOS/x64 - runs under UEFI on an x86_64 processor.
+4. VancOs/x64 - runs under UEFI on an x86_64 processor.
 
 
 Smartphone:
 
-1. PDOS-generic runs on 32-bit ARM
+1. VancOs-generic runs on 32-bit ARM
 
 
 
@@ -77,7 +77,7 @@ For a version 1.0 to be created requires the following
 enhancements:
 
 1. PD-Windows should support the binutils compile chain
-2. PDOS/380 and Hercules/380 should use the "separate
+2. VancOs/380 and Hercules/380 should use the "separate
 memory" proposal where Hercules/380 manages the ATL
 memory.
 
@@ -116,13 +116,13 @@ standardized access to MSDOS interrupts.
 
 3. PDPCLIB, a C runtime library, for multiple
 environments, e.g. MVS, MSDOS and any POS-compliant
-operating system (e.g. MSDOS and PDOS are both
+operating system (e.g. MSDOS and VancOs are both
 POS-compliant).
 
-4. PDOS/86, an operating system which can be
+4. VancOs/86, an operating system which can be
 considered a clone of MSDOS.
 
-5. PDOS/386, a 32-bit operating system, which
+5. VancOs/386, a 32-bit operating system, which
 can't be considered a clone of any existing
 operating system (that I know of, anyway).
 It shares similarities with MSDOS, except it
@@ -134,18 +134,18 @@ except it doesn't support the Posix API.  So all
 in all, it's a new operating system which thus
 necessitates all applications to be recompiled,
 although not necessarily rewritten. Note that
-PDOS/386 is pure 32-bit.  It doesn't have any
+VancOs/386 is pure 32-bit.  It doesn't have any
 16-bit code in it, although it does call
 16-bit BIOS functions by switching to real mode.
 
 6. PD-Windows, a 32-bit operating system built
-on top of PDOS/386, that is designed to run a
+on top of VancOs/386, that is designed to run a
 subset of 32-bit Windows applications so you
 don't need to recompile. It is hoped that
 Windows device drivers will also work on
 PD-Windows one day, and that PD-Windows will
 no longer be dependent on the 16-bit BIOS.
-Note that PD-Windows and PDOS/386 ship as a
+Note that PD-Windows and VancOs/386 ship as a
 single product.
 
 
@@ -165,7 +165,7 @@ with version 5.0) to format a FAT-16 partition,
 then edit the doinst.bat file, choose location of
 executables you wish to use (use full path including
 drive letter!), plus the drive you want to install
-it on.  PDOS will happily run from a logical
+it on.  VancOs will happily run from a logical
 partition.  You can't use Win98 or Freedos to do
 this work, because the "sys" command produces an
 incompatible boot sector. Although there is a
@@ -221,7 +221,7 @@ https://www.qemu.org/
 I have a 900 MB C drive (FAT-16) under Bochs on which I do
 development, and then install the newly-created executables
 onto the D drive, then reboot using a slightly different Bochs
-configuration to test PDOS.
+configuration to test VancOs.
 
 raread/rawrite (unknown origin)
 
@@ -300,15 +300,15 @@ Then "compw32"
 
 Run comp0 and then doinst (after editing it!!!)
 to install either 16 or 32-bit version.
-NOTE! Installing PDOS in this manner will use
-the MSDOS boot sector rather than PDOS's one.
+NOTE! Installing VancOs in this manner will use
+the MSDOS boot sector rather than VancOs's one.
 The MSDOS boot sector is potentially copyrighted
 (but the funny thing is that if it is, even a
 blank formatted disk is copyright!).  Their boot
-sector is better than PDOS's, but it's up to you
+sector is better than VancOs's, but it's up to you
 whether you use it or not.
 
-The boot floppy (which uses PDOS's boot sector)
+The boot floppy (which uses VancOs's boot sector)
 was created in the following manner:
 
 format a floppy disk using MSDOS 5.0
@@ -321,7 +321,7 @@ rawrite pdos16.img back to floppy
 
 To create kernel32.dll (so that you can run Win32
 programs) you need to run "compk32" from a suitable
-platform. You can also build the rest of PDOS/386
+platform. You can also build the rest of VancOs/386
 by using the comp4w (needs Watcom), comp5w and
 comp6w (needs a cross-compiled GCC 3.2.3) and copy
 the files across to the target platform.
@@ -342,7 +342,7 @@ under Bochs or whatever to delete the partition and
 recreate it. The batch files below should be inspected
 before executing them.
 
-After obtaining the source for PDOS/386 go:
+After obtaining the source for VancOs/386 go:
 
 compsys (after editing to switch to the watcom version)
 (to circumvent an presumed HX bug we need two steps)
@@ -367,7 +367,7 @@ msvcrt.dll (from pdpclib), sys.exe, instmbr.exe to Freedos,
 format a drive (without /s, and I think you need /u),
 doinst (don't worry about patchver error), instmbr.
 
-For PDOS/86 you instead change the bit between XXXXX with:
+For VancOs/86 you instead change the bit between XXXXX with:
 
 cd pdpclib
 pdmake -f makefile.wcd
@@ -383,7 +383,7 @@ and you don't need kernel32.dll and msvcrt.dll.
 PC RECOMPILING - MODERN - MARK II
 ---------------------------------
 
-The PDOS/386 distribution comes with a misc\master.bat
+The VancOs/386 distribution comes with a misc\master.bat
 that contains the procedure now used to actually build.
 
 
@@ -397,7 +397,7 @@ you need to use Visual C++ 1.52C or some level below to
 do the 16-bit. Modern MASM still supports 16-bit OMF
 output. The last version of MASM to still work under
 MSDOS (6.11) also works. It is unknown how low you can
-go. Anyway, since PDOS/86 is all 16-bit, here is the
+go. Anyway, since VancOs/86 is all 16-bit, here is the
 procedure for building that using Microsoft tools:
 
 cd pdpclib
@@ -407,7 +407,7 @@ pdmake -f makeio.vsc
 pdmake -f makepdos.v86
 pdmake -f makecomm.v86
 
-And for PDOS/386, start with the 16-bit tools
+And for VancOs/386, start with the 16-bit tools
 cd pdpclib
 pdmake -f makefile.msc
 cd ..\src
@@ -428,19 +428,19 @@ BOOTSTRAPPING
 
 In order to recompile from source, you need an existing
 C compiler capable of building an executable. This is then
-used to build the "standard tools" used by PDOS. Those tools
-can then be used to produce the PDOS executables, which should
+used to build the "standard tools" used by VancOs. Those tools
+can then be used to produce the VancOs executables, which should
 be byte-exact. The only exception is pload.com (io.sys) which
 needs to be built with either Open Watcom or Visual C++ (a
 version capable of producing 16-bit executables), as we don't
-yet have a compiler (capable of being built under PDOS/386
+yet have a compiler (capable of being built under VancOs/386
 from source code) capable of producing 16-bit code.
 
 There are makefiles available assuming you wish to go through
 this process starting with Visual Studio 2005. Each executable
 that is built should be put in some directory, e.g. c:\winpath,
 that you have put in your PATH. The required source code is
-all on the PDOS/386 disk, but you may obtain it from other
+all on the VancOs/386 disk, but you may obtain it from other
 sources, ie Sourceforge and pdos.org. You will need to extract
 the gcc source code from custom.zip in c:\misc. The procedure
 (to be run under Windows) is:
@@ -552,7 +552,7 @@ pdmake -f makefile.std
 fc /b \winpath\as86.exe as86.exe
 
 And now that you have the tools you can compile
-the individual elements of PDOS, ie:
+the individual elements of VancOs, ie:
 
 cd \devel\pdos\src
 comp4w
@@ -620,15 +620,15 @@ VERSION HISTORY
 
 On 1994-04-28 in the PUBLIC_DOMAIN Fidonet echo, the question
 was asked what was required to replace MSDOS, and experimentation
-began. By 1994-07-03 the POS/PDOS project was "formally" elaborated.
+began. By 1994-07-03 the POS/VancOs project was "formally" elaborated.
 On 1994-07-12 focus was switched to the C runtime library (PDPCLIB)
 to support it and to identify the high priority MSDOS interfaces
-that would be required by PDOS. First beta of PDPCLIB was made
+that would be required by VancOs. First beta of PDPCLIB was made
 available on 1994-07-30.
 
 0.00  Released 1994-12-29 consisting of just some BIOS interface
       routines. Much more work was required on PDPCLIB before
-      coming back to do PDOS-type work.
+      coming back to do VancOs-type work.
 
 0.10  Released 1997-05-18 together with PDPCLIB 0.51
 
@@ -693,25 +693,25 @@ future expansion (i.e. where this interrupt is bypassed).
 Potentially there will be multiple things that happen when you call
 BosDiskSectorRead.
 
-1. 16-bit program under 16-bit PDOS.
+1. 16-bit program under 16-bit VancOs.
    It simply calls the interrupt.  This is designed for you to continue
    writing DOS programs as you always have.  Will even work on an XT.
    Of course your parameters must be far pointers, which means they are
    equally constrained to addresses in the first meg.
 
-2. 32-bit programs under 16-bit PDOS.
+2. 32-bit programs under 16-bit VancOs.
    All addresses are 32-bit.  If your program is running under plain DOS,
    the addresses will be translated to far pointers and the function will
    be done.  You do not need to make sure your addresses are in the lower
    1 meg, the data will be buffered and converted accordingly.
 
-3. 16-bit program under 32-bit PDOS.
+3. 16-bit program under 32-bit VancOs.
    It calls the interrupt, which is then intercepted, a switch made
-   to protected mode so that PDOS can handle it.  PDOS may or may not
+   to protected mode so that VancOs can handle it.  VancOs may or may not
    return to real mode to execute the original BIOS interrupt.
 
-4. 32-bit program under 32-bit PDOS.
-   It calls the protected mode interrupt.  PDOS may or may not return
+4. 32-bit program under 32-bit VancOs.
+   It calls the protected mode interrupt.  VancOs may or may not return
    to real mode to get the 16-bit version called, but IF it does, it
    will translate all the 32-bit addresses, buffering them if required.
 
@@ -723,10 +723,10 @@ HANDS-ON USE
 To remain compatible with MSDOS 5's FORMAT, SYS + boot sector, the
 operating system has been split up into the traditional 3 programs,
 IO.SYS, MSDOS.SYS and COMMAND.COM, except they have been renamed to
-PLOAD.COM, PDOS.EXE and PCOMM.EXE respectively. The mainframe
-naming standard is quite similar, but is PLOAD.SYS, PDOS.SYS and
+PLOAD.COM, VancOs.EXE and PCOMM.EXE respectively. The mainframe
+naming standard is quite similar, but is PLOAD.SYS, VancOs.SYS and
 COMMAND.EXE. And since writing, on the PC MSDOS.SYS has been renamed to
-PDOS.SYS and COMMAND.COM has been renamed to COMMAND.EXE, but IO.SYS
+VancOs.SYS and COMMAND.COM has been renamed to COMMAND.EXE, but IO.SYS
 remains the same.
 
 As far as possible, all code has been written in C, for portability
@@ -738,11 +738,11 @@ another machine and it instantly works.
 
 PLOAD.COM is a COM program, that has startup code which assumes
 the first 3 sectors are loaded.  It then completely reloads PLOAD.COM
-and PDOS.EXE, using the FAT-reading logic.  It also has the logic to do
-program relocation for use by PDOS.EXE.  Also in the 32 bit version
+and VancOs.EXE, using the FAT-reading logic.  It also has the logic to do
+program relocation for use by VancOs.EXE.  Also in the 32 bit version
 it has the switch to/from protected mode facility.
 
-PDOS.EXE is a large model EXE program (16-bit) or an a.out program
+VancOs.EXE is a large model EXE program (16-bit) or an a.out program
 in 32-bit.  It uses special startup code to ensure that it doesn't
 attempt to access the non-existent PSP etc.
 
@@ -758,11 +758,11 @@ unimplemented interrupts.  However, it is sufficiently
 implemented to run C90-compliant applications that have been
 built using PDPCLIB.
 
-PDOS currently (even in the 32-bit version) uses the BIOS to read from
+VancOs currently (even in the 32-bit version) uses the BIOS to read from
 disk and do screen I/O and keyboard input.  This should hopefully make
 it compatible with your existing hardware straight out of the box.
 However, it is intended that as a non-default CONFIG.SYS option, you
-can get PDOS to use internal device drivers.
+can get VancOs to use internal device drivers.
 
 
 
@@ -774,10 +774,10 @@ mainframe operating systems.
 
 doit.bat - used to compile and everything
 pload.c - standalone loader (PLOAD.SYS)
-pdos.c - standalone operating system (PDOS.SYS)
+VancOs.c - standalone operating system (VancOs.SYS)
 pcomm.c - command processor (COMMAND.COM)
 pdosutil.c - common utilities
-pdossup.asm - assembler support routines for PDOS
+pdossup.asm - assembler support routines for VancOs
 ploadsup.asm - assembler support routines for PLOAD
 world.c - example program
 
@@ -786,19 +786,19 @@ world.c - example program
 PC FILES
 --------
 
-pload.c - loader for PDOS (IO.SYS)
-pdos.c - PDOS, the operating system (MSDOS.SYS)
+pload.c - loader for VancOs (IO.SYS)
+VancOs.c - VancOs, the operating system (MSDOS.SYS)
 pcomm.c - command processor (COMMAND.COM).
 comp0.bat - used to compile PATCHVER.EXE (used by doinst)
 comp1.bat - used to compile PLOAD.COM (IO.SYS)
-comp2.bat - used to compile PDOS.EXE (MSDOS.SYS)
+comp2.bat - used to compile VancOs.EXE (MSDOS.SYS)
 comp3.bat - used to compile PCOMM.EXE (COMMAND.COM)
-comp4.bat - used to compile 32-bit-PDOS-supporting PLOAD.COM (IO.SYS)
-comp5.bat - used to compile 32-bit version of PDOS.EXE (MSDOS.SYS)
+comp4.bat - used to compile 32-bit-VancOs-supporting PLOAD.COM (IO.SYS)
+comp5.bat - used to compile 32-bit version of VancOs.EXE (MSDOS.SYS)
 comp6.bat - used to compile 32-bit version of PCOMM.EXE (COMMAND.COM)
 compb.bat - used to compile boot sector
 compbu.bat - used to compile program to update boot sector
-compexe.bat - compiles PDOS + PCOMM into a single executable for debugging
+compexe.bat - compiles VancOs + PCOMM into a single executable for debugging
 doinst.bat - used to rename the 3 executables to the MSDOS-style names so
              that the "sys" command can then be used to install them.
 bos.* - bios functions
@@ -820,7 +820,7 @@ memory for protected mode applications (code & data)
 110000
   area of memory still addressable by 16-bit programs,
   giving an extra 64k for any application that knows
-  how to do that.  Unused by PDOS itself.
+  how to do that.  Unused by VancOs itself.
 100000
   used by i/o devices and bios on IBM PC, 640k limit
   being created by the a0000 starting address.
@@ -923,14 +923,14 @@ to find out the amount of code in use. Then subtract that value
 from 3*512 to find out how much space is still available.
 
 When adding a new interrupt, you need to change handlers.asm,
-pdos.c, protintp.c, protints.s, support.asm, support.s.
+VancOs.c, protintp.c, protints.s, support.asm, support.s.
 
 
 
 FUTURE DEVELOPMENT
 ------------------
 
-PDOS/386 could actually execute 16-bit MSDOS
+VancOs/386 could actually execute 16-bit MSDOS
 programs by dropping down to real mode and
 executing until interrupt, then returning to
 protected mode to execute that function.
@@ -943,19 +943,19 @@ be used.
 
 MSGED 4.00 and maybe later versions have support
 for 80386 DOS programming. Look
-at porting this and redefining PDOS/386 to match
+at porting this and redefining VancOs/386 to match
 this API.
 
 It would be good to have a boot manager that runs
-under PDOS/86 so that a PDOS boot floppy can be
+under VancOs/86 so that a VancOs boot floppy can be
 flashed onto BIOS and allow the user to choose
 what to boot. Note that the drive names are in
 the boot sector of each partition, not in the MBR.
 
-The Linux INT 80H calls could be supported by PDOS/386.
+The Linux INT 80H calls could be supported by VancOs/386.
 Along with ELF modules. To implement sbrk() PDPCLIB
 needs to have MEMMGR defined and implement a ReSupply
-function. PDOS needs to use memmgrRealloc(). However,
+function. VancOs needs to use memmgrRealloc(). However,
 Linux only supports brk() as a syscall (sys_brk,
 function 45 decimal) so it is not clear how that is
 supposed to work. Also the way command line parameters
@@ -970,7 +970,7 @@ uses full 32-bit registers. A possible workaround would
 be to pass the full 32-bit register values of
 EAX/EBX/ECX/EDX down to the real mode interrupt.
 
-New philosophy for PDOS:
+New philosophy for VancOs:
 Should be a poor man's Win 98 console mode.
 Imagine someone has Windows/XP installed, but
 something has gone wrong, Windows has stopped booting,
@@ -980,11 +980,11 @@ hard disk, and copy some important files to a floppy.
 Or maybe something has gone even more wrong than that,
 and they need to write a small C program to repair some
 damage and hopefully resurrect their system.  Because of
-space limitations, assume they have obtained PDOS, loaded
+space limitations, assume they have obtained VancOs, loaded
 with 3rd party utilities, on a bootable CD instead.
 
 Maybe they've even got a second hard disk, so after
-booting off the CD, they go "sys d:" to install PDOS
+booting off the CD, they go "sys d:" to install VancOs
 onto that, and then change their BIOS to boot off
 that disk, and hey presto, plenty of space and a
 writable disk, great for recovery work.
@@ -998,7 +998,7 @@ optionally distributed on the disk, but if someone
 needs something comprised of purely public domain
 source code, that is available too, they can put
 their own (proprietary) disk-repair utility on to
-a PDOS disk.
+a VancOs disk.
 
 Note:
 1. Some utilities, such as "sys" are required.
@@ -1031,39 +1031,39 @@ maybe support posix.1 programming interface
 look at minimizing code that is authorized to hang system.
 
 It would be good if PD-Windows could run the
-mainframe emulator Hercules so that PDOS/3x0
+mainframe emulator Hercules so that VancOs/3x0
 can be run.
 
 binutils 2.14a to work with PDPCLIB on Windows and then PD-Windows
 gccmvs - find change that broke minizip
-PDOS/370 - proper space allocation for files
+VancOs/370 - proper space allocation for files
 Hercules/380 - implement "separate memory"
 Hercules/380 - allow multiple tasks to use 64-bit registers
 MVS/380 - put memmgr into Hercules/380 and adjust MVS380MN
-PDOS/380 - adjust for "separate memory"
+VancOs/380 - adjust for "separate memory"
 PDPCLIB for ASCII - make append do a seek
 PDPCLIB for MVS - support update mode
-uemacs for PDOS/3X0 - bug fixes
-PDOS for 80386 - use API call to determine memory map
-PDOS for 80386 - read more than 1 sector at a time
-PDOS/386 - native IDE driver
-PDOS/386 - native ethernet driver, TCP/IP stack
-PDOS/3X0 to boot from FBA device, FAT-formatted
-PDOS/386 to support virtual tape
-PDOS/386 to support FBA and CKD EBCDIC disks as disks or files
+uemacs for VancOs/3X0 - bug fixes
+VancOs for 80386 - use API call to determine memory map
+VancOs for 80386 - read more than 1 sector at a time
+VancOs/386 - native IDE driver
+VancOs/386 - native ethernet driver, TCP/IP stack
+VancOs/3X0 to boot from FBA device, FAT-formatted
+VancOs/386 to support virtual tape
+VancOs/386 to support FBA and CKD EBCDIC disks as disks or files
 build EBCDIC version of gcc and binutils for 80386
-PDOS/386 to support running EBCDIC executables
+VancOs/386 to support running EBCDIC executables
 document REVIEW for MVS
 PosOpenFile to support POS_TEXT parameter
-PDOS/386 to support automatic ASCII/EBCDIC translation and CRLF
-fdisk and format utilities for ASCII PDOS
+VancOs/386 to support automatic ASCII/EBCDIC translation and CRLF
+fdisk and format utilities for ASCII VancOs
 boot manager
-PDOS/3X0 to support Pos API
+VancOs/3X0 to support Pos API
 GCCMVS to support -m64
 MTS version of PDPCLIB
-PDOS/386 USB driver
-All version of PDOS to support command redirection
-PDOS/386 to support EBCDIC FAT and CKD
+VancOs/386 USB driver
+All version of VancOs to support command redirection
+VancOs/386 to support EBCDIC FAT and CKD
 PDPCLIB for MVS to support dd:include/stdio.h
 PDPCLIB for MVS TSO to use IKJPARS for prefix resolution
 PDPCLIB for MVS TSO to convert fred.c into c(fred)
@@ -1127,7 +1127,7 @@ files are assumed to be to the host filesystem, ie an implied
 leading ":", so that the mainframe manipulates EBCDIC files
 on the host. Although text files could still be stored as
 ASCII and be auto-converted. This would be a relatively minor
-change/detection in PosOpenFile or whatever in pdos.c to pass
+change/detection in PosOpenFile or whatever in VancOs.c to pass
 requests on to the pseudo-bios.
 
 Another possible plan is to switch from the various
@@ -1174,7 +1174,7 @@ on what needs to be done and how to do it.
 CONTACTING THE AUTHOR
 ---------------------
 
-If you have any enhancements to PDOS, please send
+If you have any enhancements to VancOs, please send
 the code changes to mutazilah@gmail.com .
 Please ensure that your code changes are public
 domain, if you create a new source file, include

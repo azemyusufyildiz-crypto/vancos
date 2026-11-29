@@ -1,4 +1,4 @@
-# This builds a PDOS-generic executable
+# This builds a VancOs-generic executable
 
 CC=gcc386
 COPTS=-S -O2 -D__PDOS386__ -D__PDOSGEN__ -D__NOBIVA__ -I . -I../pdpclib -I../src

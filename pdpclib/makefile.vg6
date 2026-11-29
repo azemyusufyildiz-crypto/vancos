@@ -1,4 +1,4 @@
-# This builds the PDOS-generic OS library
+# This builds the VancOs-generic OS library
 # for 64-bit using Visual Studio
 
 CC=cl

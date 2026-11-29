@@ -13,7 +13,7 @@
 #  Normally the basepage would be on the stack, and a0 would be       #
 #  set to 0. A non-zero a0 means that a0 contains the basepage        #
 #  However, as an extension, we have a rule that if a0 is             #
-#  x'ffffffff' then a1 points to the PDOS-generic parm block,         #
+#  x'ffffffff' then a1 points to the VancOs-generic parm block,         #
 #  and the stack contains the basepage after all                      #
 #  If more extensions are required, simply make a1 x'ffffffff' too    #
 #  and add a more elaborate structure.                                #

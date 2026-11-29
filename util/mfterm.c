@@ -25,7 +25,7 @@
    Hercules/380 sees the read request and sends an XON
    before waiting. That then wakes up mfterm. This protocol
    will need to be changed for a real mainframe that supports
-   EBCDIC ANSI - z/PDOS will need to send an XON itself. I
+   EBCDIC ANSI - z/VancOs will need to send an XON itself. I
    guess either side can send an XON to say "I don't know
    what the situation is - I need data from you because an
    app has done a read request and I'm about to enter into
@@ -593,7 +593,7 @@ static void negotiate(FILE *sf)
             fseek(sf, 0, SEEK_CUR);
 
             /* this stuff seems to be different for each system */
-            /* I think when connected directly to z/PDOS you won't
+            /* I think when connected directly to z/VancOs you won't
                see any of this. This might only be applicable when
                connected to ZVM. In which case, put it all behind
                a ifdef for ZVM */
@@ -791,7 +791,7 @@ static void interact(FILE *sf)
                     if (c != IAC) continue;
                 }
                 /* the first character received is x'f1' which is a write
-                   command, added by Hercules, not PDOS. That's what the
+                   command, added by Hercules, not VancOs. That's what the
                    +1 is about */
                 /* zPDT seems to send x'01' instead of x'f1'. no idea
                    what the difference is. */
@@ -942,7 +942,7 @@ static void interact(FILE *sf)
                         }
                         /* printf("writing %x\n", c); */
                         fputc(c, sf);
-                        /* this is for PDOS */
+                        /* this is for VancOs */
                         fputc(XON, sf);
                         if (HERCSPLASH)
                         {

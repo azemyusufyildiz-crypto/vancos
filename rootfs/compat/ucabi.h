@@ -1,7 +1,7 @@
-#ifndef UCA64_UCABI_H
-#define UCA64_UCABI_H
+#ifndef VANCOS_UCABI_H
+#define VANCOS_UCABI_H
 
-/* UCA64 paylasilan syscall ABI / A<->B kopru protokolu.
+/* VancOs paylasilan syscall ABI / A<->B kopru protokolu.
    A (ARM64 native) ve B (x64 cekirdek) ayni numa ve ayni 48/24 baytlik
    frame duzenini kullanir. Butun alanlar little-endian.
 

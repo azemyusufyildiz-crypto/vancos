@@ -6,10 +6,10 @@
 /*********************************************************************/
 /*********************************************************************/
 /*                                                                   */
-/*  pload.c - Load PDOS/370                                          */
+/*  pload.c - Load VancOs/370                                          */
 /*                                                                   */
 /*  When this (main) program is entered, interrupts are disabled,    */
-/*  and this program needs to find the PDOS program and load it into */
+/*  and this program needs to find the VancOs program and load it into */
 /*  memory, and transfer control, again with interrupts disabled.    */
 /*                                                                   */
 /*  The way it does this is that when doing an I/O, it only          */
@@ -56,7 +56,7 @@ static char buf[40000];
    another 0.5 MB in, ie at the 1 MB location */
 #define PLOAD_HEAP (PLOAD_STACK + 0x080000)
 
-/* PDOS is loaded another 1 MB above the PLOAD heap - ie the 2 MB location */
+/* VancOs is loaded another 1 MB above the PLOAD heap - ie the 2 MB location */
 #define PDOS_CODE (PLOAD_HEAP + 0x100000)
 
 /* standard offset for a standalone PDPCLIB program that doesn't need
@@ -64,7 +64,7 @@ static char buf[40000];
 #define PDOS_ENTRY (PDOS_CODE + 0x800)
 
 /* The heap starts 1 MB after the code (ie the 3 MB location).
-   So PDOS can't be more than 1 MB in size unless this is changed */
+   So VancOs can't be more than 1 MB in size unless this is changed */
 #define PDOS_HEAP (PDOS_CODE + 0x100000)
 
 int main(int argc, char **argv)
@@ -92,13 +92,13 @@ int main(int argc, char **argv)
 #if 0
     printf("IPL device is %x\n", ipldev);
 #endif
-    if (findFile(ipldev, "PDOS.SYS", &cyl, &head, &rec) != 0)
+    if (findFile(ipldev, "VancOs.SYS", &cyl, &head, &rec) != 0)
     {
-        printf("PDOS.SYS not found\n");
+        printf("VancOs.SYS not found\n");
         return (12);
     }
 #if 0
-    printf("PDOS resides on cylinder %d, head %d, rec %d of IPL device\n",
+    printf("VancOs resides on cylinder %d, head %d, rec %d of IPL device\n",
         cyl, head, rec);
 #endif
     load = start;
@@ -134,7 +134,7 @@ int main(int argc, char **argv)
         entry(&pblock);
     }
 #if 0
-    printf("about to read first block of PDOS\n");
+    printf("about to read first block of VancOs\n");
     rdblock(ipldev, cyl, head, rec, buf, sizeof buf, 0x0e);
     printf("got %x %x %x %x\n", buf[0], buf[1], buf[2], buf[3]);
     printf("and %x %x %x %x\n", buf[4], buf[5], buf[6], buf[7]);

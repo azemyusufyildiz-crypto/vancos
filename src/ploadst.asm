@@ -140,7 +140,7 @@ mov es,dx
 mov ss, dx
 
 ; max out the stack, because it will potentially be shared
-; by pdos.sys
+; by VancOs.sys
 mov sp, 0fffeh
 
 else

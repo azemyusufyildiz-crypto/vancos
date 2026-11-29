@@ -645,7 +645,7 @@ NOCRREQ  DS    0H
 .CHN390H ANOP
 *
 * Interrupt needs to point to CCONT now. Again, I would hope for
-* something more sophisticated in PDOS than this continual
+* something more sophisticated in VancOs than this continual
 * initialization.
 *
          AIF   ('&XSYS' EQ 'ZARCH').ZNEWIOA
@@ -768,7 +768,7 @@ CNEWIO   DC    A(X'00040000'+AM64BIT)
 .CRD390H ANOP
 *
 * Interrupt needs to point to CRCONT now. Again, I would hope for
-* something more sophisticated in PDOS than this continual
+* something more sophisticated in VancOs than this continual
 * initialization.
 *
          AIF   ('&XSYS' EQ 'ZARCH').ZNEWIOG
@@ -909,7 +909,7 @@ CRNEWIO  DC    A(X'00040000'+AM64BIT)
 CUCONT   DS    0H           Interrupt will automatically come here
 *
 * Interrupt needs to point to C3CONT now. Again, I would hope for
-* something more sophisticated in PDOS than this continual
+* something more sophisticated in VancOs than this continual
 * initialization.
 *
          AIF   ('&XSYS' EQ 'ZARCH').ZC3A

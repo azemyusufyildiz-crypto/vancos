@@ -30,7 +30,7 @@ CC=gccmvs
 AS=as370 -mhlasm -mebcdic
 
 
-# Can't enable genshell because we just want to run pdos
+# Can't enable genshell because we just want to run VancOs
 # and we don't want the .exe appended
 
 COPTS=-S -Os -fno-common $(CFLAGS) \

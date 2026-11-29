@@ -7,7 +7,7 @@
 # without complying with any conditions
 # and by any means.
 
-# This makefile builds pdos.exe for PDOS/86 on Windows,
+# This makefile builds pdos.exe for VancOs/86 on Windows,
 # using Visual Studio 1.52 plus ex2bin
 
 # makefile.msc should be run in PDPCLIB first
@@ -75,9 +75,9 @@ helper.obj
 all: clean pdos.exe
 
 pdos.exe: $(OBJS)
-  rm -f pdos.tmp
-  $(LINK) /cp:1 /noe /noi /nod /map /dosseg pdosstrt.obj+pdos.obj,pdos.tmp,pdos.map,os.lib+..\pdpclib\msc.lib,,
-  ex2bin -base=20000 pdos.tmp pdos.exe
+  rm -f VancOs.tmp
+  $(LINK) /cp:1 /noe /noi /nod /map /dosseg pdosstrt.obj+pdos.obj,VancOs.tmp,VancOs.map,os.lib+..\pdpclib\msc.lib,,
+  ex2bin -base=20000 VancOs.tmp pdos.exe
 
 .c.obj:
   $(CC) $(COPTS) $<

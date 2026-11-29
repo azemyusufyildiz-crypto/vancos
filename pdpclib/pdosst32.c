@@ -1,4 +1,4 @@
-/* Startup code for PDOS */
+/* Startup code for VancOs */
 /* written by Paul Edwards */
 /* released to the public domain */
 

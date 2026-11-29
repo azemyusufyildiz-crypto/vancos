@@ -6,7 +6,7 @@
 /*********************************************************************/
 /*********************************************************************/
 /*                                                                   */
-/*  mkiplcrd - make an card deck containing the PDOS OS that can be  */
+/*  mkiplcrd - make an card deck containing the VancOs OS that can be  */
 /*  IPLed                                                            */
 /*                                                                   */
 /*********************************************************************/
@@ -187,10 +187,10 @@ int main(int argc, char **argv)
         }
         currlevellen = higherlen;
     }
-    fp = fopen("PDOS.IMG", "rb");
+    fp = fopen("VancOs.IMG", "rb");
     if (fp == NULL)
     {
-        printf("failed to open PDOS.IMG for reading\n");
+        printf("failed to open VancOs.IMG for reading\n");
         return (EXIT_FAILURE);
     }
 
@@ -246,7 +246,7 @@ int main(int argc, char **argv)
     imgsize = ftell(fp);
     printf("imgsize is %ld\n", imgsize);
     rewind(fp);
-    /* PDOS will need to know the image size to know when to stop reading */
+    /* VancOs will need to know the image size to know when to stop reading */
     memset(buf, '\0', 72);
     *(int *)buf = imgsize;
     writecard(buf, fq);

@@ -32,9 +32,9 @@
 
 #include <stddef.h>
 
-/*Standard Error Codes for PDOS*/
+/*Standard Error Codes for VancOs*/
 /*When adding a new error code here, also add it to PosGetErrorMessageString()
- *in pdos.c
+ *in VancOs.c
  */
 #define POS_ERR_NO_ERROR 0x00
 #define POS_ERR_FUNCTION_NUMBER_INVALID 0x01
@@ -363,9 +363,9 @@ int PosGetLogUnimplemented(void); /* func f6.04 */
 
 void PosSetLogUnimplemented(int flag); /* func f6.05 */
 
-/* So programs can reliably determine if they are running under PDOS-16 or
- * some other implementation of PDOS API, such as FreeDOS, MS-DOS, PC-DOS,
- * DR-DOS, DOSBox, etc. INT 21,AX=F606 will return AX=1234 under PDOS, but not
+/* So programs can reliably determine if they are running under VancOs-16 or
+ * some other implementation of VancOs API, such as FreeDOS, MS-DOS, PC-DOS,
+ * DR-DOS, DOSBox, etc. INT 21,AX=F606 will return AX=1234 under VancOs, but not
  * under these other operating systems.
  */
 #define PDOS_MAGIC 0x1234

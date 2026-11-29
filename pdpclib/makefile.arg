@@ -1,4 +1,4 @@
-# This builds the PDOS-generic OS library for ARM
+# This builds the VancOs-generic OS library for ARM
 
 CC=gccarm
 COPTS=-msoft-float -S -O0 -fno-common -fno-builtin -mapcs-32 \

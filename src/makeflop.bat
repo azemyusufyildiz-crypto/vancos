@@ -16,5 +16,5 @@ call compb
 :bypass
 mkdosfs --boot pbootsec.com --sectors 2880 -F 12 pdosflop.img
 mcopy -i pdosflop.img pload.com ::IO.SYS
-mcopy -i pdosflop.img pdos.exe ::PDOS.SYS
+mcopy -i pdosflop.img pdos.exe ::VancOs.SYS
 mcopy -i pdosflop.img pcomm.exe ::COMMAND.EXE

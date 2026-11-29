@@ -1,4 +1,4 @@
-# This builds a PDOS-generic ELF executable for 32-bit ARM
+# This builds a VancOs-generic ELF executable for 32-bit ARM
 
 CC=gccprm
 COPTS=-S -O0 -fno-common -fno-builtin -mapcs-32 -DHAVE_DIR -D__UNOPT__ -D__PDOS386__ -D__PDOSGEN__ -D__ARMGEN__ -D__NOBIVA__ -I . -I../pdpclib -I../src

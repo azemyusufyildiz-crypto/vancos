@@ -7,12 +7,12 @@
 # without complying with any conditions
 # and by any means.
 
-# Produces PDOS-generic executable.
+# Produces VancOs-generic executable.
 
-# This builds a PDOS-generic executable for ARM
+# This builds a VancOs-generic executable for ARM
 # Using the standard ARM32 (including UEFI) calling convention
 # We don't have an appropriate subsystem for this executable
-# as it is neither Windows nor UEFI - it is PDOS-generic
+# as it is neither Windows nor UEFI - it is VancOs-generic
 # So we set it to 0 - unknown
 
 CC=gccprm

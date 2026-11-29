@@ -19,7 +19,7 @@
 #include "pos.h"
 #include "svga.h"
 
-/* From pdos.c. */
+/* From VancOs.c. */
 void *kmalloc(size_t size);
 void kfree(void *ptr);
 

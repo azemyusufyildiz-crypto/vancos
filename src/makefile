@@ -5,7 +5,7 @@ TCC=bcc
 TCOPTS=-O -w -mt -c -DPDOS32 -I..\pdpclib
 TAOPTS=-ml -Dmemodel=tiny
 
-HEADERS=a_out.h bos.h dump.h fat.h pdos.h pos.h protint.h support.h unused.h
+HEADERS=a_out.h bos.h dump.h fat.h VancOs.h pos.h protint.h support.h unused.h
 
 OBJS=strt32.o pdos.o bos.o fat.o patmat.o format.o support.o \
      memmgr.o protintp.o protints.o pdoss.o
@@ -19,9 +19,9 @@ TOBJS=support.obj ploadst.obj near.obj lldos.obj protinta.obj int13x.obj \
 all: pload.com pdos.exe pcomm.exe
 
 pdos.exe: $(OBJS)
-  ld -s -o pdos $(OBJS) ../pdpclib/pdos.a
+  ld -s -o VancOs $(OBJS) ../pdpclib/pdos.a
   if exist pdos.exe del pdos.exe
-  ren pdos pdos.exe
+  ren VancOs pdos.exe
 
 pcomm.exe: $(PCOBJS)
   ld -s -o pcomm $(PCOBJS) ../pdpclib/pdos.a

@@ -53,7 +53,7 @@ else
 # OLDWIN if you want to run on Windows 2000 or Freewindows
 # and have cursor keys come through. And the COM routines
 # won't work on those environments without this either.
-# The keyboard routines won't work on PDOS/386 though
+# The keyboard routines won't work on VancOs/386 though
 # And if you put this into C:\WINNT\system32\config.nt on a win2k system:
 #  dosonly
 #  dos=high, umb

@@ -8,7 +8,7 @@
 # Define CM16 for a 16-bit version instead
 
 # Rename bios.exe to bios.efi and then run it under qemu
-# or whatever and then type "pdos" and then "exit" and enter
+# or whatever and then type "VancOs" and then "exit" and enter
 
 # It needs a helper program built with makefile.h32 and
 # that contains more documentation on how to build pdos.exe

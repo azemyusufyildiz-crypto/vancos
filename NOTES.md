@@ -1,9 +1,9 @@
-# UCA64 araç zinciri — Termux/aarch64 notları
+# VancOs araç zinciri — Termux/aarch64 notları
 
 Kaynak: `/storage/emulated/0/Download/uca64` (custom.zip hariç kopyalandı).
 Kurulum: `pkg install -y clang make binutils`
 
-Orijinal make dosyaları gcc + PDOS'un `pdld` linker'ını bekliyor. Yerel clang/ld
+Orijinal make dosyaları gcc + VancOs'un `pdld` linker'ını bekliyor. Yerel clang/ld
 ile çalışması için çalışma kopyasında şu değişiklikler yapıldı:
 
 1. Tüm make dosyalarında `--no-pie` → `-fno-pie` (clang 21 artık `--no-pie` kabul etmiyor).
@@ -25,7 +25,7 @@ ile çalışması için çalışma kopyasında şu değişiklikler yapıldı:
 ## .exe uzantısı kaldırıldı
 
 Derlenen dosyalar Windows executable değil, **ELF64 AArch64** (`7f 45 4c 46`,
-e_machine `0xb7`). `.exe` yalnızca PDOS'un DOS geleneğiydi. Şu değişiklikler yapıldı:
+e_machine `0xb7`). `.exe` yalnızca VancOs'un DOS geleneğiydi. Şu değişiklikler yapıldı:
 
 - `generic/bios.c`: komut adı girildiğinde önce uzantısız dosyayı `fopen` ile dener;
   yoksa eski davranış olarak `.exe` ekler (geriye uyumluluk).
@@ -38,8 +38,8 @@ e_machine `0xb7`). `.exe` yalnızca PDOS'un DOS geleneğiydi. Şu değişiklikle
 
 Smoke test:
 ```
-mkdir -p ~/uca64-smoke && cp generic/bios generic/pcomm memacs/uemacs ~/uca64-smoke/
-cd ~/uca64-smoke && printf 'pcomm\ndir\nexit\nexit\n' | ./bios
+mkdir -p ~/vancos-smoke && cp generic/bios generic/pcomm memacs/uemacs ~/vancos-smoke/
+cd ~/vancos-smoke && printf 'pcomm\ndir\nexit\nexit\n' | ./bios
 ```
 
 ## Kabuk (pcomm) iyileştirmeleri
@@ -61,7 +61,7 @@ cd ~/uca64-smoke && printf 'pcomm\ndir\nexit\nexit\n' | ./bios
 
 Test (editör dosyayı açıp kaydediyor, sonra bios'a dönüyor):
 ```
-cd ~/uca64-smoke
+cd ~/vancos-smoke
 ( printf 'uemacs editme.txt\n'; sleep 1; printf 'merhaba\030\023\030\003'; sleep 1; printf 'exit\n' ) | ./bios
 cat editme.txt   # merhaba
 ```
@@ -101,8 +101,8 @@ ELF AArch64 olarak derlenip bios altında çalışıyor:
 
 Test:
 ```
-cp cc64/cc64 ~/uca64-smoke/
-cd ~/uca64-smoke
+cp cc64/cc64 ~/vancos-smoke/
+cd ~/vancos-smoke
 printf 'cc64\nexit\n' | ./bios      # BCC usage mesaji
 printf 'cc64 -s hello.c\nexit\n' | ./bios   # hello.asm (x64)
 ```
@@ -175,7 +175,7 @@ Mimari ayrıntıları `kernel/README.md`, tek komutluk derleme `kernel/build.sh`
 
 - **Çekirdek A (ARM64):** `rootfs/bios` + `dos/pcomm`; UEFI girişi
   `boot/bootaa64.efi` (PE32+, Machine=0xAA64, Subsystem=10).
-- **Çekirdek B (x86_64):** çalışan sistem `kernel/ucx64.vhd` (PDOS); UEFI
+- **Çekirdek B (x86_64):** çalışan sistem `kernel/vancos-x64.vhd` (VancOs); UEFI
   girişi `kernel/x64/bootx64.efi` (PE32+, Machine=0x8664, Subsystem=10).
   Artık PE iskeleti değil: ESP'den uzantısız `\kernel` ELF'ini okuyup
   PT_LOAD + bss yükler, ExitBootServices sonrası entry'a dallar.
@@ -202,12 +202,12 @@ pcomm → uefi                         → iki PE/COFF doğrulaması
 rootfs/test.sh                       → ARM64 testleri + köprü testleri
 ```
 VHD boot'u QEMU monitor `screendump` ile doğrulandı (864015 bayt PPM;
-ekranda PDOS `welcome to pcomm` kabuğu).
+ekranda VancOs `welcome to pcomm` kabuğu).
 
 PVH stub hatası: `EFER.LME` bit 8 (0x100) yerine 0x1000 (SVME) yazılmıştı;
 sayfalama 4-level yerine PAE yürüyüşü yapıp `0x100159` talimat getirmesinde
 #PF veriyordu. 0x100 + 4KB kimlik eşlemesiyle düzeltildi: serial `1` → `3`
-→ `UCA64 x64 kernel: boot OK (VGA + COM1)`. `compat/x64longboot.sh` bunu
+→ `VancOs x64 kernel: boot OK (VGA + COM1)`. `compat/x64longboot.sh` bunu
 otomatik doğruluyor.
 
 Ring3/syscall zinciri: GDT'ye DPL=3 kod/veri segmentleri, PT2/PT3'e U/S=1,

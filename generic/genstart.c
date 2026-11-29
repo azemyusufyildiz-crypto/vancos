@@ -42,9 +42,9 @@ int __crt0(OS *bios_parm)
 
     /* the original command line will be clobbered by the time it
        hits biosmain (due to the call to the bios's start), and
-       we need to call the PDOS-generic version of start after
+       we need to call the VancOs-generic version of start after
        that, so the command line needs to be preserved since it is
-       PDOS-generic that has the unusual situation of needing the
+       VancOs-generic that has the unusual situation of needing the
        command line preserved */
     strncpy(mycmdline, bios->cmd_line, sizeof mycmdline);
     mycmdline[sizeof mycmdline - 1] = '\0';

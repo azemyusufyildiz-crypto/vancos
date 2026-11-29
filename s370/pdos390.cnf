@@ -1,4 +1,4 @@
-# PDOS/390 has been configured to use only
+# VancOs/390 has been configured to use only
 # 32 MiB so that it can run on a P390
 MAINSIZE             32
 

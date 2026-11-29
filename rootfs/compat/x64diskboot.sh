@@ -22,10 +22,10 @@ check() {
     fi
 }
 
-check 'UCA64 x64 kernel: boot OK' 'x64 boot başarısız'
+check 'VancOs x64 kernel: boot OK' 'x64 boot başarısız'
 check 'DISKFS ready: FAT16 root' 'ATA/FAT16 sürücüsü diski tanımadı'
 check 'userdisk: open DISK.TXT' 'FAT16 kök dizin araması başarısız'
-check 'UCA64 disk OK' 'disk dosyasının içeriği okunamadı'
+check 'VancOs disk OK' 'disk dosyasının içeriği okunamadı'
 check 'userdisk: DISKFS read OK' 'disk read syscall zinciri başarısız'
 check 'userdisk: lseek OK' 'lseek syscall zinciri başarısız'
 check 'exec OK' 'disk ELF exec başarısız'
@@ -37,7 +37,7 @@ check 'userdiskw: restore OK' 'orijinal içerik geri yazılamadı'
 check 'userprog2: disk write wait OK' 'yazma child cikis kodu alınamadı'
 
 # Test imajı değiştirmeden bırakmalı; mtools ile doğrula.
-if ! printf 'UCA64 disk OK\n' | cmp -s - <(mtype -i ../x64/disk.img ::DISK.TXT); then
+if ! printf 'VancOs disk OK\n' | cmp -s - <(mtype -i ../x64/disk.img ::DISK.TXT); then
     echo "HATA: test sonrası DISK.TXT orijinal içerikte değil" >&2
     exit 1
 fi

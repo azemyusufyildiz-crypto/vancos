@@ -33,7 +33,7 @@ LDFLAGS=--no-insert-timestamp -s --stack ,300000
 
 else ifeq "$(targ)" "winx64e"
 # You need to have run makefile.weg first
-# Because this is actually a PDOS-generic executable, not a Windows executable
+# Because this is actually a VancOs-generic executable, not a Windows executable
 AS=pdas --64 --oformat coff
 #AS=as --64
 CC=gcc

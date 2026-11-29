@@ -1,7 +1,7 @@
-# This builds the PDOS-generic OS library for mainframe
+# This builds the VancOs-generic OS library for mainframe
 
 # PDOS386 is a misnomer and should be renamed to PDOSGENOS
-# (not PDOSGEN which is for pdos-generic apps)
+# (not PDOSGEN which is for VancOs-generic apps)
 # That migration process has now started in conjunction with
 # migrating to PosFopen etc
 

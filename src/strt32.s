@@ -1,4 +1,4 @@
-/ startup code for 32 bit version of pdos
+/ startup code for 32 bit version of VancOs
 / written by Paul Edwards
 / released to the public domain
 
@@ -16,7 +16,7 @@
 /////////////////////////////////////////////////////////////
 / void start(rawprot_parms *parmlist);
 
-/ This is the entry point for the whole 32 bit PDOS executable.
+/ This is the entry point for the whole 32 bit VancOs executable.
 / It only takes one parameter, a pointer to some clumped parms.
 
 start:
@@ -29,9 +29,9 @@ start:
         add     $4,%esp
         mov     %eax, ___userparm
 
-/ Call main C entry point for PDOS.
+/ Call main C entry point for VancOs.
         call    _pdosstrt
 
-/ Return to PDOS loader
+/ Return to VancOs loader
         pop     %ebp
         ret

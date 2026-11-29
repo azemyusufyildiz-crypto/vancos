@@ -1,6 +1,6 @@
 # `boot/` -- UEFI ELF yükleyici (A + B ortak kaynak)
 
-Bu dizin, PDOS UCA64 ağacının **dışına dokunmadan** oluşturulmuş bağımsız bir
+Bu dizin, VancOs VancOs ağacının **dışına dokunmadan** oluşturulmuş bağımsız bir
 UEFI uygulamasıdır. A çıktısı **`bootaa64.efi`**; B çıktısı aynı kaynak kodun
 x86_64 derlemesi olan `kernel/x64/bootx64.efi` (uzantı `.efi`, `.exe` değil).
 
@@ -45,7 +45,7 @@ Ortamda mevcut araçlar: `clang 21.1.8`, `lld-link 21.1.8`, `ld.lld`,
 `llvm-objdump`, `llvm-readobj`. `gnu-efi` header'ları gerekmiyor.
 
 ```sh
-cd /data/data/com.termux/files/home/uca64-dev/boot
+cd /data/data/com.termux/files/home/vancos-dev/boot
 ./build.sh
 ```
 
@@ -107,8 +107,8 @@ Firmware boot menüsünden `EFI/BOOT/BOOTAA64.EFI` seçin (veya `fs0:` kabuğund
 `BOOTAA64.EFI` çalıştırın). Beklenen çıktı:
 
 ```
-UCA64 UEFI ELF loader: start
-UCA64: ELF64 yuklendi, ExitBootServices
+VancOs UEFI ELF loader: start
+VancOs: ELF64 yuklendi, ExitBootServices
 ```
 
 ### QEMU (AArch64 `virt`)

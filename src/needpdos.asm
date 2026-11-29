@@ -18,9 +18,9 @@ ifdef OS220
 msg  db  "This program needs OS/2 2.0 or equivalent"
 else
 ifdef PDOS86
-msg  db  "This program needs PDOS/86 or equivalent"
+msg  db  "This program needs VancOs/86 or equivalent"
 else
-msg  db  "Install HX or upgrade to PDOS/386 or Wine etc"
+msg  db  "Install HX or upgrade to VancOs/386 or Wine etc"
 endif
 endif
 msg2 db  0DH

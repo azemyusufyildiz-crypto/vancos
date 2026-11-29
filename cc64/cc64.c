@@ -27058,7 +27058,7 @@ static i64 cc_genasm_codegen_writearm64(i64 moduleno,byte * outfile) {
     mlib_gs_init(cc_libmcl_dest);
     cc_genasm_inita64();
     cc_decls_stmodule = cc_decls_moduletable[(moduleno)].stmodule;
-    arm64_ln((byte*)"// UCA64 cc64 - AArch64 output");
+    arm64_ln((byte*)"// VancOs cc64 - AArch64 output");
     arm64_str((byte*)"// source: ");
     arm64_str((*cc_decls_stmodule).name);
     arm64_ln((byte*)".c");

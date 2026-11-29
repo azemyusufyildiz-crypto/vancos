@@ -1,4 +1,4 @@
-# This builds a PDOS-generic executable
+# This builds a VancOs-generic executable
 # No need to build a library, this is self-contained
 
 CC=x86_64-w64-mingw32-gcc

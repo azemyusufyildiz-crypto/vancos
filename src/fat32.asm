@@ -1,4 +1,4 @@
-; fat32.asm - pdos boot sector for fat32
+; fat32.asm - VancOs boot sector for fat32
 ;
 ; This program written by William Bryan
 ; Released to the public domain
@@ -32,7 +32,7 @@ nop
 
 ;Lets make our BPB
 ; offset 3
-OEMName           db 'PDOS x.x'
+OEMName           db 'VancOs x.x'
 ; offset b (should be considered offset 0 in other code)
 BytesPerSector    dw 512   ;512 bytes is normal ;)
 ; offset d
@@ -86,7 +86,7 @@ BootSig             db 29h             ;0x29 - next 3 things exist
 ; offset 43
 VolumeID            dd 0                ;Volume's ID, we don't care for it ;)
 ; offset 47
-VolumeLabel         db 'PDOS Volume'    ;11 bytes
+VolumeLabel         db 'VancOs Volume'    ;11 bytes
 ; offset 52
 FileSystem          db 'FAT32   '      ;File system
 

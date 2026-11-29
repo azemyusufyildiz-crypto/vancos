@@ -7,7 +7,7 @@
 /*********************************************************************/
 /*                                                                   */
 /*  supportc - dummy support routines since none of this is going    */
-/*  to work anyway, as there is no PDOS/x64 yet.                     */
+/*  to work anyway, as there is no VancOs/x64 yet.                     */
 /*                                                                   */
 /*********************************************************************/
 

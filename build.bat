@@ -2,7 +2,7 @@ rem assuming you have a formatted floppy in drive mentioned here,
 rem and that your source is in the directory listed here
 
 rem then this batch file will produce the 16-bit and 32-bit
-rem boot images that comprise the executable distribution of pdos
+rem boot images that comprise the executable distribution of VancOs
 
 set drive=a
 set loc=c:\devel\pdos\src

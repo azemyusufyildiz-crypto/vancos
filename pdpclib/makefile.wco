@@ -1,4 +1,4 @@
-# Produce MSDOS library suitable for use by PDOS/86
+# Produce MSDOS library suitable for use by VancOs/86
 # Build with pdmake -f makefile.wco
 
 CC=wcl

@@ -1,11 +1,11 @@
-# UCA64 uygulama SDK'sı (ARM64)
+# VancOs uygulama SDK'sı (ARM64)
 
 Kendi uygulamanı yazıp bios/pcomm altında çalıştırmak için.
 
 ## Yeni uygulama
 
 ```
-cd ~/uca64-dev/sdk
+cd ~/vancos-dev/sdk
 cp hello.c myapp.c
 # myapp.c içini düzenle
 make -f makefile.app APP=myapp SRCS=myapp.c
@@ -17,8 +17,8 @@ readelf -h myapp | grep Machine   # AArch64 olmalı
 Üretilen dosyayı `rootfs/dos/` altına kopyala, bios'u `rootfs/` içinden başlat:
 
 ```
-cp myapp ~/uca64-dev/rootfs/dos/
-cd ~/uca64-dev/rootfs
+cp myapp ~/vancos-dev/rootfs/dos/
+cd ~/vancos-dev/rootfs
 printf 'pcomm\nmyapp Merhaba\nexit\nexit\n' | ./bios
 ```
 

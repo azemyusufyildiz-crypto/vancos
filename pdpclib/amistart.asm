@@ -49,7 +49,7 @@ ___main:
 # return to the correct address, none of the registers are expected
 # to be the same as what they were on entry. A normal operating
 # system like AmigaDOS is probably not dependent on a user's program
-# behaving nicely, but PDOS-generic is, so will get a crash on return.
+# behaving nicely, but VancOs-generic is, so will get a crash on return.
 
         .globl ___exita
 ___exita:

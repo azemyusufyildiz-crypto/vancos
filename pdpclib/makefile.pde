@@ -1,4 +1,4 @@
-# For the 32-bit version of PDOS we define __PDOS386__
+# For the 32-bit version of VancOs we define __PDOS386__
 # Note that we link twice, because the second link
 # doesn't report unresolved externals
 

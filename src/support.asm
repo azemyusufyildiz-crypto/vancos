@@ -166,7 +166,7 @@ int 026h
 jmp fintry
 not26:
 
-; Copied BIOS interrupts for PDOS-32.
+; Copied BIOS interrupts for VancOs-32.
 cmp intnum, 0A0h
 jne notA0
 pop bp
@@ -209,7 +209,7 @@ int 0AAh
 jmp fintry
 notAA:
 
-; Copied BIOS IRQ handler interrupts for PDOS-32.
+; Copied BIOS IRQ handler interrupts for VancOs-32.
 cmp intnum, 0B0h
 jne notB0
 pop bp
@@ -454,7 +454,7 @@ int 026h
 jmp xfintry
 xnot26:
 
-; Copied BIOS interrupts for PDOS-32.
+; Copied BIOS interrupts for VancOs-32.
 cmp intnum, 0A0h
 jne xnotA0
 pop bp
@@ -497,7 +497,7 @@ int 0AAh
 jmp xfintry
 xnotAA:
 
-; Copied BIOS IRQ handler interrupts for PDOS-32.
+; Copied BIOS IRQ handler interrupts for VancOs-32.
 cmp intnum, 0B0h
 jne xnotB0
 pop bp

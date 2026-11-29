@@ -32,7 +32,7 @@ endif
 
 
 ifeq "$(targ)" "zpg"
-# Produces z/PDOS-generic executable.
+# Produces z/VancOs-generic executable.
 # Links with PDPCLIB created by makefile.zpg
 CC=gccmvs
 CFLAGS=-Os

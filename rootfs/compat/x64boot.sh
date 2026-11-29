@@ -1,7 +1,7 @@
 #!/bin/bash
-# Uyumluluk katmani: ikinci cekirdegi (x64 PDOS) QEMU ile boot eder.
+# Uyumluluk katmani: ikinci cekirdegi (x64 VancOs) QEMU ile boot eder.
 # VHD kaynak dizinde de var; yerel kopya yoksa ona duser.
-VHD="${UCA64_X64_VHD:-$HOME/uca64-dev/kernel/ucx64.vhd}"
+VHD="${VANCOS_X64_VHD:-$HOME/vancos-dev/kernel/vancos-x64.vhd}"
 if [ ! -f "$VHD" ]; then
     VHD="$HOME/x64-multiboot2-dev/ucx64.vhd"
 fi

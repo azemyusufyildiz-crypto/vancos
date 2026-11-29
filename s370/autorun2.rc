@@ -1,6 +1,6 @@
 hao clear
 
-# When we see the PDOS prompt, we can run hercauto.bat
+# When we see the VancOs prompt, we can run hercauto.bat
 hao tgt PDOS00
 hao cmd script autorun3.rc
 

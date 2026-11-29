@@ -1,6 +1,6 @@
 /* written by Paul Edwards */
 /* released to the public domain */
-/* pdossupc - support routines for pdos */
+/* pdossupc - support routines for VancOs */
 
 #include "stddef.h"
 
@@ -92,7 +92,7 @@ int CTYP __rename(const char *old, const char *new)
 }
 
 #if defined(__32BIT__) && !defined(NOLIBALLOC)
-/* PDOS-32 uses liballoc with PosVirtualAlloc() and PosVirtualFree(). */
+/* VancOs-32 uses liballoc with PosVirtualAlloc() and PosVirtualFree(). */
 #include "liballoc.h"
 
 int __liballoc_lock()

@@ -7,7 +7,7 @@
 # without complying with any conditions
 # and by any means.
 
-# This makefile builds z/PDOS-generic uemacs.exe
+# This makefile builds z/VancOs-generic uemacs.exe
 # You need to run makefile.zpg in PDPCLIB first
 
 CC=gccmvs

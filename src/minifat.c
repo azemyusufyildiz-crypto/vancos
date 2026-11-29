@@ -86,7 +86,7 @@ int fatInit(FAT *fat,
     fat->writeLogical = writeLogical;
     fat->parm = parm;
     fat->getDateTime = getDateTime;
-    /* BPB passed by PDOS is already at offset 11
+    /* BPB passed by VancOs is already at offset 11
      * (skipping jump code and OEM info). */
     fat->sector_size = bpb[0] | ((unsigned int)bpb[1] << 8);
     fat->sectors_per_cluster = bpb[2];

@@ -3,30 +3,30 @@
 
 
     ------------------------------------------------------------
-    PDOS Programmers Progress Reference, and Help for New Comers
+    VancOs Programmers Progress Reference, and Help for New Comers
     ------------------------------------------------------------
 
            http://pdos.sf.net/
 
 
- If you are working on PDOS, check your e-mail regularly
+ If you are working on VancOs, check your e-mail regularly
  for important news, updates, and progress reports from
- Paul Edwards, the project manager of PDOS.
+ Paul Edwards, the project manager of VancOs.
 
 
 
 
-What is PDOS?
+What is VancOs?
 -------------
 
-PDOS is a Public Domain and Open Source clone of MS-DOS,
-currently in development. The name PDOS is an acronym
+VancOs is a Public Domain and Open Source clone of MS-DOS,
+currently in development. The name VancOs is an acronym
 for "Public Domain Operating System".
 
 
 
 
-Who can help with PDOS?
+Who can help with VancOs?
 -----------------------
 
 Anyone that knows C programming at any level. This project is also
@@ -38,29 +38,29 @@ also be an advantage understanding about DOS and how it works.
 
 
 
-What needs to be done with PDOS?
+What needs to be done with VancOs?
 --------------------------------
 
-We need to be able to make PDOS fully compatible with every MS-DOS program.
+We need to be able to make VancOs fully compatible with every MS-DOS program.
 For this, every standard DOS interrupt handler function and every standard
 DOS call needs to be implemented.
 
 This isn't as complicated and difficult as some people might think it is,
 most of the functions are very simple, which any C programmer should be able
-to write. Below explains the project's standard of writing code for PDOS,
+to write. Below explains the project's standard of writing code for VancOs,
 and the way in which you should implement the DOS calls.
 
 We also need to make PD-Windows compatible with every Win32 program.
 This requires updating kernel32.c and other DLLs that may be required.
 It would be good if PD-Windows was capable of running Hercules (mainframe
-emulator) so that PDOS/3x0 can be run under PD-Windows. That could
+emulator) so that VancOs/3x0 can be run under PD-Windows. That could
 provide focus. But before that we should get Win32 versions of the tools
 like gcc/ld ported to PD-Windows so that PD-Windows can be used to
 develop PD-Windows.
 
 
 
-How to implement DOS calls in PDOS:
+How to implement DOS calls in VancOs:
 -----------------------------------
 
 Remember to use a similar programming style (indentation and identifier
@@ -99,17 +99,17 @@ what function and subfunction it uses, like the
 other prototypes in "pos.h".
 
 That's how to implement the DOS call, but the actual implementation
-in high level programming of the DOS call you do in "pdos.c", you
-do not need to update "pdos.h", only "pdos.c".
+in high level programming of the DOS call you do in "VancOs.c", you
+do not need to update "VancOs.h", only "VancOs.c".
 
-When adding the high level implementation to "pdos.c", write
+When adding the high level implementation to "VancOs.c", write
 the function using the same declaration you did in "pos.h".
 How does this work you ask? Well "pdos.obj" and "pos.obj"
 aren't linked together so it's possible to do that.
 
 After you have finished writing the high level implementation of
-the DOS call for "pdos.c", use the search function in the text
-editor you are using to search "pdos.c" for the function
+the DOS call for "VancOs.c", use the search function in the text
+editor you are using to search "VancOs.c" for the function
 "int21handler" and add your DOS Call there, the same way the
 other functions were added, and again in the correct order.
 
@@ -165,43 +165,43 @@ http://faculty.petra.ac.id/indi/titip/HelpPC/INTERRUP.TXT
 
 
 
-PDOS specific DOS calls which were needed for
+VancOs specific DOS calls which were needed for
 easier debugging during early stages of development:
 ---------------------------------------------
 
-#Int 21/AX=F600h - PDOS - Display Integer
-#Int 21/AX=F601h - PDOS - Reboot
+#Int 21/AX=F600h - VancOs - Display Integer
+#Int 21/AX=F601h - VancOs - Reboot
 
-#Int 21/AX=F603h - PDOS - Set DOS Version
-#Int 21/AX=F604h - PDOS - Get Log Unimplemented Flag
-#Int 21/AX=F605h - PDOS - Set Log Unimplemented Flag
-#Int 21/AX=F606h - PDOS - Get "Magic" Value
-   (distinguishes PDOS from other implementations of MS-DOS API)
-#Int 21/AX=F607h - PDOS - Get Memory Management Statistics
-#Int 21/AX=F608h - PDOS - Allocate memory (32-bit only)
-#Int 21/AX=F609h - PDOS - Get Error Message String
-#Int 21/AX=F60Ah - PDOS - Power Off
+#Int 21/AX=F603h - VancOs - Set DOS Version
+#Int 21/AX=F604h - VancOs - Get Log Unimplemented Flag
+#Int 21/AX=F605h - VancOs - Set Log Unimplemented Flag
+#Int 21/AX=F606h - VancOs - Get "Magic" Value
+   (distinguishes VancOs from other implementations of MS-DOS API)
+#Int 21/AX=F607h - VancOs - Get Memory Management Statistics
+#Int 21/AX=F608h - VancOs - Allocate memory (32-bit only)
+#Int 21/AX=F609h - VancOs - Get Error Message String
+#Int 21/AX=F60Ah - VancOs - Power Off
 
-#Int 21/AX=F60Ch - PDOS - Get Info About Process
-#Int 21/AX=F60Dh - PDOS - Get Per-Process Memory Usage Stats
-#Int 21/AX=F630h - PDOS - Clear Screen
-#Int 21/AX=F631h - PDOS - Move Cursor
-#Int 21/AX=F632h - PDOS - Get Video Information
-#Int 21/AX=F633h - PDOS - Is Keyboard Hit?
-#Int 21/AX=F634h - PDOS - Yield CPU
-#Int 21/AX=F635h - PDOS - Sleep for some seconds
-#Int 21/AX=F636h - PDOS - Get tick count
-#Int 21/AX=F637h - PDOS - Set Video Attribute
-#Int 21/AX=F638h - PDOS - Set Video Mode
-#Int 21/AX=F639h - PDOS - Set Video Page
-#Int 21/AX=F63Ah - PDOS - Set Environment Variable
-#Int 21/AX=F63Bh - PDOS - Get Environment Block
-#Int 21/AX=F63Ch - PDOS - Set Named Font
-#Int 21/AX=F63Dh - PDOS - Allocate Virtual Memory
-#Int 21/AX=F63Eh - PDOS - Free Virtual Memory
-#Int 21/AX=F63Fh - PDOS - Get Command Line String
-#Int 21/AX=F640h - PDOS - Read Byte From Port
-#Int 21/AX=F641h - PDOS - Write Byte To Port
+#Int 21/AX=F60Ch - VancOs - Get Info About Process
+#Int 21/AX=F60Dh - VancOs - Get Per-Process Memory Usage Stats
+#Int 21/AX=F630h - VancOs - Clear Screen
+#Int 21/AX=F631h - VancOs - Move Cursor
+#Int 21/AX=F632h - VancOs - Get Video Information
+#Int 21/AX=F633h - VancOs - Is Keyboard Hit?
+#Int 21/AX=F634h - VancOs - Yield CPU
+#Int 21/AX=F635h - VancOs - Sleep for some seconds
+#Int 21/AX=F636h - VancOs - Get tick count
+#Int 21/AX=F637h - VancOs - Set Video Attribute
+#Int 21/AX=F638h - VancOs - Set Video Mode
+#Int 21/AX=F639h - VancOs - Set Video Page
+#Int 21/AX=F63Ah - VancOs - Set Environment Variable
+#Int 21/AX=F63Bh - VancOs - Get Environment Block
+#Int 21/AX=F63Ch - VancOs - Set Named Font
+#Int 21/AX=F63Dh - VancOs - Allocate Virtual Memory
+#Int 21/AX=F63Eh - VancOs - Free Virtual Memory
+#Int 21/AX=F63Fh - VancOs - Get Command Line String
+#Int 21/AX=F640h - VancOs - Read Byte From Port
+#Int 21/AX=F641h - VancOs - Write Byte To Port
 
 
 

@@ -6,7 +6,7 @@
 /*********************************************************************/
 /*********************************************************************/
 /*                                                                   */
-/*  pdos - public domain operating system                            */
+/*  VancOs - public domain operating system                            */
 /*                                                                   */
 /*  This is the main entry point of the operating system proper.     */
 /*  There is some startup code that is called before this though,    */
@@ -18,7 +18,7 @@
 #include <ctype.h>
 #include <stdio.h>
 
-#include "pdos.h"
+#include "VancOs.h"
 #include "protint.h"
 #include "pos.h"
 #include "bos.h"
@@ -499,11 +499,11 @@ static int breakFlag = 0;
 
 /* Verify after write flag.
  * NOTE: We track flag value but actually doing the verification isn't done
- * by PDOS API itself. But PCOMM COPY command will respond to flag.
+ * by VancOs API itself. But PCOMM COPY command will respond to flag.
  * Implementing VERIFY inside the command interpreter COPY command(s) is
  * basically how Windows NT handles it, see here:
  * https://blogs.msdn.microsoft.com/oldnewthing/20160121-00/?p=92911
- * (MS-DOS instead implements it inside the device drivers, but PDOS
+ * (MS-DOS instead implements it inside the device drivers, but VancOs
  * doesn't really have such a thing yet.)
  */
 static int verifyFlag = 0;
@@ -929,11 +929,11 @@ int main(void)
 {
 
 #ifdef __32BIT__
-    /* any further executions of __start will be PDOS-generic apps I think */
+    /* any further executions of __start will be VancOs-generic apps I think */
     __minstart = 0;
     __genstart = 1;
 
-    /* PDOS-generic apps needs these set. It might be possible to
+    /* VancOs-generic apps needs these set. It might be possible to
        do at compile time instead */
     bios.Xstdin = stdin;
     bios.Xstdout = stdout;
@@ -967,9 +967,9 @@ void pdosRun(void)
 #endif
     PosSetVideoAttribute(0x1E);
 #ifdef __32BIT__
-    printf("Welcome to PDOS/386 (aka PD-Windows)\n");
+    printf("Welcome to VancOs/386 (aka PD-Windows)\n");
 #else
-    printf("Welcome to PDOS/86\n");
+    printf("Welcome to VancOs/86\n");
 #endif
     PosSetVideoAttribute(0x7);
 
@@ -5158,7 +5158,7 @@ static int loadExe(char *prog, POSEXEC_PARMBLOCK *parmblock)
     }
     else
     {
-        /* PDOS EXTENSION: tsrFlag=-1 means free no memory */
+        /* VancOs EXTENSION: tsrFlag=-1 means free no memory */
         if (tsrFlag != -1)
         {
             PosReallocPages(pcb, tsrFlag, &maxPages);
@@ -6782,7 +6782,7 @@ void PosGetMemoryManagementStats(void *stats)
 #ifdef __32BIT__
     /* In 32-bit, divide bytes by 16 before returning.
      * This is so we use consistent units of paragraphs (16 bytes)
-     * for both PDOS-16 and PDOS-32.
+     * for both VancOs-16 and VancOs-32.
      */
     s->maxFree = s->maxFree >> 4;
     s->maxAllocated = s->maxAllocated >> 4;
@@ -6800,7 +6800,7 @@ void PosProcessGetMemoryStats(unsigned long pid, void *stats)
 #ifdef __32BIT__
     /* In 32-bit, divide bytes by 16 before returning.
      * This is so we use consistent units of paragraphs (16 bytes)
-     * for both PDOS-16 and PDOS-32.
+     * for both VancOs-16 and VancOs-32.
      */
     s->maxFree = s->maxFree >> 4;
     s->maxAllocated = s->maxAllocated >> 4;

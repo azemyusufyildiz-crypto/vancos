@@ -7,7 +7,7 @@
 # without complying with any conditions
 # and by any means.
 
-# This makefile builds 32-bit pdos.exe (aka PDOS.SYS) on Windows.
+# This makefile builds 32-bit pdos.exe (aka VancOs.SYS) on Windows.
 # makefile.opd in PDPCLIB must be used before using this makefile to produce the pdos.a.
 
 CC=gcc386

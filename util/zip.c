@@ -53,7 +53,7 @@ int main(int argc, char **argv)
         printf("zips up files into a zip archive\n");
         printf("e.g. zip -9rX \\download\\fred.zip *.c\n");
         printf("or zip -0rX \\download\\fred.zip mydir\n");
-        printf("note that this only runs under PDOS/386 because it uses\n");
+        printf("note that this only runs under VancOs/386 because it uses\n");
         printf("a 32-bit DTA which is not available in normal windows\n");
         printf("-align as first argument also available\n");
         return (EXIT_FAILURE);
@@ -136,7 +136,7 @@ static int dolevel(void)
     strcpy(p, "/");
     strcpy(p + 1, filespec);
 
-    /* shouldn't need to do this - PDOS should allow ./ */
+    /* shouldn't need to do this - VancOs should allow ./ */
     if (strncmp(from, "./", 2) == 0)
     {
         ret = PosFindFirst(from + 2, 0x10);

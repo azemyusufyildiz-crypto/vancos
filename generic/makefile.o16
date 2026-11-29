@@ -3,7 +3,7 @@
 # And makefile.oss needs to have been run too
 
 # The PDOS386 define is a misnomer. It is the
-# PDOS-generic OS and should probably be renamed
+# VancOs-generic OS and should probably be renamed
 # to PDOSGENOS. Can't use PDOSGEN - that's for apps.
 # The OS2 define is because exeload.c has some
 # platform-specific code

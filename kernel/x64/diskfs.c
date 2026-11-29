@@ -1,4 +1,4 @@
-/* UCA64 x64: ATA/IDE PIO (master, 28-bit LBA) + tek bölümlü FAT16.
+/* VancOs x64: ATA/IDE PIO (master, 28-bit LBA) + tek bölümlü FAT16.
    QEMU -drive ...,if=ide ile verilen ham imaj kök dizininden okunur ve
    mevcut kümelerin içine overwrite yazılır. Alt dizin/yeni dosya yok. */
 

@@ -7,9 +7,9 @@
 # without complying with any conditions
 # and by any means.
 
-# This makefile builds pload.com for PDOS/386 on Windows,
+# This makefile builds pload.com for VancOs/386 on Windows,
 # using SubC small memory model. The executable works,
-# but requires pdos.sys to reside in the first 16 MiB
+# but requires VancOs.sys to reside in the first 16 MiB
 # or something due to only signed 16-bit int available
 # for cluster/sector number.
 # It would be good to get SubC to generate huge memory model

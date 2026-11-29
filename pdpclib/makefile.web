@@ -1,7 +1,7 @@
 # This is the makefile for Linux x64 to build pdpclib using
 # the gcc mingw-w64 compiler to produce EBCDIC
 # Win64 x64 PE/COFF executables suitable for running under
-# PDOS-generic built with generic/makefile.leb.
+# VancOs-generic built with generic/makefile.leb.
 
 # You need to have built makek32.web first
 

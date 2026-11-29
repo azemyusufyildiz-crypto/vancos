@@ -1,9 +1,9 @@
 rem theoretically we could have a different C library for all 3
-rem of MVS applications, PDOS applications and standalone programs,
+rem of MVS applications, VancOs applications and standalone programs,
 rem which would require 3 different conditional compilations.
-rem However, PDOS applications are sufficiently close to MVS that
+rem However, VancOs applications are sufficiently close to MVS that
 rem a special compilation is not required. In addition, the
-rem structure and scope of standalone programs (such as the PDOS
+rem structure and scope of standalone programs (such as the VancOs
 rem operating system itself) don't use most of the C library
 rem functions, and the bit that they do use can fit within the
 rem same structure so long as the assembler code is changed.
@@ -24,7 +24,7 @@ gccmvs -DUSE_MEMMGR -Os -DZARCH -S -I . -I ../pdpclib ../pdpclib/setjmp.c
 gccmvs -DUSE_MEMMGR -Os -DZARCH -S -I . -I ../pdpclib ../pdpclib/signal.c
 gccmvs -DUSE_MEMMGR -Os -DZARCH -S -I . -I ../pdpclib ../pdpclib/__memmgr.c
 gccmvs -DUSE_MEMMGR -Os -DZARCH -S -I . -I ../pdpclib pload.c
-gccmvs -DUSE_MEMMGR -Os -DZARCH -DXXZAM31 -S -I . -I ../pdpclib pdos.c
+gccmvs -DUSE_MEMMGR -Os -DZARCH -DXXZAM31 -S -I . -I ../pdpclib VancOs.c
 gccmvs -DUSE_MEMMGR -Os -DZARCH -S -I . -I ../pdpclib pdosutil.c
 gccmvs -Os -DZARCH -S -I . -I ../pdpclib pcomm.c
 gccmvs -O0 -DZARCH -S -I . -I ../pdpclib world.c
@@ -48,22 +48,22 @@ rem when globally changing, change the DS3x0 to whatever
 rem and then change the file in the next line after comments
 rem also you will need to change pdptop.mac
 
-rem copy pdosz.cnf pdos.cnf
+rem copy pdosz.cnf VancOs.cnf
 
 
 rem we did compiles already, but now need to do assembles and
 rem links, plus iebcopy unloads, so we use MVS for that
 
-m4 -I . -I ../pdpclib pdos.m4 >pdos.jcl
-call runmvs pdos.jcl output.txt none pdos.zip
+m4 -I . -I ../pdpclib VancOs.m4 >VancOs.jcl
+call runmvs VancOs.jcl output.txt none VancOs.zip
 
 loc2ebc output.txt listing.txt 0
 
 rem extract everything and put into expected names
 
-unzip -o pdos
+unzip -o VancOs
 copy pload.txt pload.sys
-copy pdos.txt pdos.sys
+copy VancOs.txt VancOs.sys
 copy pdosimg.txt pdos.img
 copy pdosin.txt config.sys
 copy pcomm.txt pcomm.exe
@@ -123,24 +123,24 @@ rem copy pdos00.cckd %MVS380%\dasd\pdos00.199
 
 rem dasdinit -bz2 scratch.cckd 3390 SC3390
 
-rem Try out the new version of PDOS, and remember to manually do the
+rem Try out the new version of VancOs, and remember to manually do the
 rem mvsunzip pdpi.zip
 
 hetinit -d -n tapes/out.aws
 
 set HERCULES_RC=auto_ipl.rc
-hercules -f pdos.cnf >hercules.log
+hercules -f VancOs.cnf >hercules.log
 
 hetget -n -b tapes/out.aws tapes/out.dat 1 U 0 18452
 
 rem create package suitable for "shipping"
 
 del pdospkg.zip
-zip -9X pdospkg pload.sys pdos.sys config.sys readme.txt
+zip -9X pdospkg pload.sys VancOs.sys config.sys readme.txt
 zip -9X pdospkg pcomm.exe autoexec.bat world.exe bbs.exe sample.c
 zip -9X pdospkg wtoworld.exe hercauto.zip
-zip -9X pdospkg ctl.txt pdos00.ckd pdos.cnf auto*.rc termherc*.rc
-zip -9X pdospkg runpdos.bat pdos.bat pdpi.zip pdpnntp.exe mkipltap.exe
+zip -9X pdospkg ctl.txt pdos00.ckd VancOs.cnf auto*.rc termherc*.rc
+zip -9X pdospkg runpdos.bat VancOs.bat pdpi.zip pdpnntp.exe mkipltap.exe
 zip -9X pdospkg mvsendec.exe mvsunzip.exe hexdump.exe copyfile.exe
 zip -9X pdospkg pdmake.exe antitwit.txt pdos.img mkiplcrd.exe wtowcom.com
 zip -9X pdospkg exe2com.exe multisc.exe mvssamp.c copycon.exe assemble.exe
@@ -148,4 +148,4 @@ zip -9X pdospkg xychop.exe mfemul.exe zcalc.exe hex2dec.exe dec2hex.exe
 zip -9X pdospkg memacs.exe pdcc.exe
 zip -9X pdospkg exprog.mak msjoin.c msstart.c exprog.c mssup.h
 
-rem Simply unzip the package into c:\pdos or whatever and it's done
+rem Simply unzip the package into c:\VancOs or whatever and it's done

@@ -1,4 +1,4 @@
-# produce pdos.exe as an Amiga hunk PDOS-generic app
+# produce pdos.exe as an Amiga hunk VancOs-generic app
 # Links against pdosgeno.a built with makefile.amg
 
 # Define ATARICLONE if you want a mini Atari clone

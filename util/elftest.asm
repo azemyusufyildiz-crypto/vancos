@@ -10,7 +10,7 @@
 #chmod 755 elftest.exe (may be required)
 #qemu-i386 elftest.exe (note - user, not system)
 #
-# If you are using PDOS/386:
+# If you are using VancOs/386:
 # mcopy -i z:pdos.vhd --offset 128 elftest.exe ::
 
 
@@ -70,7 +70,7 @@ push $0
 call __exita
 
 
-# PDOS/386 can now cope with CR missing when
+# VancOs/386 can now cope with CR missing when
 # writing to stdout
 
 .globl message

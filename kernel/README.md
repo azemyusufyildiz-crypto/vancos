@@ -6,7 +6,7 @@ iki çekirdek; aralarında QEMU tabanlı tek bir uyumluluk köprüsü. B, ARM
 
 ```
    A: ARM64 native              B: x86_64
-   rootfs/bios                  kernel/ucx64.vhd (PDOS)
+   rootfs/bios                  kernel/vancos-x64.vhd (VancOs)
    dos/pcomm, uemacs, cc64      kernel/x64/kernel.elf (çapraz derleme)
    bootaa64.efi                 bootx64.efi
         |                            |
@@ -30,7 +30,7 @@ süreç/dosya düzeyindedir; paylaşılan syscall ABI yoktur.
 
 ## Çekirdek B — x86_64
 
-- **Çalışan sistem:** `kernel/ucx64.vhd` (orijinal x64 PDOS dağıtımı).
+- **Çalışan sistem:** `kernel/vancos-x64.vhd` (orijinal x64 VancOs dağıtımı).
   QEMU system-mode ile boot olur ve `pcomm` kabuğuna düşer.
 - **Kendi çapraz derlenmiş ELF'imiz:** `kernel/x64/kernel.elf` — ARM host'ta
   `clang --target=x86_64-none-elf` ile üretilir. Multiboot2 başlığı + PVH
@@ -111,7 +111,7 @@ rootfs/test.sh         # ARM64 uygulamaları + köprü komutları
   `fork`/`exec`/`wait`, RAM fs ve FAT16 disk (`open`/`read`/`write`/
   `close`/`lseek`, `exec` disk fallback), PIE ASLR ve #PF izolasyon testi var.
   Disk yazma mevcut dosya içine overwrite ile sınırlı; büyüme/yeni dosya/alt
-  dizin yok; USB/görüntü/ağ sürücüsü yok. VHD'deki PDOS ayrı,
+  dizin yok; USB/görüntü/ağ sürücüsü yok. VHD'deki VancOs ayrı,
   daha eksiksiz bir B çekirdeği.
 - UEFI: `bootaa64.efi` ESP'den `\bios`, `bootx64.efi` uzantısız `\kernel`
   ELF'ini yükler (`boot/test.sh` iki host testi geçer). Gerçek donanım/OVMF

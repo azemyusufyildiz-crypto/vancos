@@ -1,4 +1,4 @@
-# This builds a PDOS-generic executable
+# This builds a VancOs-generic executable
 
 CC=sccwin
 AS=pdas

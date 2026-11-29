@@ -334,7 +334,7 @@ static int exeloadLoadELF(unsigned long *entry_point, int fhandle)
             return (2);
         }
 
-        /* Checks e_ident if the program can be used on PDOS-32. */
+        /* Checks e_ident if the program can be used on VancOs-32. */
         if (elfHdr->e_ident[EI_CLASS] != ELFCLASS32)
         {
             if (elfHdr->e_ident[EI_CLASS] == ELFCLASS64)

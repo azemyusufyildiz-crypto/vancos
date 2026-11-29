@@ -1,7 +1,7 @@
 CC=wcl386
 
 # Don't use intrinsics because we need the actual
-# function for PDOS-generic
+# function for VancOs-generic
 # That is why I no longer use -oneatx
 # I think what this means is that Watcom knows about
 # an intrinsic function that it created that uses

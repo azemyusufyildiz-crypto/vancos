@@ -1,4 +1,4 @@
-# This builds an Amiga library for use by PDOS-generic OS for Amiga
+# This builds an Amiga library for use by VancOs-generic OS for Amiga
 
 CC=gccami
 AR=arami

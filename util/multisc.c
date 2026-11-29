@@ -23,7 +23,7 @@
 /*                                                                   */
 /*  The program takes a source file in as input, and produces a COM  */
 /*  file as output (ie suitable for running under MSDOS or a         */
-/*  semi-clone like PDOS/86.                                         */
+/*  semi-clone like VancOs/86.                                         */
 /*                                                                   */
 /*  Although a COM file is normally tiny memory model and            */
 /*  restricted to 64k, you could potentially make it small memory    */
@@ -620,7 +620,7 @@ static void compile_function(void)
        currently have in ds:bx i guess which is presumably
        one of those two tables? */
     /* also the stack pointer will point to the end of the
-       64k code section when loaded by PDOS/86. And PDOS/86
+       64k code section when loaded by VancOs/86. And VancOs/86
        will need to be changed to be able to load a COM
        file up to 128k in size (or even bigger for people
        with more sophisticated self-relocation capability). */

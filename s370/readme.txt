@@ -1,6 +1,6 @@
-Welcome to PDOS/390 (and friends).
+Welcome to VancOs/390 (and friends).
 
-This distribution comes with the PDOS operating system
+This distribution comes with the VancOs operating system
 installed on a 3390.
 
 Note - this document refers to subsystem IDs, but we now
@@ -13,9 +13,9 @@ RUNNING ON HERCULES UNDER WINDOWS
 ---------------------------------
 
 Users of Hercules under Windows need to create a directory 
-such as c:\pdos, unzip this package into there, preferably
-create an environment variable PDOS pointing to that directory,
-as well as adding it to the path, and then type in "pdos".
+such as c:\VancOs, unzip this package into there, preferably
+create an environment variable VancOs pointing to that directory,
+as well as adding it to the path, and then type in "VancOs".
 After it starts, try running "world abc def", which has a 
 loop in it which will hopefully take long enough for you 
 to see that it executes in 31-bit mode, even though it waits
@@ -26,7 +26,7 @@ in 24-bit mode.
 RUNNING ON HERCULES UNDER LINUX
 -------------------------------
 
-Unfortunately you will need to convert the pdos.bat file
+Unfortunately you will need to convert the VancOs.bat file
 yourself. Actually you just need the single call to
 "hercules". All the other stuff is optional.
 
@@ -35,11 +35,11 @@ yourself. Actually you just need the single call to
 OBTAINING SOURCE
 ----------------
 
-The source for everything included in PDOS is available,
+The source for everything included in VancOs is available,
 although some things came from different packages (e.g. the
 GCC compiler), so please download those separate packages
 to obtain the source and read their license agreements.
-Everything is linked to under the PDOS sourceforge site 
+Everything is linked to under the VancOs sourceforge site 
 (including the MVS/380 site). Also note that pdptop.mac is 
 copied from pdp390.mac.
 
@@ -48,12 +48,12 @@ copied from pdp390.mac.
 TECHNICAL NOTES
 ---------------
 
-The executables that are supported by PDOS are called
+The executables that are supported by VancOs are called
 "MVS PE (Portable Executable)" format, which is simply
 an IEBCOPY unloaded, followed by converting the resultant
 RECFM=V into RECFM=U with RDWs added (same as what happens
 if you ftp from the mainframe with the RDW option). While
-PDOS only supports a fraction of normal MVS calls, that
+VancOs only supports a fraction of normal MVS calls, that
 fraction is sufficient to do such things as run a C
 compiler to the point where it can even recompile itself.
 Although note that that is currently fudged, so don't try
@@ -80,7 +80,7 @@ ADDENDUM: RUNNING ON REAL IRON
 
 If you wish to run on real iron, you will need to dump the 
 3390-1 disk image (pdos00.cckd), restore it to a real 3390, 
-then zap the PDOS.SYS dataset at location 7FC.  Note 
+then zap the VancOs.SYS dataset at location 7FC.  Note 
 that there is an eyecatcher "ZAPCONSL" just before the 
 location.
 
@@ -95,7 +95,7 @@ The following JCL will do that:
 //*
 //ZAP      EXEC PGM=IMASPZAP
 //SYSPRINT DD  SYSOUT=*
-//SYSLIB   DD  DSN=SYS1.PDOS,DISP=SHR,UNIT=SYSALLDA,VOL=SER=PDOS00
+//SYSLIB   DD  DSN=SYS1.VancOs,DISP=SHR,UNIT=SYSALLDA,VOL=SER=PDOS00
 //SYSIN    DD  *
  CCHHR 0001000001
  VER 07FC 00000000
@@ -127,7 +127,7 @@ dump, but at time of writing, Gerhard is waiting on some
 sample dumps to be made available. Maybe dumping this data
 (uncompressed) with ADRDSSU would give him what he needs.
 
-Note that PDOS is expecting the console to be a 3215, not a
+Note that VancOs is expecting the console to be a 3215, not a
 3270. Since real sites are expected to be using a PC emulator
 of some description, or perhaps telnet, it is unclear whether
 it is possible to get this to work in the real world, even

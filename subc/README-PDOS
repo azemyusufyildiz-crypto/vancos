@@ -5,7 +5,7 @@ targets\windows-386\sys-windows-386.h sys.h
 This is to target Windows by default. Symbolic links
 were dropped.
 
-To build a subc for eventual use with PDOS,
+To build a subc for eventual use with VancOs,
 do the following ...
 
 If you already have sccwin.exe, you can do:
@@ -27,7 +27,7 @@ If you want to do Windows calls, you can try:
 doitw
 
 Note that the preprocessor is provided by pdcc
-which comes with PDOS, as does pdmake.
+which comes with VancOs, as does pdmake.
 
 Also note that you can switch from 80386 to 8086 by
 copying targets/cg/cg8086.c to cg.c (and same with .h)

@@ -1,4 +1,4 @@
-# This creates a PDOS-generic app (hence the "p" in "yap"),
+# This creates a VancOs-generic app (hence the "p" in "yap"),
 # suitable for running under PdAndro etc.
 # It uses the gcc built with aarch64-mingw64
 # The output is a PE/COFF, but the subsystem is 0, ie neither
@@ -8,7 +8,7 @@
 # long is 32-bit with this compiler, so it properly matches
 # the pseudobios built with Visual C.
 
-# You should build makecomm.pa6 first to get the PDOS-generic
+# You should build makecomm.pa6 first to get the VancOs-generic
 # dependencies in PDPCLIB built.
 
 # This executable uses ANSI screen I/O

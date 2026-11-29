@@ -12,7 +12,7 @@
 # Note that failure to add "--kill-at" on the "ld" step will
 # cause the kernel32.dll to be invalid, even though everything
 # links correctly, and you won't know until you
-# attempt to run kernel32.dll on a system like PDOS/386 that actually uses it.
+# attempt to run kernel32.dll on a system like VancOs/386 that actually uses it.
 
 # Also note that I attempted to use --out-implib to do a
 # one-shot dll and .a, but although that produced a valid

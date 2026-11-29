@@ -54,7 +54,7 @@ Create a folder somewhere on your PC, e.g. c:\learnp
 
 Download bwbasic from here:
 
-http://pdos.org (the full PDOS/386 distribution has it in the c:\dos 
+http://pdos.org (the full VancOs/386 distribution has it in the c:\dos 
 directory)
 
 and save it into that folder. That completes the setup.
@@ -62,7 +62,7 @@ and save it into that folder. That completes the setup.
 
 If you are instead using PdAndro on an Android phone, no setup is required.
 
-If you are using the full PDOS/386 distribution, bwbasic is already 
+If you are using the full VancOs/386 distribution, bwbasic is already 
 installed and you just need to do "md learnp" to create the directory.
 
 
@@ -113,7 +113,7 @@ C:\learnp>
 If you do not see such a file, then your computer has not been set up 
 properly and you cannot continue.
 
-If using PDOS/386, just do "cd learnp".
+If using VancOs/386, just do "cd learnp".
 
 If using PdAndro, there is no need to do anything.
 
@@ -311,7 +311,7 @@ So if you are using Windows, then start notepad, by (on older computers)
 going start, programs, accessories, notepad. On modern computers try doing 
 Windows + R and typing "notepad".
 
-If you are using PDOS/386 or PdAndro, then use microemacs by typing "e 
+If you are using VancOs/386 or PdAndro, then use microemacs by typing "e 
 myprog.txt". Or a better filename would use the ".bas" extension to show 
 that it is a BASIC file, so, "e myprog.bas". Either will work.
 
@@ -324,7 +324,7 @@ print "one","two"
 end
 
 If using Windows and notepad, save your file as c:\learnp\myprog.txt
-If using PDOS/386 or PdAndro then you can save your file with ctrl-x, 
+If using VancOs/386 or PdAndro then you can save your file with ctrl-x, 
 ctrl-s, exit with ctrl-x, ctrl-c. If you make a mistake (like forgetting to 
 press ctrl-x), you will need to press ctrl-g to cancel the command.
 
@@ -778,8 +778,8 @@ C:\learnp>
 
 So save the above program as "myprog.c" in the "learnp" directory.
 
-Then get gccwin etc from c:\dos in PDOS/386 from http://pdos.org
-Or if you're using PDOS/386, it is already available.
+Then get gccwin etc from c:\dos in VancOs/386 from http://pdos.org
+Or if you're using VancOs/386, it is already available.
 If using PdAndro, they are already available too, but the commands are 
 different.
 
@@ -804,10 +804,10 @@ Directory of C:\learnp
 0 Dir(s) 687,535,136,768 bytes free
 
 
-But gccwin (for Windows or PDOS/386), and gccarm (for PdAndro), are more 
+But gccwin (for Windows or VancOs/386), and gccarm (for PdAndro), are more 
 complicated and expose the low-level details.
 
-For Windows and PDOS/386, use these commands:
+For Windows and VancOs/386, use these commands:
 
 C:\learnp>gccwin -S -I \devel\pdos\pdpclib -o myprog.s myprog.c
 
@@ -1065,4 +1065,4 @@ After you are familiar with the MVS operating system you move from blue
 belt to brown belt.
 
 Black belt is achieved if you ever manage to fix a bug in any flavor of 
-PDOS or PDPCLIB.
+VancOs or PDPCLIB.

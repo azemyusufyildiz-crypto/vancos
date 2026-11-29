@@ -14,7 +14,7 @@ static void outb(u16 port, u8 value)
 
 void _start(void)
 {
-    static const char msg[] = "UCA64 x64 UEFI ELF payload OK\r\n";
+    static const char msg[] = "VancOs x64 UEFI ELF payload OK\r\n";
     unsigned long i;
 
     for (i = 0; msg[i] != '\0'; i++)

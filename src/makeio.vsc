@@ -7,8 +7,8 @@
 # without complying with any conditions
 # and by any means.
 
-# This makefile builds pload.com for PDOS/386 on Windows,
-# using Visual Studio 1.52 plus ex2bin (the PDOS version)
+# This makefile builds pload.com for VancOs/386 on Windows,
+# using Visual Studio 1.52 plus ex2bin (the VancOs version)
 
 # To produce the 32-bit version, do this:
 # pdmake -f makeio.vsc TARG=PDOS32

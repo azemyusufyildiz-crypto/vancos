@@ -274,7 +274,7 @@ loop:
 /* No idea why this dummy code is required */
 /* I would suspect a compiler bug, but both gccwin and
    Watcom have the same problem */
-/* The problem occurs on Windows 10 but not PDOS/386 */
+/* The problem occurs on Windows 10 but not VancOs/386 */
 /* On Windows 10, it just hangs at startup - printfs don't
    display either */
 G_live++;

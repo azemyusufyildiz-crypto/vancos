@@ -633,7 +633,7 @@ RDBLOCK  DS    0H
 .RBC390C ANOP
 *
 * Interrupt needs to point to CONT now. Again, I would hope for
-* something more sophisticated in PDOS than this continual
+* something more sophisticated in VancOs than this continual
 * initialization.
 *
          AIF   ('&XSYS' EQ 'ZARCH').ZMVNIO
@@ -785,7 +785,7 @@ RDTAPE   DS    0H
 .RTC390C ANOP
 *
 * Interrupt needs to point to CONT now. Again, I would hope for
-* something more sophisticated in PDOS than this continual
+* something more sophisticated in VancOs than this continual
 * initialization.
 *
          AIF   ('&XSYS' EQ 'ZARCH').ZRTNIO
@@ -921,7 +921,7 @@ RDFBA    DS    0H
 .RFC390C ANOP
 *
 * Interrupt needs to point to CONT now. Again, I would hope for
-* something more sophisticated in PDOS than this continual
+* something more sophisticated in VancOs than this continual
 * initialization.
 *
          AIF   ('&XSYS' EQ 'ZARCH').ZRFNIO

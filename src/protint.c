@@ -315,7 +315,7 @@ unsigned long rawprot(unsigned long csbase,
 
 #ifdef __SUBC__
     /* the 9 puts the stack at 0x90000, leaving plenty of
-       room for pdos.sys to load */
+       room for VancOs.sys to load */
     return (rawprota(0, 0x2, 0, 0, 0, 0x9, parmlist_p, 0));
 
     /* return (rawprota(ip, codecor, prot_sp, parmlist_p)); */

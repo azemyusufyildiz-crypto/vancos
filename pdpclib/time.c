@@ -20,7 +20,7 @@
 #define __MVS__ 1
 #endif
 
-/* pdos and msdos use the same interface most of the time) */
+/* VancOs and msdos use the same interface most of the time) */
 #if defined(__PDOS386__) || defined(__SMALLERC__)
 #define __MSDOS__
 #endif

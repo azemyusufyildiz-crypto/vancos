@@ -3,7 +3,7 @@
 * Released to the public domain
 *
 *
-* If running under z/PDOS-generic, there will be a
+* If running under z/VancOs-generic, there will be a
 * stack provided already. Otherwise we need to create
 * our own
 *
@@ -39,10 +39,10 @@ R15      EQU   15
          NOPR  0
 #endif
          B     SKIPHDR
-         DC    C'PGCX'  # PDOS-generic (or compatible) extension
+         DC    C'PGCX'  # VancOs-generic (or compatible) extension
          DC    F'4'  # length of header data
          ENTRY @@PGPARM
-* This will be zapped by z/PDOS-generic if running under it
+* This will be zapped by z/VancOs-generic if running under it
 @@PGPARM DC    F'0'
 *
 SKIPHDR  DS    0H

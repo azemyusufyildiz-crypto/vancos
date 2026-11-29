@@ -1,5 +1,5 @@
 # This is the makefile for Linux 68000 to build pdpclib using
-# the pdos gcc compiler.
+# the VancOs gcc compiler.
 #
 # This uses Amiga hunk format until the link step,
 # where ELF is used.

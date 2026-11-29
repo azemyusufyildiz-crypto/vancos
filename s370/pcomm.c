@@ -6,7 +6,7 @@
 /*********************************************************************/
 /*********************************************************************/
 /*                                                                   */
-/*  pcomm - command processor for pdos                               */
+/*  pcomm - command processor for VancOs                               */
 /*                                                                   */
 /*********************************************************************/
 
@@ -179,7 +179,7 @@ static void processInput(void)
     {
         domemdump(p);
     }
-/* for now, let PDOS handle this */
+/* for now, let VancOs handle this */
 /*    else if (ins_strcmp(buf, "dir") == 0)
     {
         dodir(p);

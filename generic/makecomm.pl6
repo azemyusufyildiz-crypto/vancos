@@ -1,4 +1,4 @@
-# This builds a PDOS-generic executable
+# This builds a VancOs-generic executable
 # 64-bit PE/COFF format, with 64-bit long
 # No need to build a library, this is self-contained
 

@@ -28,9 +28,9 @@ to get a working toolchain, e.g. doing:
 
 pdmake -f makefile.std
 
-in pdos/pdpclib
+in VancOs/pdpclib
 
-of the PDOS source tree. Read makefile.std first, to see
+of the VancOs source tree. Read makefile.std first, to see
 what the dependencies are.
 
 

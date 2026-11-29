@@ -324,7 +324,7 @@ static void int21handler(union REGS *regsin,
             /* AL=6: Get DOS version number.
              * Unlike INT 21,30, which can be faked with SETVER (in MS-DOS 5+),
              * 3306 is supposed to return the real DOS version. However, in
-             * PDOS we will just return the fake version here too.
+             * VancOs we will just return the fake version here too.
              */
             else if (regsin->h.al == 6)
             {
@@ -759,7 +759,7 @@ static void int21handler(union REGS *regsin,
                creating excess memory allocation, so it is
                being removed. */
 
-            /* This function is only useful in 16-bit PDOS */
+            /* This function is only useful in 16-bit VancOs */
             /* for some bizarre reason, MSC allocates 32 bytes,
             then attempts to turn it into 16k - do this in
             advance! */
@@ -1114,7 +1114,7 @@ static void int21handler(union REGS *regsin,
             break;
 #endif
 
-        /* INT 21,F6 - PDOS extensions */
+        /* INT 21,F6 - VancOs extensions */
         case 0xf6:
             if (regsin->h.al == 0)
             {
@@ -1494,7 +1494,7 @@ static void int21handler(union REGS *regsin,
                    that is) on many versions of DOS, don't alter the carry
                    flag and instead set AL to 0. You could instead try setting
                    the CF to 1 with "stc" before calling the INT 21H function,
-                   but PDOS is currently clearing the carry flag at entry to
+                   but VancOs is currently clearing the carry flag at entry to
                    int 21, so that technique won't work. We should probably
                    stop doing that, something to look at in future, and for
                    now begin the migration to al = 0 */

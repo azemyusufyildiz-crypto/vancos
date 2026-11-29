@@ -263,8 +263,8 @@ int BosWriteCharAttrib(int page, int ch, int attrib, unsigned int num)
     regsin.h.bl = attrib;
     regsin.x.cx = (unsigned int)num;
     int86i(0x10 + BIOS_INT_OFFSET, &regsin);
-    /* wportb(0xe9, ch); */ /* works for PDOS-16 under Bochs */
-    /* outp(0xe9, ch); */ /* works for PDOS-32 under Bochs */
+    /* wportb(0xe9, ch); */ /* works for VancOs-16 under Bochs */
+    /* outp(0xe9, ch); */ /* works for VancOs-32 under Bochs */
     return (0);
 }
 
@@ -349,8 +349,8 @@ int BosWriteText(int page, int ch, int color)
     regsin.h.bh = page;
     regsin.h.bl = color;
     int86i(0x10 + BIOS_INT_OFFSET, &regsin);
-    /* wportb(0xe9, ch); */ /* works for PDOS-16 under Bochs */
-    /* outp(0xe9, ch); */ /* works for PDOS-32 under Bochs */
+    /* wportb(0xe9, ch); */ /* works for VancOs-16 under Bochs */
+    /* outp(0xe9, ch); */ /* works for VancOs-32 under Bochs */
     return (0);
 }
 
@@ -925,7 +925,7 @@ long BosExtendedMemorySize(void)
 }
 
 /* because this BIOS call uses 32-bit registers, we only support it
-   for PDOS/386 currently */
+   for VancOs/386 currently */
 #ifdef __32BIT__
 unsigned int BosSystemMemoryMap(unsigned char *buf,
                                 int szbuf,

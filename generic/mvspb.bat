@@ -1,7 +1,7 @@
 rem runs the pseudobios created by makebios.mvs
 
 rem it assumes that the fba1b1.vhd that comes with
-rem z/PDOS-generic has been independently loaded
+rem z/VancOs-generic has been independently loaded
 rem with commands like this:
 rem del \mvs380\dasd\d33902.cckd
 rem dasdload -bz2 d33902.ctl \mvs380\dasd\d33902.cckd

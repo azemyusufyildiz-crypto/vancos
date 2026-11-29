@@ -1,5 +1,5 @@
 # This is the makefile for Linux to build pdpclib using
-# the pdos gcc compiler.
+# the VancOs gcc compiler.
 #
 # Also define __W32EMUL__ if you wish to make the
 # pseudo-bios. It has no meaning outside of that -

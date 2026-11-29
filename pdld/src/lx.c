@@ -288,7 +288,7 @@ static void write_sections (unsigned char *file,
         
         obj_tab_e.PageTableIndex = page_table_i;
         if (section->is_bss) {
-            /* Workaround for PDOS
+            /* Workaround for VancOs
              * because it does not handle objects
              * without page entries properly.
              */

@@ -1,4 +1,4 @@
-# UCA64 yerel uygulama sablonu (ELF64 AArch64, uzantisiz).
+# VancOs yerel uygulama sablonu (ELF64 AArch64, uzantisiz).
 # Kullanim: make -f ../sdk/makefile.app APP=hello SRCS=hello.c
 # Once ust dizinde build.sh calistirilmis olmali (pdpclib hazir).
 

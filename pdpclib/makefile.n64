@@ -1,4 +1,4 @@
-# This is the new new standard (using cc64) for PDOS/x64
+# This is the new new standard (using cc64) for VancOs/x64
 # It produces an msvcrt.dll that allows you to run a
 # subset of Win64 executables
 

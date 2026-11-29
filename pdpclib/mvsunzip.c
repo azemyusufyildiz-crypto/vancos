@@ -329,7 +329,7 @@ static int onefile(FILE *infile)
     else
     {
         /* MVS will do dynamic allocation of the unchanged zip
-           file member. Note that PDOS relies heavily on this
+           file member. Note that VancOs relies heavily on this
            style */
         strcpy(newfnm, p);
 #if defined(MUSIC)

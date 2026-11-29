@@ -7,7 +7,7 @@
 # without complying with any conditions
 # and by any means.
 
-# This makefile builds pload.com for PDOS/386 on Windows,
+# This makefile builds pload.com for VancOs/386 on Windows,
 # using the Open Watcom toolchain.
 
 # To produce the 32-bit version, do this:

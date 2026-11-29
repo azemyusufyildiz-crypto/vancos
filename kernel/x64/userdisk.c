@@ -23,7 +23,7 @@ static int same(const char *a, const char *b, unsigned long n)
 
 void _start(void)
 {
-    static const char expect[] = "UCA64 disk OK\n";
+    static const char expect[] = "VancOs disk OK\n";
     static const char openmsg[] = "userdisk: open DISK.TXT\n";
     static const char okmsg[] = "userdisk: DISKFS read OK\n";
     static const char seekmsg[] = "userdisk: lseek OK\n";

@@ -13,7 +13,7 @@
 #  Atari provides a basepage on the stack, unless a0 is non-zero, in  #
 #  which case, that is the basepage. As an extension, if a0 is -1     #
 #  then we look to a1 for an extension block, and the extension       #
-#  block will contain both the basepage and a PDOS-generic callback   #
+#  block will contain both the basepage and a VancOs-generic callback   #
 #  block, which inclues a trap1 callback function                     #
 #                                                                     #
 #  All this manipulation is left for the C startup code to handle.    #
@@ -52,7 +52,7 @@ ___main:
 # return to the correct address, none of the registers are expected
 # to be the same as what they were on entry. A normal operating
 # system like AmigaDOS is probably not dependent on a user's program
-# behaving nicely, but PDOS-generic is, so will get a crash on return.
+# behaving nicely, but VancOs-generic is, so will get a crash on return.
 
         .globl ___exita
 ___exita:

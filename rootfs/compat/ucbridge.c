@@ -1,4 +1,4 @@
-/* UCA64 A<->B kopru: ucabi.h frame'lerini ARM64 host syscalls'ine cevirir.
+/* VancOs A<->B kopru: ucabi.h frame'lerini ARM64 host syscalls'ine cevirir.
    B tarafi (x64 cekirdek veya QEMU user-mode) ayni frame'i uretir; kopru
    stdin/stdout uzerinden calisir. Diagnostik yalnizca stderr'e gider. */
 

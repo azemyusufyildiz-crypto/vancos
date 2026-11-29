@@ -1,12 +1,12 @@
 rem This script is only applicable if you are
 rem using the Cygin version of Hercules/380
 
-rem You will need to change pdos.cnf to put the
+rem You will need to change VancOs.cnf to put the
 rem memory down to something more reasonable,
 rem like 32 MiB, since this is 32-bit
 
 rem You will also need to activate the 1052-C
-rem line in pdos.cnf
+rem line in VancOs.cnf
 
 rem And currently there is no way to quit. If
 rem you type "exit", it will exit pcomm and then
@@ -15,7 +15,7 @@ rem to issue a Hercules "quit" command
 
 rem And the output is a bit of a mess at startup
 rem because Hercules verbiage is being displayed
-rem and being mixed in with z/PDOS output. But if
+rem and being mixed in with z/VancOs output. But if
 rem you just type in a command like "dir" that
 rem stuff goes away.
 
@@ -27,4 +27,4 @@ rem do a "hexdump" of autoexec.bat the double-quotes
 rem are fine
 
 set HERCULES_RC=zpdos.rc
-hercules -f pdos.cnf >hercules.log
+hercules -f VancOs.cnf >hercules.log

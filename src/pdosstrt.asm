@@ -1,4 +1,4 @@
-; pdosstrt.asm - startup code for pdos
+; pdosstrt.asm - startup code for VancOs
 ; 
 ; This program written by Paul Edwards
 ; Released to the public domain

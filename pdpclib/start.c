@@ -28,7 +28,7 @@ memory from the OS at runtime and change the segment registers
 and forks within that, and targets within that - not just processor
 as the target but also the calling convention).
 
-3. Whether the OS exports the C library (PDOS-generic does, PDOS/386 doesn't)
+3. Whether the OS exports the C library (VancOs-generic does, VancOs/386 doesn't)
 
 4. What API is used, e.g. Pos* vs Win32 vs Posix. Note that it is
 possible to get one API to be implemented via translation into another
@@ -37,8 +37,8 @@ API.
 5. The size of ints, e.g. __32BIT__ vs __16BIT__
 
 6. The API (e.g. Pos) versus any operating system that actually
-implements that API (e.g. PDOS/386). Or Win32 API implemented by
-PDOS/386.
+implements that API (e.g. VancOs/386). Or Win32 API implemented by
+VancOs/386.
 
 7. Whether the OS itself relies on a generic pseudo-BIOS/HAL
 
@@ -52,11 +52,11 @@ a character mode interface.
 10. Whether the OS does the conversion of blocks (ie blocks on a
 mainframe CKD disk, or sectors on a PC) into characters within the
 OS itself, or outsources that job to the C library that it relies on.
-Currently PDOS/386 does Bos* calls in the OS itself to read disk
+Currently VancOs/386 does Bos* calls in the OS itself to read disk
 sectors, but PDPCLIB could have done those Bos* calls itself, in the
 same flavor of code that MVS/CMS/VSE use, which would likely have
-been neater, and a better abstraction. PDOS/386 may be restructured
-to do this in the future, but it may simply become PDOS-generic if
+been neater, and a better abstraction. VancOs/386 may be restructured
+to do this in the future, but it may simply become VancOs-generic if
 that is done. That's still unclear to me. Something like pcomm
 calling PosMonitor() to implement the "monitor" command is something
 beyond what can be considered generic, ie dealing with 80386 registers,
@@ -66,9 +66,9 @@ the OS to do, I think. You can't expect a BIOS to provide a full C
 library, even though that is the case when running under some
 other OS.
 
-Historically these concepts have all been jumbled up in PDOS/PDPCLIB
+Historically these concepts have all been jumbled up in VancOs/PDPCLIB
 and never been reconciled. Which is why there are anomalies such as
-a PDOS-generic application for ARM is built needing PDOS386 defined,
+a VancOs-generic application for ARM is built needing PDOS386 defined,
 when it has nothing whatsoever to do with an 80386. It works, but is
 confusing and not properly abstracted/defined.
 
@@ -81,7 +81,7 @@ the MSDOS INT 21H functions, even though I hated the actual parameter types.
 
 __POSGEN__ - this define means that both the C library and the Pos*
 interface have been exported by the operating system (not necessarily
-PDOS-generic) via the well-defined, set in stone (ha ha) __os structure.
+VancOs-generic) via the well-defined, set in stone (ha ha) __os structure.
 Applications can define this. It's not for use when compiling the
 actual OS. Or should this be split up into __POS__ and __GENERIC__?
 Or __POS__ to specify the API and __CEXPORT__ to say the C library has
@@ -96,10 +96,10 @@ __POSGENOS__ - I give up.
 
 /* New requirement.
 
-   When running the PDOS-generic OS, we want to run both PDOS-generic
+   When running the VancOs-generic OS, we want to run both VancOs-generic
    apps and Win 32/64 apps.
 
-   PDOS-generic apps need the OS structure as a parameter on entry
+   VancOs-generic apps need the OS structure as a parameter on entry
    and will call __start themselves, as one of the callback functions.
 
    Win 32/64 apps don't need any parameters, and they also won't call
@@ -107,7 +107,7 @@ __POSGENOS__ - I give up.
 
    To cope with this, the new proposal is a WINNEWMOD to define a new
    behavior. exeload will signal whether msvcrt.dll was invoked. And
-   then PDOS-generic will set the genmain itself and call __start itself.
+   then VancOs-generic will set the genmain itself and call __start itself.
    This will lead to mainCRTStartup in w32start.c being called with
    argc and argv, but that is harmless. We could have another flag to
    avoid that if required for some reason. __start will need to mark
@@ -259,7 +259,7 @@ void __hackrel_ctype(void);
 #endif
 
 #if defined(__PDOS386__)
-/* Used for PDOS itself to avoid API calls when starting. */
+/* Used for VancOs itself to avoid API calls when starting. */
 int __minstart = 0;
 #endif
 
@@ -1355,7 +1355,7 @@ __PDPCLIB_API__ int CTYP __start(char *p)
 #endif
 
 #if defined(__PDOS386__)
-    /* PDOS-32 uses an API call returning the full command line string. */
+    /* VancOs-32 uses an API call returning the full command line string. */
     if (!__minstart)
     {
         p = PosGetCommandLine();
@@ -1363,15 +1363,15 @@ __PDPCLIB_API__ int CTYP __start(char *p)
     }
     else
     {
-        /* PDOS itself is starting so no API calls should be used. */
+        /* VancOs itself is starting so no API calls should be used. */
         p = "";
         __envptr = NULL;
     }
 #endif
 
-/* override argc/argv (which depend on a wacky stack which PDOS/386
+/* override argc/argv (which depend on a wacky stack which VancOs/386
    does not provide) with what can be obtained from /proc, so that
-   "properly-built" Linux executables work under PDOS/386. The
+   "properly-built" Linux executables work under VancOs/386. The
    "file" has fields NUL-separated already, with the length as the
    terminator */
 
@@ -1431,7 +1431,7 @@ __PDPCLIB_API__ int CTYP __start(char *p)
     }
     else
     {
-        /* we are expecting PDOS-generic format here
+        /* we are expecting VancOs-generic format here
            rather than Linux */
         argv[0] = p;
         p = strchr(p, ' ');
@@ -1475,7 +1475,7 @@ __PDPCLIB_API__ int CTYP __start(char *p)
 #if defined(__EFI__)
     if (__runnum != 1)
     {
-        /* we are expecting PDOS-generic format here
+        /* we are expecting VancOs-generic format here
            rather than EFI */
         /* Note that we shouldn't be extracting the pointer from argc
            like this. We can use a global variable or standardize on
@@ -1554,7 +1554,7 @@ __PDPCLIB_API__ int CTYP __start(char *p)
     }
     else
     {
-        /* we are exporting PDOS-generic format here
+        /* we are exporting VancOs-generic format here
            rather than OS/2 */
         argv[0] = p;
         p = strchr(p, ' ');
@@ -1570,7 +1570,7 @@ __PDPCLIB_API__ int CTYP __start(char *p)
     }
 #endif
 #if defined(__WIN32__) || defined(__PDOS386__) || defined(__ATARI__)
-    /* Windows and PDOS-32 get the full command line string. */
+    /* Windows and VancOs-32 get the full command line string. */
     argv[0] = p;
     p = strchr(p, ' ');
     if (p == NULL)
@@ -1822,7 +1822,7 @@ __PDPCLIB_API__ void _c_exit(void);
    Other systems may REQUIRE you to exit the same way you were
    entered, with a standard return. AmigaDOS may or may not be
    one of those systems, but we are not set up to exit any other
-   way. A PDOS-generic app running under a pseudo-bios with the
+   way. A VancOs-generic app running under a pseudo-bios with the
    C library being reused would be an example of a system requiring
    (I think) clean exit.
 
@@ -1869,7 +1869,7 @@ void __exit(int status)
     /* and i think we now need this for all environments */
     globrc = status;
 
-    /* in case exita returns here, which is the case for PDOS-generic
+    /* in case exita returns here, which is the case for VancOs-generic
        running under the pseudo-BIOS currently, decrement the run number
        so that we don't get called again */
     __runnum--;
@@ -1879,7 +1879,7 @@ void __exit(int status)
        yet been rationalized */
     /* 64 bit (64-bit what? EFI? Currently we are
        not doing it for Win64 until proven necessary) needs a longjmp. */
-    /* PDOS-generic under the pseudo-bios needs a longjmp currently,
+    /* VancOs-generic under the pseudo-bios needs a longjmp currently,
        so adding that too. It might be better to make this (1)
        until specific systems are identified as failing */
     /* ARM PE UEFI needs it too - biting the bullet and making it 1 */

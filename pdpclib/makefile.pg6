@@ -1,4 +1,4 @@
-# This builds the PDOS-generic OS library
+# This builds the VancOs-generic OS library
 # for 64-bit using mingw64
 # We put no-builtin to stop the optimizer from making memset call memset
 

@@ -1,8 +1,8 @@
-# This builds the PDOS-generic OS library for win64
+# This builds the VancOs-generic OS library for win64
 # using cc64
 
 # PDOS386 is a misnomer and should be renamed to PDOSGENOS
-# (not PDOSGEN which is for pdos-generic apps)
+# (not PDOSGEN which is for VancOs-generic apps)
 
 CC=cc64
 AS=sasm -f win64 -DCC64

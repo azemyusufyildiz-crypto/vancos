@@ -1,4 +1,4 @@
-# This is the makefile for Linux x64 to build PDOS-generic
+# This is the makefile for Linux x64 to build VancOs-generic
 # using the gcc mingw-w64 compiler, and using the EBCDIC charset.
 
 # You need to have build PDPCLIB with makefile.leo first

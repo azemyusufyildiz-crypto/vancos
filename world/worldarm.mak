@@ -1,4 +1,4 @@
-# Produce pdos-generic ARM executables
+# Produce VancOs-generic ARM executables
 # used to link with PDPCLIB created by makefile.aga
 # but for now is self-contained instead
 # Uses SubC as compiler

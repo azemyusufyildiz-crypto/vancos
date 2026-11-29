@@ -201,7 +201,7 @@ int main(int argc, char **argv)
         }
         else if (strcmp(buf, "help") == 0)
         {
-            printf("PDOS-generic command processor\n");
+            printf("VancOs-generic command processor\n");
             printf("\n");
             printf("  exit              leave the command processor\n");
             printf("  help              show this list\n");
@@ -293,7 +293,7 @@ int main(int argc, char **argv)
         }
         else if (strcmp(buf, "ver") == 0)
         {
-            printf("PDOS-generic UCA64 (AArch64, native ELF build)\n");
+            printf("VancOs-generic (AArch64, native ELF build)\n");
             printf("built " __DATE__ " " __TIME__ "\n");
         }
         else if (strncmp(buf, "type", 4) == 0)

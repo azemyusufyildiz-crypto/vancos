@@ -1,4 +1,4 @@
-# This builds the PDOS-generic OS library on a Linux machine
+# This builds the VancOs-generic OS library on a Linux machine
 
 CC=gcc
 COPTS=-m32 -S -O2 -fno-stack-protector -U__gnu_linux__ -D__PDOS386__ -DNOLIBALLOC -D__NOBIVA__ -I . -I../src

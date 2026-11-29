@@ -1,4 +1,4 @@
-; pgapre.asm - prefix code for PDOS-generic 16-bit programs
+; pgapre.asm - prefix code for VancOs-generic 16-bit programs
 ;
 ; I think the purpose of this is to allow some bytes to be
 ; removed from the start of the code and data section to

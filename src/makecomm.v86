@@ -7,7 +7,7 @@
 # without complying with any conditions
 # and by any means.
 
-# This makefile builds pcomm.exe for PDOS/86 on Windows
+# This makefile builds pcomm.exe for VancOs/86 on Windows
 
 # makefile.msc should be run in PDPCLIB first
 # or else makefile.m86 if using Microsoft C 6.0 or 5.1

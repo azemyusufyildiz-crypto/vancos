@@ -77,9 +77,9 @@ int main(void)
 //SYSPRINT DD  SYSOUT=*
 //SYSTERM  DD  SYSOUT=*
 //SYSABEND DD  SYSOUT=*
-//PDOS     DD  DSN=&&UNZIP(PDOS),DISP=(SHR,PASS)
+//VancOs     DD  DSN=&&UNZIP(VancOs),DISP=(SHR,PASS)
 //*
-//* The dd:pdos needs to be a host filename
+//* The dd:VancOs needs to be a host filename
 //* The dd:config is currently kludged and needs to be
 //* a host file with : in it, which happens to work
 //* The dd:dasd needs to be a host filename
@@ -90,7 +90,7 @@ int main(void)
 //* be relying on that
 //*
 //SYSIN    DD  *
-dd:pdos -c dd:config dd:dasd
+dd:VancOs -c dd:config dd:dasd
 date
 dir
 hexdump :dd:xyz

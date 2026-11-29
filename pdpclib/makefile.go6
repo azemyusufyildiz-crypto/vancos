@@ -1,4 +1,4 @@
-# This builds an NE library for use by PDOS-generic
+# This builds an NE library for use by VancOs-generic
 # OS for 16-bit (8086, 80286 etc)
 
 
@@ -45,7 +45,7 @@ pdosgeno.lib: stdio.obj string.obj stdlib.obj \
 .c.obj:
   $(CC) $(COPTS) $<
 
-# We're not actually building PDOS/86, but this
+# We're not actually building VancOs/86, but this
 # define gives us what we need
 .asm.obj:
   wasm -zcm -q -DWATCOM -DWATCOMC $(SZ4) -Dmemodel=$(MODELA) $(MAKECOM) -DPDOS86 -DPDOSGENOS $<

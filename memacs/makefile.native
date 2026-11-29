@@ -1,4 +1,4 @@
-# Native AArch64 ELF build of MicroEMACS for UCA64.
+# Native AArch64 ELF build of MicroEMACS for VancOs.
 # Uses the locally built pdpclib (makefile.a64 altld=ld CC=clang).
 
 CC=clang

@@ -9,7 +9,7 @@
 /*  protintp - part of protint                                       */
 /*                                                                   */
 /*  This is linked in to the protected mode executable. Interrupts   */
-/*  are channeled into this code, and either get handled by PDOS     */
+/*  are channeled into this code, and either get handled by VancOs     */
 /*  or redirected to real mode                                       */
 /*                                                                   */
 /*********************************************************************/
@@ -89,7 +89,7 @@ void gotint(int intno, unsigned int *save)
             /* Protected mode handler of IRQ 0 is called after the BIOS one
              * so the BIOS handler is not affected by task switch. */
             if (userInt[x].intno == 0xB0) break;
-            /* An int 21h e.g. will be handled by PDOS and will
+            /* An int 21h e.g. will be handled by VancOs and will
                return 0 indicating that no further action is
                required. If it returns non-zero, then it will fall
                through and call the real-mode interrupt. */
@@ -264,7 +264,7 @@ unsigned long runaout_p(rawprot_parms *parmlist)
 }
 
 
-/* Allow PDOS to get access to an interrupt. */
+/* Allow VancOs to get access to an interrupt. */
 void protintHandler(int intno, int (*func)(unsigned int *))
 {
     int x;

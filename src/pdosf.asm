@@ -1,4 +1,4 @@
-; pdos support routines in assembler
+; VancOs support routines in assembler
 ; written by Paul Edwards
 ; released to the public domain
 
@@ -39,7 +39,7 @@ call32:
         push    call32_esp
         push    saveesp2
 
-; This is the PDOS-generic parameter
+; This is the VancOs-generic parameter
         mov     edx, 20[ebp]
 
         mov     call32_esp, esp
@@ -132,7 +132,7 @@ call32_pops:
 ;////////////////////////////////////////////////////////////
 ; void _callwithbypass(int retcode);
 ; for use by programs which terminate via int 21h.
-; This function works to get PDOS back to the state it was
+; This function works to get VancOs back to the state it was
 ; when it called the user program.
 
 callwithbypass:

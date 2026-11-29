@@ -1,7 +1,7 @@
 / As of 2024-03-05 this file is no longer being maintained
 / Use the replacement pdosf.asm or update it yourself
 
-/ pdos support routines in assembler
+/ VancOs support routines in assembler
 / written by Paul Edwards
 / released to the public domain
 
@@ -125,7 +125,7 @@ _call32_pops:
 /////////////////////////////////////////////////////////////
 / void _callwithbypass(int retcode);
 / for use by programs which terminate via int 21h.
-/ This function works to get PDOS back to the state it was
+/ This function works to get VancOs back to the state it was
 / when it called the user program.
 
 _callwithbypass:

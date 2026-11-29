@@ -3,7 +3,7 @@
 
 # You need to build PDPCLIB with makefile.leb first
 
-# Under this pseudobios you can run makefile.leb (PDOS)
+# Under this pseudobios you can run makefile.leb (VancOs)
 # and makecomm.web (pcomm)
 
 # The EBCDIC define may need to be dropped.

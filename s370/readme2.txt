@@ -1,4 +1,4 @@
-This demonstrates 32-bit z/PDOS (available from
+This demonstrates 32-bit z/VancOs (available from
 http://pdos.org), built using the i370 target of
 GCC 3.2.3 running on a z/Arch machine as AM64 and
 able to access the full 4 GiB of memory. Note that
@@ -20,7 +20,7 @@ But I use the one available from:
 http://pdos.org
 
 
-PDOS needs to know the console to write to. It will read
+VancOs needs to know the console to write to. It will read
 the config.sys to determine this, which by default has
 device 9 as a 3270 as the first device, so this will be
 selected. If you wish to use a different device, you can
@@ -34,9 +34,9 @@ make a final attempt to use SSID x'10000' which will probably
 work if your console is at least the lowest device number.
 
 
-Run PDOS like this:
+Run VancOs like this:
 
-hercules -f pdos.cnf
+hercules -f VancOs.cnf
 
 then attach a 3270 emulator
 
@@ -70,7 +70,7 @@ You can now IPL from what was the scratch disk
 Note that this means you can have a working z/Arch system
 without requiring any IBM software at all. (old IBM software,
 MVS 3.8J, which is public domain, was used to build it though).
-And obviously z/PDOS is far less functional than z/OS, but it
+And obviously z/VancOs is far less functional than z/OS, but it
 is still capable of running some MVS software (such as GCCMVS).
 
 You can try "help" and "dir" and run "gcc --version" to see it
@@ -101,8 +101,8 @@ You can backup and restore 3390 disks by running fil2dsk
 or dsk2fil. Example usage is obtained by just running
 the command.
 
-The files in this package were created by getting the PDOS
-source and going to pdos/s370 and running doit.bat on Windows,
+The files in this package were created by getting the VancOs
+source and going to VancOs/s370 and running doit.bat on Windows,
 combined with Hercules/380 and MVS/380.
 
 Then when Hercules starts:
@@ -112,12 +112,12 @@ startterm
 ipl 1b9
 mkipltap tav1c2:
 (note - it needs to be tav, not tap, because mkipltap writes
-RDWs, and z/PDOS needs to know to convert those into RECFM=U
+RDWs, and z/VancOs needs to know to convert those into RECFM=U
 blocks)
 quit
 copy out.aws ipltap.aws
 copy pdos00.ckd
-copy pdos.cnf
+copy VancOs.cnf
 copy readme2.txt to readme.txt
 copy zpdos.bat (for use with Cygwin hercules.exe)
 copy zpdos.rc (for use with zpdos.bat)
@@ -125,7 +125,7 @@ manually inspect the pdos00.ckd to make sure zapcons.bat is accurate
 scratch.cckd was copied from a previous run of doit.bat
 
 
-In separate runs of z/PDOS you can ...
+In separate runs of z/VancOs you can ...
 
 You can create an AWS tape with the disk image by:
 dsk2fil 1b9 tap1c2:
@@ -146,7 +146,7 @@ hetget -n -b out.aws pdosmem.img 1 U 0 32760
 
 Also need to copy config.sys and pcomm.exe
 
-(note that in Hercules you can do ipl pdos.ins and wait a while - it
+(note that in Hercules you can do ipl VancOs.ins and wait a while - it
 looks like it has frozen because the instruction count remains as 0
 but it hasn't really)
 
@@ -183,7 +183,7 @@ The IPL tape provided is designed to drive a 3270.
 If you wish to instead drive a 3275 (EBCDIC ANSI
 encapsulated in 3270 data stream which requires a
 special terminal emulator to decipher - specifically
-mfterm -3275 which comes with PDOS/386), so that
+mfterm -3275 which comes with VancOs/386), so that
 you can run microemacs or whatever, then you will
 either need to use a pre-CZAM z/Arch machine that
 stored the IPL PARM in registers that were easy to
@@ -244,21 +244,21 @@ Just run a command with no parameters and it normally gives usage.
 
 
 
-There is virus-licensed software known to work on z/PDOS, including
+There is virus-licensed software known to work on z/VancOs, including
 GCCMVS, EDLIN, UEMACS and DIFF, but it is not included any more,
 because I have switched to a pure public domain distribution.
 You can probably put this onto another 3390 disk pack and load it
 with fil2dsk, but you'll still need to write another utility,
 presumably written in multisc C, to get it onto the main disk.
 Actually, you should be able to just use the "copy" command and
-copy it from a RECFM=U tape. And indeed, the OZPD and PDOS code
+copy it from a RECFM=U tape. And indeed, the OZPD and VancOs code
 can be zipped up without compression (and junking directory paths)
 and put on the mainframe the same way and mvsunzip can be used to
 unzip it.
 
 
 Also note that you can change the config.sys to use a 1052 or a
-1057. Both of these are identical to PDOS - EBCDIC ANSI - but
+1057. Both of these are identical to VancOs - EBCDIC ANSI - but
 mfterm sees a distinction. The 1052 is the only thing that is
 expecting to see ASCII. Hercules/380 is able to convert the EBCDIC
 ANSI (1057) into ASCII ANSI (1052) for use with a normal ASCII
@@ -274,7 +274,7 @@ a reliance on the high 32 bits already being 0 - which is
 normally the case, but not guaranteed, and at least one person
 has an exit on their site to force junk into the high 32 bits.
 
-There is a goal to update the codebase so that z/PDOS could
+There is a goal to update the codebase so that z/VancOs could
 actually have run starting on a S/360. So that means the code
 generator should use MVC instead of MVCL. It should IPL in
 AM24 and then attempt to switch to AM64 or AM32 or AM31, whatever
@@ -304,7 +304,7 @@ in S/370-XA. Although things like doing a BSM with x'01' didn't
 exist until z/Arch either.
 
 
-The listing of the building of z/PDOS, including the expanded
+The listing of the building of z/VancOs, including the expanded
 macros, which would be useful for writing a C-callable replacement,
 has been made available as "listing.txt".
 
@@ -320,6 +320,6 @@ to see it in action.
 MicroEMACS 3.6 was still public domain, so a modified
 version of that is available as e.exe. So you can do e.g.:
 "e readme.txt" if you have an EBCDIC ANSI terminal (as mfterm
-on PDOS/386 is able to provide by using either 1052 or 1057.
+on VancOs/386 is able to provide by using either 1052 or 1057.
 But you'll need to zap the config.sys to set 1052 as device
 9 or do an IPL override if available).

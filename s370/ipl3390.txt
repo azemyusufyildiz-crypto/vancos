@@ -2,10 +2,10 @@
    released to the public domain.
    
    It explains the IPL process, the 3390 CKD format as
-   implemented as a flat file, and the way PDOS load
+   implemented as a flat file, and the way VancOs load
    modules and data are represented.
 
-   Here is the (selective) dump of a z/PDOS CKD disk:
+   Here is the (selective) dump of a z/VancOs CKD disk:
 
    (this first bit is ASCII, everything else is EBCDIC)
    000000  434B445F 50333730 0F000000 00DE0000  CKD_P370........
@@ -133,7 +133,7 @@
 0D05A0  00008080 00000100 0202B25E 00000100  ...........;....
 0D05B0  00000001 0000000A 00000000 00000000  ................
 0D05C0  00000000 00000000 00000000 00000000  ................
-0D05D0  00000100 00042C00 60D7C4D6 E24BE2E8  ........-PDOS.SY
+0D05D0  00000100 00042C00 60D7C4D6 E24BE2E8  ........-VancOs.SY
 0D05E0  E2404040 40404040 40404040 40404040  S               
 0D05F0  40404040 40404040 40404040 40404040                  
 0D0600  40404040 40F1D7C4 D6E2F0F0 00017A01       1PDOS00..:.
@@ -298,7 +298,7 @@
 270950  00000000 00000000 00000000 00000000  ................
 270960  00000000 00000000 00000000 00012400  ................
 270970  00000000 00000000 00000801 00FFFFFF  ................
-270980  FFFFFFFF FF0032D7 C4D6E240 40404000  .......PDOS    .
+270980  FFFFFFFF FF0032D7 C4D6E240 40404000  .......VancOs    .
 270990  0A062C00 0B010000 00000002 C20199E8  ............B.rY
 2709A0  3DE00134 E0880000 010000FF FFFFFFFF  .\..\h..........
 2709B0  FFFFFF00 00000000 00000000 00000000  ................
@@ -840,7 +840,7 @@ dasdload or dasdcopy)
    is where the data will be loaded as it is read from disk.
    The address is "traditionally" just 0x3a98, which is 15000
    bytes, which someone presumably thought was sufficient for an
-   IPL program. PDOS needs much more than that, so I simply added
+   IPL program. VancOs needs much more than that, so I simply added
    x'10' to add an extra 1 MiB.
 
    Next we have "flags" of 0x60. The 0x40 is the CC bit which
@@ -1063,7 +1063,7 @@ And then let the C code do the switch to AM64.
 However, it is nice to get clean addresses in any
 dump (stack chain), and for that you need to get to
 AM64 asap, and negative indexing is normally rare,
-and known not to exist in the initial PDOS C code.
+and known not to exist in the initial VancOs C code.
 
 So anyway, you can see the beginning of our executable
 at x'E01D'.
@@ -1552,7 +1552,7 @@ filename (PLOAD.SYS), right-padded with spaces.
 0D05A0  00008080 00000100 0202B25E 00000100  ...........;....
 0D05B0  00000001 0000000A 00000000 00000000  ................
 0D05C0  00000000 00000000 00000000 00000000  ................
-0D05D0  00000100 00042C00 60D7C4D6 E24BE2E8  ........-PDOS.SY
+0D05D0  00000100 00042C00 60D7C4D6 E24BE2E8  ........-VancOs.SY
 0D05E0  E2404040 40404040 40404040 40404040  S               
 
 The data starts with x'f1' at offset x'd0571', so a format 1 dscb.
@@ -1668,7 +1668,7 @@ Note that load modules have associated metadata, such as the
 executable's entry point, which is stored in the PDS directory
 entry (you normally can't store an executable in a sequential
 file). IEBCOPY gathers up all that metadata into a single
-sequential file. And this is where z/PDOS does something
+sequential file. And this is where z/VancOs does something
 non-traditional - it allows you to directly execute that
 sequential file, and in fact, PDSes aren't even supported at all.
 
@@ -1679,7 +1679,7 @@ if they wanted to.
 Anyway, this appears to be internal IEBCOPY data, naming the
 member name in the PDS that the unload was done from:
 
-270980  FFFFFFFF FF0032D7 C4D6E240 40404000  .......PDOS    .
+270980  FFFFFFFF FF0032D7 C4D6E240 40404000  .......VancOs    .
 
 And here we seem to be into the load module itself, which
 includes its own overhead, to identify symbols and relocation
@@ -1696,7 +1696,7 @@ The actual program code begins at x'271dcd' with a PSW:
 as this is also a standalone program, with sapstart.asm linked
 first, which contains an IPL PSW. But the IPL PSW is not actually
 used in this case. If it was loaded from tape we might do it so
-that the PDOS executable's IPL PSW is actually used. That design
+that the VancOs executable's IPL PSW is actually used. That design
 is still unclear.
 
 We can see a PDPCLIB eyecatcher here:
@@ -1714,7 +1714,7 @@ If we look at the code:
 we can add x'271dcd' and x'21d0' and get x'273f9d',
 which is a match.
 
-The PDOS executable continues up to this last block
+The VancOs executable continues up to this last block
 (cylinder 3, head 2, record 1 for a length of x'1e78':
 
 28C410  00000000 00000300 0201001E 78000000

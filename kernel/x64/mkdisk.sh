@@ -9,14 +9,14 @@ if ! command -v mformat >/dev/null 2>&1 || ! command -v mcopy >/dev/null 2>&1; t
     exit 1
 fi
 
-printf 'UCA64 disk OK\n' > diskmsg.txt
+printf 'VancOs disk OK\n' > diskmsg.txt
 rm -f disk.img
 # 8MB/4sector = 4081 cluster -> mtools FAT12 secer (BPB FAT16 sandigimiz
 # icin cok kumeli dosyalar bozuluyordu). 16MB -> 8192 cluster => gercek FAT16.
 truncate -s 16M disk.img
 
 # -c 4 = 4 sector/cluster (512 B/sector, 2 FAT, 512 root girdi).
-mformat -i disk.img -c 4 -v UCA64 >/dev/null
+mformat -i disk.img -c 4 -v VancOs >/dev/null
 mcopy -i disk.img -o diskmsg.txt ::DISK.TXT >/dev/null
 mcopy -i disk.img -o userdiskw ::UWRITE >/dev/null
 

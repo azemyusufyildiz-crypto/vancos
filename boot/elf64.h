@@ -1,5 +1,5 @@
-#ifndef UCA64_BOOT_ELF64_H
-#define UCA64_BOOT_ELF64_H
+#ifndef VANCOS_BOOT_ELF64_H
+#define VANCOS_BOOT_ELF64_H
 
 /* UEFI tarafinda kullanilan最小 ELF64 yukleyici. Harici header yok;
    UEFI ve host testi ayni kodu kullanir. */

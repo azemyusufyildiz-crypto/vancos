@@ -15,7 +15,7 @@ extern int __exita(int rc);
 /* For Linux environments, we (normally) ignore the data on the
    (abnormal) stack
    and get parameters from /proc/<pid>/command instead. This way the
-   executable can be run under PDOS/386 which does not create a
+   executable can be run under VancOs/386 which does not create a
    silly stack. Note that the Linux stack has no return address,
    and instead has a count, followed by all the parameters as pointers.
 

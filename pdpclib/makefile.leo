@@ -1,4 +1,4 @@
-# This builds the PDOS-generic OS library for the
+# This builds the VancOs-generic OS library for the
 # EBCDIC version of the x64 mini-Windows clone
 
 # See makefile.web for comments about iconv

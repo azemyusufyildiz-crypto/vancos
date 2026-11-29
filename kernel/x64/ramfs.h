@@ -1,5 +1,5 @@
-#ifndef UCA64_X64_RAMFS_H
-#define UCA64_X64_RAMFS_H
+#ifndef VANCOS_X64_RAMFS_H
+#define VANCOS_X64_RAMFS_H
 
 #define RAMFS_NAME_MAX 16
 #define RAMFS_MAX_FILES 6

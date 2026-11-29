@@ -328,7 +328,7 @@ void preinitController()
      * 3       1       1        32-bit  PCnet-PCI II Controller */
     /* PCnet-PCI II Controller should be the best style
      * and there is not anything that would prevent using it
-     * on PDOS-16 I think. */
+     * on VancOs-16 I think. */
     writeBCR(20, 3); /* Sets style to PCnet-PCI II Controller. */
 }
 

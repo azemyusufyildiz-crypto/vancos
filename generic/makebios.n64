@@ -1,5 +1,5 @@
 # Produces Win64 executable capable of running
-# certain Win64 executables and PDOS-generic executables
+# certain Win64 executables and VancOs-generic executables
 # You should have build pdpclib with makefile.p64 first
 
 CC=gccw64_l64

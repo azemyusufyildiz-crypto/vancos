@@ -11,13 +11,13 @@ import sys
 import tempfile
 import time
 
-VHD = os.environ.get("UCA64_X64_VHD", os.path.expanduser("~/uca64-dev/kernel/ucx64.vhd"))
+VHD = os.environ.get("VANCOS_X64_VHD", os.path.expanduser("~/vancos-dev/kernel/vancos-x64.vhd"))
 if not os.path.isfile(VHD):
     VHD = os.path.expanduser("~/x64-multiboot2-dev/ucx64.vhd")
 
 tmp = tempfile.gettempdir()
-sock_path = os.path.join(tmp, "uca64-qemu-mon.sock")
-ppm_path = os.path.join(tmp, "uca64-x64-screen.ppm")
+sock_path = os.path.join(tmp, "vancos-qemu-mon.sock")
+ppm_path = os.path.join(tmp, "vancos-x64-screen.ppm")
 for path in (sock_path, ppm_path):
     try:
         os.unlink(path)

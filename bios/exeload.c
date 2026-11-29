@@ -32,7 +32,7 @@
 
 /* is this a standalone program that won't call __start of its
    own free will? */
-/* ie is this a non-PDOS-generic app */
+/* ie is this a non-VancOs-generic app */
 int salone = 0;
 
 /* is this a 64-bit executable - mainly for use on a 32-bit
@@ -1279,7 +1279,7 @@ static int exeloadLoadELF(unsigned char **entry_point,
             return (2);
         }
 
-        /* Checks e_ident if the program can be used on PDOS-32
+        /* Checks e_ident if the program can be used on VancOs-32
            or other supported platform. */
         if (elfHdr->e_ident[EI_CLASS] == ELFCLASS64)
         {
@@ -4485,7 +4485,7 @@ STDW32THUNKLIST
                 if (0) {}
 #endif
 #if defined(W32DLL) || defined(XW64DLL)
-                /* this one is used by the PDOS/386 kernel
+                /* this one is used by the VancOs/386 kernel
                    - it can probably be merged with others - they
                      can likely all be merged */
                 else if (strcmp((char *)exeStart + import_desc->Name, "msvcrt.dll") == 0)
@@ -5441,7 +5441,7 @@ in the references
 */
 
 /*
-STYLE1 is for PDOS/86
+STYLE1 is for VancOs/86
 STYLE2 is for OS/2 1.0 or equivalent
 STYLE3 is for CM16
 */
@@ -5566,7 +5566,7 @@ static int exeloadLoadNE(unsigned char **entry_point,
 #endif
 
 #if defined(STYLE1)
-    /* PDOS/86 needs this currently */
+    /* VancOs/86 needs this currently */
     fread(*loadloc + 0x100 + 48, len1, 1, fp);
 #elif defined(STYLE2)
     fread(codeptr + 4, len1 - 4, 1, fp);
@@ -5576,14 +5576,14 @@ static int exeloadLoadNE(unsigned char **entry_point,
 
     fseek(fp, offs2, SEEK_SET);
 #if defined(STYLE1)
-    /* PDOS/86 needs this currently */
+    /* VancOs/86 needs this currently */
     fread(*loadloc + 65536UL + 0x100 + 48, len2, 1, fp);
 #else
     fread(dataptr, len2, 1, fp);
 #endif
 
 #if defined(STYLE1)
-    /* PDOS/86 needs this currently */
+    /* VancOs/86 needs this currently */
     codeptr = *loadloc + 0x100 + 48;
 #else
     /* codeptr = *loadloc; */

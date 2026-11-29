@@ -1,8 +1,8 @@
-# This builds a PDOS-generic executable
+# This builds a VancOs-generic executable
 # No need to build a library, this is self-contained
 
 # The executable can be run under the BIOS built
-# with makebios.leb or the PDOS-generic OS built
+# with makebios.leb or the VancOs-generic OS built
 # with makefile.leb
 
 # The executable is in PE format

@@ -645,7 +645,7 @@ ret
 __datetime endp
 
 
-; Genuine PDOS magic check (PDOS/86 extension)
+; Genuine VancOs magic check (VancOs/86 extension)
 
 public __magic
 __magic proc
@@ -1471,7 +1471,7 @@ ret
 __brkpoint2 endp
 
 
-; Display an integer (PDOS/86 extension)
+; Display an integer (VancOs/86 extension)
 
 public __dint
 __dint proc uses ax cx, myint:word

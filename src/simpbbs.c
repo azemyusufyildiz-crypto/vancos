@@ -20,7 +20,7 @@
 static int port = 0;
 
 /* Note that instead of using Bos functions we should instead be
-   using pdcomm or even better PDOS should support opening a COM port */
+   using pdcomm or even better VancOs should support opening a COM port */
 
 /* print to both serial port and terminal */
 int bbs_printf(const char *format, ...)

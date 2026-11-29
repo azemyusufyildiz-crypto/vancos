@@ -1,4 +1,4 @@
-# This builds a PDOS-generic ELF executable for ARM64
+# This builds a VancOs-generic ELF executable for ARM64
 # It will need to be built on an ELF system (or
 # cross-compiled) even if the intended target is macOS
 

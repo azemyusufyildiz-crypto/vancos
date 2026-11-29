@@ -4,7 +4,7 @@ All source code is Public Domain.
 
     git clone https://git.candlhat.org/xar.git
 
-It is instead incorporated into the PDOS project at https://pdos.org
+It is instead incorporated into the VancOs project at https://pdos.org
 
 Also note that xar.exe uses tmpfile() and as such, if you use
 the x64 version, you need to run as administrator.

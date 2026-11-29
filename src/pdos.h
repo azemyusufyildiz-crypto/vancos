@@ -1,6 +1,6 @@
 /* public domain by Paul Edwards */
 
-/* contains definitions required by both pload and pdos */
+/* contains definitions required by both pload and VancOs */
 
 typedef struct {
     unsigned long transferbuf;

@@ -100,8 +100,8 @@ extern int __consdn;
 #define __MVS__ 1
 #endif
 
-/* PDOS/386 and MSDOS use the same interface most of the time */
-/* Note that PDOS is for the 32-bit version, since the 16-bit
+/* VancOs/386 and MSDOS use the same interface most of the time */
+/* Note that VancOs is for the 32-bit version, since the 16-bit
    version uses the MSDOS version since it is compatible with it */
 /* linux is pretty similar too */
 #if defined(__EFI__)
@@ -671,7 +671,7 @@ static void fopen2(void)
                the colon, so we need to strip it */
             /* but we don't yet know if this is HX, so don't
                switch to the new name yet */
-            /* And PDOS/386 can't cope with the colon being stripped */
+            /* And VancOs/386 can't cope with the colon being stripped */
             /* Windows 2000 at least can handle with or without */
             if ((p - fnm) < sizeof newfnm)
             {
@@ -1564,7 +1564,7 @@ static void osfopen(void)
 #if !defined(MUSIC)
     /* This is our traditional function for MVS. Keep it for now,
        for the complex strings. For the simple strings, which
-       are always used on environments such as PDOS and MUSIC,
+       are always used on environments such as VancOs and MUSIC,
        use the code above instead. */
     else
     {
@@ -2611,7 +2611,7 @@ static void iread(FILE *stream, void *ptr, size_t toread, size_t *actualRead)
             if (cd.chChar == 0x1b)
             {
                 /* genuine OS/2 gives a scancode of 1 for ESC.
-                   PDOS/386 sets it to 0 to bypass this logic
+                   VancOs/386 sets it to 0 to bypass this logic
                    so that it will take care of ANSI key input */
                 if (cd.chScan != 0)
                 {
@@ -2706,7 +2706,7 @@ static void iread(FILE *stream, void *ptr, size_t toread, size_t *actualRead)
    as determined by GetFileType() returning FILE_TYPE_CHAR, but that doesn't
    appear to exist in Windows 2000, so we need a special "oldwin" build
    anyway. */
-/* But these complicated functions are not available on PDOS/386, so we
+/* But these complicated functions are not available on VancOs/386, so we
    can't enable this by default */
 #ifdef OLDWIN
     if ((stream == __stdin)
@@ -2797,7 +2797,7 @@ static void iread(FILE *stream, void *ptr, size_t toread, size_t *actualRead)
                 }
             }
             /* a sole ESC being read is a sign that this is Windows, not
-               PDOS, which doesn't double the ESC characters when the user
+               VancOs, which doesn't double the ESC characters when the user
                presses ESC, so we double it now */
             if ((*actualRead == 1) && (toread > 1) && (p[0] == 0x1b))
             {
@@ -2892,7 +2892,7 @@ static void iread(FILE *stream, void *ptr, size_t toread, size_t *actualRead)
                 static int flood = 0; /* have we detected a flood of NULs? */
 
                 /* user pressing ESC will always be 1 character on MSDOS,
-                   but not PDOS */
+                   but not VancOs */
                 if (p[0] == 0x1b)
                 {
 #ifndef __PDOS386__
@@ -2913,10 +2913,10 @@ static void iread(FILE *stream, void *ptr, size_t toread, size_t *actualRead)
                         numpending = 1;
                         return;
                     }
-                    /* genuine PDOS will get the second ESC next read */
+                    /* genuine VancOs will get the second ESC next read */
                 }
                 /* we can allow apps to flow through this logic even
-                   if running under PDOS */
+                   if running under VancOs */
                 /* if it is an extended character, convert to ANSI escapes */
                 else if (p[0] == 0)
                 {
@@ -3009,7 +3009,7 @@ static void iread(FILE *stream, void *ptr, size_t toread, size_t *actualRead)
                 }
             }
 #else
-            /* a sole ESC being read is a sign that this is a non-PDOS system
+            /* a sole ESC being read is a sign that this is a non-VancOs system
                which doesn't double the ESC characters when the user
                presses ESC, so we double it now */
             if ((*actualRead == 1) && (toread > 1) && (p[0] == 0x1b))
@@ -8429,7 +8429,7 @@ static void filedef(char *fdddname, char *fnm, int mymode)
         if ( mymode )
         {
             tu[2].parm1[0] = 0x04; /* NEW */
-            /* Note that the operating system, e.g. PDOS,
+            /* Note that the operating system, e.g. VancOs,
                may override the RECFM, e.g. to make everything
                RECFM=U
             */

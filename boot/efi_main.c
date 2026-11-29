@@ -288,14 +288,14 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st)
         return EFI_INVALID_PARAMETER;
     }
     con = st->ConOut;
-    say(con, (UINT16 *)u"UCA64 UEFI ELF loader: start\r\n");
+    say(con, (UINT16 *)u"VancOs UEFI ELF loader: start\r\n");
 
     bs = (EFI_BOOT_SERVICES *)st->BootServices;
     if (bs == 0 || bs->AllocatePool == 0 || bs->FreePool == 0 ||
         bs->LocateHandle == 0 || bs->HandleProtocol == 0 ||
         bs->GetMemoryMap == 0 || bs->ExitBootServices == 0)
     {
-        say(con, (UINT16 *)u"UCA64: gerekli BootServices yok\r\n");
+        say(con, (UINT16 *)u"VancOs: gerekli BootServices yok\r\n");
         return EFI_UNSUPPORTED;
     }
 
@@ -303,7 +303,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st)
     rc = bs->LocateHandle(0, 0, 0, &count, 0);
     if (rc != EFI_BUFFER_TOO_SMALL || count == 0)
     {
-        say(con, (UINT16 *)u"UCA64: filesystem handle listesi alinamadi\r\n");
+        say(con, (UINT16 *)u"VancOs: filesystem handle listesi alinamadi\r\n");
         return EFI_NOT_FOUND;
     }
     rc = bs->AllocatePool(1U /* EfiLoaderData */, count, (void **)&handles);
@@ -328,20 +328,20 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st)
     bs->FreePool(handles);
     if (fs == 0 || fs->OpenVolume == 0)
     {
-        say(con, (UINT16 *)u"UCA64: SimpleFileSystem bulunamadi\r\n");
+        say(con, (UINT16 *)u"VancOs: SimpleFileSystem bulunamadi\r\n");
         return EFI_NOT_FOUND;
     }
 
     if (fs->OpenVolume(fs, &root) != EFI_SUCCESS || root == 0 ||
         root->Open == 0)
     {
-        say(con, (UINT16 *)u"UCA64: ESP root acilamadi\r\n");
+        say(con, (UINT16 *)u"VancOs: ESP root acilamadi\r\n");
         return EFI_NOT_FOUND;
     }
     if (root->Open(root, &file, (UINT16 *)UCA_BOOT_FILE, EFI_FILE_MODE_READ,
                    0) != EFI_SUCCESS || file == 0)
     {
-        say(con, (UINT16 *)u"UCA64: ELF dosyasi bulunamadi\r\n");
+        say(con, (UINT16 *)u"VancOs: ELF dosyasi bulunamadi\r\n");
         return EFI_NOT_FOUND;
     }
 
@@ -393,12 +393,12 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st)
 
     if (uca_elf64_load(&io, &img) != 0)
     {
-        say(con, (UINT16 *)u"UCA64: ELF64 yuklenemedi\r\n");
+        say(con, (UINT16 *)u"VancOs: ELF64 yuklenemedi\r\n");
         boot_free(filedata);
         file->Close(file);
         return EFI_LOAD_ERROR;
     }
-    say(con, (UINT16 *)u"UCA64: ELF64 yuklendi, ExitBootServices\r\n");
+    say(con, (UINT16 *)u"VancOs: ELF64 yuklendi, ExitBootServices\r\n");
 
     file->Close(file);
     boot_free(filedata);
@@ -427,6 +427,6 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st)
     }
 
     uefi_jump_to_elf(img.entry, img.base);
-    say(con, (UINT16 *)u"UCA64: ELF geri dondu (beklenmedik)\r\n");
+    say(con, (UINT16 *)u"VancOs: ELF geri dondu (beklenmedik)\r\n");
     return EFI_LOAD_ERROR;
 }

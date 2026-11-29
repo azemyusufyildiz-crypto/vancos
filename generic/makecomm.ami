@@ -1,4 +1,4 @@
-# This builds a PDOS-generic executable for the Amiga 68000
+# This builds a VancOs-generic executable for the Amiga 68000
 # No need to build a library, this is self-contained
 
 CC=gccami

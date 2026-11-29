@@ -24,7 +24,7 @@ rem if doing NE, want this too
 rem wcl %OPT% -D__SZ4__ -zp1 -ecc -q -w -c -mh -zl -fpi87 -s -zdp -zu -D__MSDOS__ -DBUFSIZ=512 -I..\pdpclib -DNEED_MZ -DNO_DLLENTRY ..\bios\exeload.c
 
 rem bcc -w- to switch off warnings
-wcl %OPT% -D__SZ4__ -zp1 -ecc -q -w -c -mh -zl -fpi87 -s -zdp -zu -D__MSDOS__ -DBUFSIZ=512 -I..\pdpclib %NEDEMO% pdos.c
+wcl %OPT% -D__SZ4__ -zp1 -ecc -q -w -c -mh -zl -fpi87 -s -zdp -zu -D__MSDOS__ -DBUFSIZ=512 -I..\pdpclib %NEDEMO% VancOs.c
 
 if exist os.lib del os.lib
 wlib -b -q os +bos.obj

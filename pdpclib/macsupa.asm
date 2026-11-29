@@ -14,7 +14,7 @@ ifdef PDAS
 # considered private, so you may need to recompile
 # your software one day. This is not a problem for
 # the intended purpose of creating a pseudo-bios for
-# PDOS-generic. The pdos-generic applications do not
+# VancOs-generic. The VancOs-generic applications do not
 # require recompilation.
 
 # Standard calling convention has parameters in

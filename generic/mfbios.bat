@@ -1,4 +1,4 @@
-rem build z/pdos-generic pseudo-bios
+rem build z/VancOs-generic pseudo-bios
 rem suitable for running ZPG directly under mfemul or Hercules/380
 rem as opposed to using z/OS PCDOS with mvspb.bat
 

@@ -468,7 +468,7 @@ static int testPosGetFileLastWrittenDateAndTime(void)
     unsigned int ftime;
     int ret;
     
-    PosOpenFile("pdos.c",0,&handle);
+    PosOpenFile("VancOs.c",0,&handle);
     ret=PosGetFileLastWrittenDateAndTime(handle,&fdate,&ftime);
     PosCloseFile(handle);
     printf("The date is %d \n",fdate);

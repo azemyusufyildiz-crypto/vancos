@@ -27,19 +27,19 @@
    interrupt process. You might want to mask out the
    unused code too */
 
-/* this is also defined in pdos.c */
+/* this is also defined in VancOs.c */
 /* It doesn't necessarily have to match */
 #define MAXFILES 40
 
 
-/* Note that we can't do text translation in pdos.c for
+/* Note that we can't do text translation in VancOs.c for
    stdin because Linux needs just NL but other programs
    are meant to receive CRLF. We could just set a requirement
    for applications to be flexible, but I want to prove a
    more flexible solution */
 
 static struct {
-    int handle; /* from PDOS */
+    int handle; /* from VancOs */
     int inuse;
     int text; /* this this a text file? */
 } linfiles[MAXFILES];
@@ -320,7 +320,7 @@ int lin_open(char *fnm, unsigned int flags, unsigned int mode)
                     }
                     linfiles[x].inuse = 1;
                     /* the handle to Linux is different from the one
-                       used by PDOS */
+                       used by VancOs */
                     return (x);
                 }
                 break;

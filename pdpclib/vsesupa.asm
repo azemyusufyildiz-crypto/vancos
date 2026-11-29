@@ -1422,7 +1422,7 @@ NOEOF    DS        0H
 * choice but to replace the IBM code at this level for what I
 * want to do. Because what I want to do is CONDITIONALLY execute
 * an SVC. On real DOS/VS I would do a real SVC, but when running
-* under a flavor of PDOS-generic, I would instead provide a
+* under a flavor of VancOs-generic, I would instead provide a
 * "callback" function, which the application is expected to
 * execute (if provided), in lieu of doing a real SVC. That way
 * I can override the SVCs, and not need privilege to install an

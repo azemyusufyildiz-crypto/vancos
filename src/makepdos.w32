@@ -7,7 +7,7 @@
 # without complying with any conditions
 # and by any means.
 
-# This makefile builds 32-bit PDOS.SYS on Windows.
+# This makefile builds 32-bit VancOs.SYS on Windows.
 # makefile.pdw in PDPCLIB must be used before using this makefile to produce the pdos.a.
 
 CC=gcc386
@@ -17,7 +17,7 @@ AS=as386
 AR=ar386
 LD=ld386
 
-TARGET=PDOS.SYS
+TARGET=VancOs.SYS
 TEMP_ARCHIVE=os.a
 ARCHIVE_OBJS=bos.o fat.o ../bios/exeload.o physmem.o vmm.o process.o int21.o uart.o \
              int80.o log.o helper.o memmgr.o patmat.o support.o protintp.o protints.o pdoss.o

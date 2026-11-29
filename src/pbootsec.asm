@@ -1,4 +1,4 @@
-; pbootsec.asm - pdos boot sector
+; pbootsec.asm - VancOs boot sector
 ;
 ; This program written by Paul Edwards
 ; Released to the public domain
@@ -62,7 +62,7 @@ endif
 ;         00 02  bytes per sector
 ;           04   sectors per cluster
 ;          0100  # reserved
-;             .G.PDOS x.x.....
+;             .G.VancOs x.x.....
 ; 000010  02           # fats
 ;     0002          # directory entries (512)
 ;      01 EC        total logical sectors
@@ -119,7 +119,7 @@ endif
 
 ;Lets make an actual BPB
 ; offset 3
-OEMName           db 'PDOS x.x'
+OEMName           db 'VancOs x.x'
 ; offset b (should be considered offset 0 in other code)
 BytesPerSector    dw 512   ;512 bytes is normal ;)
 ; offset d
@@ -156,7 +156,7 @@ BootSig     db  029h    ;Set to 0x29 if next 3 values are present
 ; offset 27
 VolumeID    dd  0     ;Volume's ID, we don't care for it ;)
 ; offset 2b
-VolumeLabel db  'PDOS Volume'  ;11 bytes
+VolumeLabel db  'VancOs Volume'  ;11 bytes
 ; offset 36
 FileSystem  db  'FAT     '   ;File system (FAT12 or FAT16)
 

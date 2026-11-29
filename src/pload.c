@@ -15,7 +15,7 @@
 /*  memory when execution starts (a limitaion of the boot sector)    */
 /*  so we first load ourselves (and just assume we are the maximum   */
 /*  58 sectors before we hit other data), and then we proceed to     */
-/*  load the kernel/OS (PDOS) at 0x10600.                            */
+/*  load the kernel/OS (VancOs) at 0x10600.                            */
 /*                                                                   */
 /*********************************************************************/
 

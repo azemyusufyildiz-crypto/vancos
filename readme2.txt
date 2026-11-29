@@ -1,9 +1,9 @@
-This is the UCA64 full distribution
+This is the VancOs full distribution
 Available from http://pdos.org.
 
-This is the start of PDOS-generic on 64-bit ARM Linux.
+This is the start of VancOs-generic on 64-bit ARM Linux.
 
-Although the PDOS-generic kernel is 100% public domain, there are some
+Although the VancOs-generic kernel is 100% public domain, there are some
 copyrighted (virus-licensed) tools included in source
 form, which are not currently being built.
 

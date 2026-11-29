@@ -1,4 +1,4 @@
-# This builds a PDOS-generic executable
+# This builds a VancOs-generic executable
 # A 16-bit NE suitable for running under
 # the executable produced by makebios.m16
 # You still need to have run makefile.mos

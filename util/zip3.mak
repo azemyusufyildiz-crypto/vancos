@@ -7,12 +7,12 @@
 # without complying with any conditions
 # and by any means.
 
-# Produces ARM64 PDOS-generic executable.
+# Produces ARM64 VancOs-generic executable.
 
-# This builds a PDOS-generic executable for ARM64
+# This builds a VancOs-generic executable for ARM64
 # Using the standard ARM64 (including UEFI) calling convention
 # We don't have an appropriate subsystem for this executable
-# as it is neither Windows nor UEFI - it is PDOS-generic
+# as it is neither Windows nor UEFI - it is VancOs-generic
 # So we set it to 0 - unknown
 
 # This makefile is standalone

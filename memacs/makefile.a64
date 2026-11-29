@@ -8,7 +8,7 @@
 # and by any means.
 
 # This makefile builds PE uemacs.exe for ARM64
-# makecomm.pa6 in pdos/generic must be used before using this makefile
+# makecomm.pa6 in VancOs/generic must be used before using this makefile
 
 CC=gcc
 CFLAGS=-O2

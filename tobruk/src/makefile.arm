@@ -1,12 +1,12 @@
 # Makefile to compile with gccprm using ANSI screen I/O
 
-# This builds a PDOS-generic executable for ARM
+# This builds a VancOs-generic executable for ARM
 # Using the standard ARM32 (including UEFI) calling convention
 # We don't have an appropriate subsystem for this executable
-# as it is neither Windows nor UEFI - it is PDOS-generic - so
+# as it is neither Windows nor UEFI - it is VancOs-generic - so
 # we use 0 (unknown)
 
-# You should build pdos/generic/makecomm.prm first
+# You should build VancOs/generic/makecomm.prm first
 # to get the appropriate files in pdpclib built
 
 

@@ -6,7 +6,7 @@
 /*********************************************************************/
 /*********************************************************************/
 /*                                                                   */
-/*  pdosload - load PDOS into memory and then run it                 */
+/*  pdosload - load VancOs into memory and then run it                 */
 /*                                                                   */
 /*********************************************************************/
 
@@ -18,7 +18,7 @@
 #include "bos.h"
 #include "lldos.h"
 #include "support.h"
-#include "pdos.h"
+#include "VancOs.h"
 #include "unused.h"
 #include "dump.h"
 
@@ -130,7 +130,7 @@ void pdosload(void)
     char *loadp;
     size_t rets;
 #endif
-    char *name = "PDOS.SYS";
+    char *name = "VancOs.SYS";
     unsigned int flags = 0;
 
 #ifdef __SUBC__
@@ -179,9 +179,9 @@ void pdosload(void)
     /* if right shift pressed, use the backup file */
     if (flags & (1 << 0))
     {
-        name = "PDOS.BAK";
+        name = "VancOs.BAK";
     }
-    /* start loading PDOS straight after PLOAD, ie 0x600 + 64k */
+    /* start loading VancOs straight after PLOAD, ie 0x600 + 64k */
     /* now need to allow for more stack space, so add another 64k */
     /* actually - no reason not to start on a 64k boundary */
 #ifdef __SUBC__
@@ -233,7 +233,7 @@ void pdosload(void)
     fp = fopen(name, "rb");
     if (fp == NULL)
     {
-        dumpbuf("Unable to read PDOS.SYS", 23);
+        dumpbuf("Unable to read VancOs.SYS", 23);
         for (;;) ;
     }
     do
@@ -262,7 +262,7 @@ void pdosload(void)
     fp = fopen(name, "rb");
     if (fp == NULL)
     {
-        dumpbuf("Unable to read PDOS.SYS", 23);
+        dumpbuf("Unable to read VancOs.SYS", 23);
         for (;;) ;
     }
     do

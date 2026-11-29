@@ -22,7 +22,7 @@
 #define __MVS__ 1
 #endif
 
-/* PDOS and MSDOS use the same interface most of the time */
+/* VancOs and MSDOS use the same interface most of the time */
 #if defined(__PDOS386__) || defined(__SMALLERC__)
 #define __MSDOS__
 #endif
@@ -114,7 +114,7 @@ void *__lastsup = NULL; /* last thing supplied to memmgr */
 #define CTYP
 #endif
 #if defined(__32BIT__) && !defined(NOLIBALLOC)
-/* For PDOS-32 liballoc is used for memory management. */
+/* For VancOs-32 liballoc is used for memory management. */
 #include "liballoc.h"
 #else
 void CTYP __allocmem(size_t size, void **ptr);
@@ -391,7 +391,7 @@ static int ifree(void *ptr, size_t size)
    is that that isn't granting execute permission on win64,
    but I think is on win32. So it would need to be updated here,
    statically linked (or use pdpcrt) or switch to using
-   PDOS/x64 - possibly under qemu */
+   VancOs/x64 - possibly under qemu */
 /* I needed generic shell capability for Win32 ARM and GlobalAlloc
    didn't give execute permission, and so I switched to VirtualAlloc
    and it accepted execute as a parameter */
@@ -1616,8 +1616,8 @@ __PDPCLIB_API__ int system(const char *string)
     else
     {
         /* printf("in child\n"); */
-        /* on real Linux  doesn't return, but on PDOS/386
-           it will. And the PDOS/386 app may return -1 as a valid
+        /* on real Linux  doesn't return, but on VancOs/386
+           it will. And the VancOs/386 app may return -1 as a valid
            return code. So we instead rely on Linux setting
            errno if we get a -1, and we clear it first. But we
            do that clear before getting here, so that we fit
@@ -1632,7 +1632,7 @@ __PDPCLIB_API__ int system(const char *string)
                exit as that is unnecessary and not allowed */
             __exita(-1);
         }
-        /* printf("will not print normally\n"); */ /* PDOS will print */
+        /* printf("will not print normally\n"); */ /* VancOs will print */
     }
     return (rc);
 #endif

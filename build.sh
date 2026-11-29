@@ -1,5 +1,5 @@
 #!/bin/bash
-# UCA64 (PDOS-generic AArch64) yerel clang/ld ile derleme
+# VancOs: VancOs-generic AArch64 yerel clang/ld ile derleme
 # Termux aarch64; clang, make, binutils kurulu olmali.
 set -e
 ROOT="$(cd "$(dirname "$0")" && pwd)"

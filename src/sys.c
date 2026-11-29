@@ -146,11 +146,11 @@ int main(int argc, char **argv)
     {
         if (i == 1)
         {
-            /* PDOS.SYS second. */
+            /* VancOs.SYS second. */
             src_end[0] = '\0';
-            strcat(src_path, "PDOS.SYS");
+            strcat(src_path, "VancOs.SYS");
             dest_path[3] = '\0';
-            strcat(dest_path, "PDOS.SYS");
+            strcat(dest_path, "VancOs.SYS");
         }
         else if (i == 2)
         {

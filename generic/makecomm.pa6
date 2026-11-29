@@ -1,4 +1,4 @@
-# This builds a 64-bit PDOS-generic PE executable for ARM
+# This builds a 64-bit VancOs-generic PE executable for ARM
 
 ifeq "$(tools)" "mingw64"
 CC=gcc -U__WIN32__

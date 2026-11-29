@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 
 echo "== ver / help =="
 printf 'pcomm\nhelp\nver\nexit\nexit\n' | timeout 10 ./bios 2>&1 \
-  | grep -E 'PDOS-generic command processor|AArch64, native ELF|bios exiting'
+  | grep -E 'VancOs-generic command processor|AArch64, native ELF|bios exiting'
 
 echo "== SDK hello =="
 printf 'pcomm\nhello Merhaba\nexit\nexit\n' | timeout 10 ./bios 2>&1 \

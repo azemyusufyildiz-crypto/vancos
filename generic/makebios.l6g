@@ -1,9 +1,9 @@
 # Produces Linux ELF executable for 68000 designed
-# to run PDOS-generic apps (or OS), not Amiga apps
+# to run VancOs-generic apps (or OS), not Amiga apps
 # Links against C library produced by makefile.l68
 
-# generic/makefile.ami is the PDOS-generic OS
-# makecomm.ami is a PDOS-generic app
+# generic/makefile.ami is the VancOs-generic OS
+# makecomm.ami is a VancOs-generic app
 
 
 CC=gccami

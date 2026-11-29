@@ -91,7 +91,7 @@ Watcom C++ 10.0b
 IBM CSET++ 2.0
 Borland C++ 1.5
 
-PDOS for:
+VancOs for:
 EMX 0.9d
 
 
@@ -152,7 +152,7 @@ the (free) gcc compiler and the (free) jwasm as the assembler.
 Use a decent "make" that doesn't need tabs (e.g. Borland's make
 or Microsoft's nmake) and then go "make -f makefile.w32".
 
-For PDOS/386 go either "make -fmakefile.pds" when running
+For VancOs/386 go either "make -fmakefile.pds" when running
 EMX 0.9d or go "dmake -B -f makefile.pdw" when cross-compiling
 from Windows.
 
@@ -247,10 +247,10 @@ HISTORY
 
 On 1994-04-28 in the PUBLIC_DOMAIN Fidonet echo, the question
 was asked what was required to replace MSDOS, and experimentation
-began. By 1994-07-03 the POS/PDOS project was "formally" elaborated.
+began. By 1994-07-03 the POS/VancOs project was "formally" elaborated.
 On 1994-07-12 focus was switched to the C runtime library to
 support it and to identify the high priority MSDOS interfaces
-that would be required by PDOS. First beta of PDPCLIB was made
+that would be required by VancOs. First beta of PDPCLIB was made
 available on 1994-07-30.
 
 0.01  Released 1994-08-27
@@ -283,11 +283,11 @@ available on 1994-07-30.
 0.50  Released 1997-05-03
       DOS support, and various bug fixes.
 
-0.51  Released 1997-05-18 together with PDOS 0.10.
+0.51  Released 1997-05-18 together with VancOs 0.10.
       General tidy up.
 
 0.52  Released 1997-09-13
-      Bug fixes for problems found whilst doing PDOS work.
+      Bug fixes for problems found whilst doing VancOs work.
 
 0.60  Released 1997-11-01
       Added MVS support, since I suddenly had an MVS machine available
@@ -299,13 +299,13 @@ available on 1994-07-30.
       MSDOS.
 
 0.70  Released 1998-01-05
-      Added PDOS support.
+      Added VancOs support.
 
 0.71  Released 1998-01-11
-      Completed PDOS and fixed DOS bug.
+      Completed VancOs and fixed DOS bug.
 
 0.73  Released 1998-04-07
-      Revamped interface to PDOS.
+      Revamped interface to VancOs.
 
 0.80  Released 2004-03-17
       Many changes to work with GCC (MVS port).
@@ -380,9 +380,9 @@ available on 1994-07-30.
       VSE target completely revamped and is now good enough to
       release a GCCVSE.
       A "standalone" target is provided for S/3x0 hardware,
-      which PDOS (the operating system) now uses.
+      which VancOs (the operating system) now uses.
       Some changes to the MVS target were required to support
-      running MVS applications under PDOS nicely. Specifically
+      running MVS applications under VancOs nicely. Specifically
       "unit record" devices needed to be detected as such,
       and operate as line-buffered, including (nominally)
       RECFM=U devices.

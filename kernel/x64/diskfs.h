@@ -1,5 +1,5 @@
-#ifndef UCA64_X64_DISKFS_H
-#define UCA64_X64_DISKFS_H
+#ifndef VANCOS_X64_DISKFS_H
+#define VANCOS_X64_DISKFS_H
 
 #include <stddef.h>
 

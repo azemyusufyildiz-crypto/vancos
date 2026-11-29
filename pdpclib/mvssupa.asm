@@ -4670,7 +4670,7 @@ HARDLOOP B     HARDLOOP
 *  2 GiB bar which means the other functions will succeed in         *
 *  switching to AM31.                                                *
 *                                                                    *
-*  Exception - to work on z/PDOS which is pure AM64, if you discover *
+*  Exception - to work on z/VancOs which is pure AM64, if you discover *
 *  you are in AM64 then no step-down will be done.                   *
 *                                                                    *
 **********************************************************************
@@ -4720,7 +4720,7 @@ IS32     DS    0H
          BNZ   RETURNSU No amode switching possible
 * !!! EXCEPTION !!!
 * Don't step down when we are in AM64 AND in RM31
-* space so that z/PDOS works (S/380 model only)
+* space so that z/VancOs works (S/380 model only)
          AIF   ('&ZSYS' NE 'S380').ZSTEPD
          LR    R2,R12
          N     R2,=X'7F000000'

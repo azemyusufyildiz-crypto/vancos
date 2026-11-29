@@ -1,4 +1,4 @@
-/* UCA64 x64 RAM dosya sistemi: kernel.elf icine paketlenen uzantisiz
+/* VancOs x64 RAM dosya sistemi: kernel.elf icine paketlenen uzantisiz
    dosyalar, C tarafinda isimli bir dizin gibi sunulur. Disk/yigIN yok;
    ama exec ve dosya syscall'leri artik gomulu sembolleri degil RAM fs'i
    kullanir. */

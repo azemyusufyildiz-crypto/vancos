@@ -134,7 +134,7 @@ void mainCRTStartup(void)
     /* this logic is commented out for now, because changing
        IOLBF to an unusual value caused a problem when dealing
        with other systems - possibly the integrated Linux executables
-       under PDOS/386 and the original problem is not affecting
+       under VancOs/386 and the original problem is not affecting
        anyone at the moment */
 #if 0
     if (setvbuf (stdout, NULL, _IOLBF, BUFSIZ)) {

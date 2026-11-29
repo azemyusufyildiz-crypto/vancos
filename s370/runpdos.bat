@@ -1,7 +1,7 @@
 @echo off
 rem You can copy this to your path if you want
-rem and run PDOS from batch jobs
-rem You can also simply add the %PDOS% directory
+rem and run VancOs from batch jobs
+rem You can also simply add the %VancOs% directory
 rem to your path
 
 set rcfile=autorun
@@ -11,7 +11,7 @@ if not exist %1 goto usage
 
 if %2. == . goto usage
 
-pushd %PDOS%
+pushd %VancOs%
 if exist one.at.a.time goto chk1
 copy nul one.at.a.time
 popd
@@ -70,32 +70,32 @@ set aws=%7
 :noaws
 
 rem copy input data file (typically .zip)
-del %PDOS%\hercauto.zip
-copy %PDOS%\%tranintape%.tdf %PDOS%\pctomf.tdf
+del %VancOs%\hercauto.zip
+copy %VancOs%\%tranintape%.tdf %VancOs%\pctomf.tdf
 if %in% == none goto noin2
-copy %in% %PDOS%\hercauto.zip
+copy %in% %VancOs%\hercauto.zip
 :noin2
 
 rem initialize output tape (typically to receive .zip)
 rem actually, might use dasdseq here
-hetinit %PDOS%\mftopc.het MFTOPC OWNER
+hetinit %VancOs%\mftopc.het MFTOPC OWNER
 
 rem initialize AWS tape (typically only used for load/unload)
-hetinit %PDOS%\awstap.aws AWSTAP OWNER
+hetinit %VancOs%\awstap.aws AWSTAP OWNER
 if %aws% == none goto noaws2
-copy %aws% %PDOS%\awstap.aws
+copy %aws% %VancOs%\awstap.aws
 :noaws2
 
 rem batch file
-copy %1 %PDOS%\hercauto.bat
+copy %1 %VancOs%\hercauto.bat
 
 rem now run everything
-pushd %PDOS%
+pushd %VancOs%
 zip -0X hercauto hercauto.bat
 
 
 
-rem note that we need to rebuild the PDOS disk every run
+rem note that we need to rebuild the VancOs disk every run
 rem because we don't yet have ftp/tape/card reader
 rem operational. We want a clean disk for a controlled
 rem environment anyway
@@ -108,8 +108,8 @@ dasdload -bz2 ctl.txt pdos00.cckd
 
 
 
-SET HERCULES_RC=%PDOS%/%rcfile%.rc
-SET HERCULES_CNF=%PDOS%/pdos.cnf
+SET HERCULES_RC=%VancOs%/%rcfile%.rc
+SET HERCULES_CNF=%VancOs%/VancOs.cnf
 
 rem If you want to run Hercules as a batch tool and
 rem not see any execution, you just need to redirect
@@ -122,19 +122,19 @@ del hercauto.zip
 popd
 
 rem copy printer output
-copy %PDOS%\hercules.log %2
+copy %VancOs%\hercules.log %2
 
 rem extract output data file (typically .zip if binary)
 if %out% == none goto noout2
-hetget %tranouto% %PDOS%\mftopc.het %out% 1
+hetget %tranouto% %VancOs%\mftopc.het %out% 1
 :noout2
 
 rem copy AWS tape in case it was changed
 if %aws% == none goto noaws3
-copy %PDOS%\awstap.aws %aws%
+copy %VancOs%\awstap.aws %aws%
 :noaws3
 
-pushd %PDOS%
+pushd %VancOs%
 del one.at.a.time
 popd
 

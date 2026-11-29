@@ -9,7 +9,7 @@ ZPBSUPA  TITLE 'Z P B S U P A  ***  ZPB VERSION OF PDPCLIB SUPPORT'
 ***********************************************************************
 ***********************************************************************
 *
-*  ZPBSUPA - Support routines for PDPCLIB for z/PDOS-generic pseudobios
+*  ZPBSUPA - Support routines for PDPCLIB for z/VancOs-generic pseudobios
 *
 ***********************************************************************
 *
@@ -127,7 +127,7 @@ NOCRREQ  DS    0H
 .CHN390H ANOP
 *
 * Interrupt needs to point to CCONT now. Again, I would hope for
-* something more sophisticated in PDOS than this continual
+* something more sophisticated in VancOs than this continual
 * initialization.
 *
          AIF   ('&XSYS' EQ 'ZARCH').ZNEWIOA
@@ -250,7 +250,7 @@ CNEWIO   DC    A(X'00040000'+AM64BIT)
 .CRD390H ANOP
 *
 * Interrupt needs to point to CRCONT now. Again, I would hope for
-* something more sophisticated in PDOS than this continual
+* something more sophisticated in VancOs than this continual
 * initialization.
 *
          AIF   ('&XSYS' EQ 'ZARCH').ZNEWIOG
@@ -391,7 +391,7 @@ CRNEWIO  DC    A(X'00040000'+AM64BIT)
 CUCONT   DS    0H           Interrupt will automatically come here
 *
 * Interrupt needs to point to C3CONT now. Again, I would hope for
-* something more sophisticated in PDOS than this continual
+* something more sophisticated in VancOs than this continual
 * initialization.
 *
          AIF   ('&XSYS' EQ 'ZARCH').ZC3A
@@ -530,7 +530,7 @@ CUNEWIO  DC    X'00040001'  machine check, EC, DAT off
 .RFC390C ANOP
 *
 * Interrupt needs to point to CONT now. Again, I would hope for
-* something more sophisticated in PDOS than this continual
+* something more sophisticated in VancOs than this continual
 * initialization.
 *
          AIF   ('&XSYS' EQ 'ZARCH').ZRFNIO
@@ -690,7 +690,7 @@ RFNEWIO  DC    A(X'00040000'+AM64BIT)
 .WFC390C ANOP
 *
 * Interrupt needs to point to CONT now. Again, I would hope for
-* something more sophisticated in PDOS than this continual
+* something more sophisticated in VancOs than this continual
 * initialization.
 *
          AIF   ('&XSYS' EQ 'ZARCH').ZWFNIO
@@ -961,7 +961,7 @@ CURRMASK DS    C
 .RTC390C ANOP
 *
 * Interrupt needs to point to CONT now. Again, I would hope for
-* something more sophisticated in PDOS than this continual
+* something more sophisticated in VancOs than this continual
 * initialization.
 *
          AIF   ('&XSYS' EQ 'ZARCH').ZRTNIO
@@ -1094,7 +1094,7 @@ RTNEWIO  DC    A(X'00040000'+AM64BIT)
 .WTC390C ANOP
 *
 * Interrupt needs to point to CONT now. Again, I would hope for
-* something more sophisticated in PDOS than this continual
+* something more sophisticated in VancOs than this continual
 * initialization.
 *
          AIF   ('&XSYS' EQ 'ZARCH').ZWTNIO

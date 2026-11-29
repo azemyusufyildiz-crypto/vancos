@@ -9,7 +9,7 @@
 # and using HX (as an unusual way to run PE executables,
 # but at least you then get ANSI). As per comments in stdio.c,
 # you don't want OLDWIN defined if the executable is intended
-# to run on PDOS/386 that doesn't have the extra functions.
+# to run on VancOs/386 that doesn't have the extra functions.
 
 CC=gccwin
 COPTS=-S -fno-common -fno-builtin -ansi -O2 -D__WIN32__ \

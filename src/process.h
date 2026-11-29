@@ -26,8 +26,8 @@ typedef struct _PDOS_PROCESS {
                       from MCB (Memory Control Block) */
     char exeName[PDOS_PROCESS_EXENAMESZ]; /* ASCIIZ short name of executable */
     unsigned long pid; /* The process ID.
-                        * Under PDOS-32, this is pointer to PCB itself.
-                        * Under PDOS-16, this is segment of PSP.
+                        * Under VancOs-32, this is pointer to PCB itself.
+                        * Under VancOs-16, this is segment of PSP.
                         * Should match PosGetCurrentProcessId() if this is the
                         * current process.
                         */

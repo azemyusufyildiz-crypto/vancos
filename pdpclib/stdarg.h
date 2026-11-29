@@ -15,7 +15,7 @@
 
 /* don't use builtins on MVS until they have been implemented */
 /* don't use on EMX either */
-/* and they haven't been implemented in PDOS/386 either */
+/* and they haven't been implemented in VancOs/386 either */
 #if 0
 if defined(__GNUC__) && !defined(__MVS__) && !defined(__CMS__) \
     && !defined(__MF32__) \

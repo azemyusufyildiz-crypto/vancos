@@ -1,4 +1,4 @@
-/* UCA64 çekirdek B (x86_64): VGA + COM1, ELF64 yükleyici, RAM fs, syscall.
+/* VancOs çekirdek B (x86_64): VGA + COM1, ELF64 yükleyici, RAM fs, syscall.
    ARM host üzerinden clang --target=x86_64 ile cross-derlenir. */
 
 #include "ramfs.h"
@@ -531,7 +531,7 @@ void isr_dispatch(unsigned long *f)
         sched_iret(next_frame(0));
     }
 
-    serial_puts("\r\nUCA64 exception: vec=");
+    serial_puts("\r\nVancOs exception: vec=");
     put_hex(vec);
     serial_puts(" err=");
     put_hex(err);
@@ -1013,8 +1013,8 @@ void kernel_main(void)
     unsigned long entry = 0;
     unsigned int slot;
 
-    puts("UCA64 x64 cekirdegi - ikizlerden B");
-    serial_puts("UCA64 x64 kernel: boot OK (VGA + COM1)\r\n");
+    puts("VancOs x64 cekirdegi - ikizlerden B");
+    serial_puts("VancOs x64 kernel: boot OK (VGA + COM1)\r\n");
     boot_cr3 = read_cr3();        /* PVH kimlik eşlemesi (fork/exec icin) */
 
     idt_init();

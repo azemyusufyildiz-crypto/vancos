@@ -1,4 +1,4 @@
-# This builds a PDOS-generic executable for x64 EBCDIC
+# This builds a VancOs-generic executable for x64 EBCDIC
 
 # We don't normally need the assembler support file, but we build
 # it here for others to use

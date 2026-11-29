@@ -6,7 +6,7 @@
 /*********************************************************************/
 /*********************************************************************/
 /*                                                                   */
-/*  mkipltap - make an tape containing the PDOS OS that can be IPLed */
+/*  mkipltap - make an tape containing the VancOs OS that can be IPLed */
 /*                                                                   */
 /*********************************************************************/
 
@@ -50,10 +50,10 @@ int main(int argc, char **argv)
         printf("failed to open tape %s\n", *(argv + 1));
         return (EXIT_FAILURE);
     }
-    fp = fopen("PDOS.IMG", "rb");
+    fp = fopen("VancOs.IMG", "rb");
     if (fp == NULL)
     {
-        printf("failed to open PDOS.IMG for reading\n");
+        printf("failed to open VancOs.IMG for reading\n");
         return (EXIT_FAILURE);
     }
 

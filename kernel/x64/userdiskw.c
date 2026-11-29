@@ -24,8 +24,8 @@ static int same(const char *a, const char *b, unsigned long n)
 
 void _start(void)
 {
-    static const char original[] = "UCA64 disk OK\n";
-    static const char replaced[] = "UCA64 WRITES!\n";
+    static const char original[] = "VancOs disk OK\n";
+    static const char replaced[] = "VancOs WRITES!\n";
     static const char openmsg[] = "userdiskw: open DISK.TXT\r\n";
     static const char writemsg[] = "userdiskw: write OK\r\n";
     static const char verifyok[] = "userdiskw: verify OK\r\n";

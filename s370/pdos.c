@@ -6,7 +6,7 @@
 /*********************************************************************/
 /*********************************************************************/
 /*                                                                   */
-/*  pdos.c - Public Domain Operating System                          */
+/*  VancOs.c - Public Domain Operating System                          */
 /*  (version for S/370, S/380 and S/390 IBM mainframes)              */
 /*                                                                   */
 /*  When this (main) program is entered, interrupts are disabled,    */
@@ -130,31 +130,31 @@ immediately.
 MEMORY MAPS
 
 real (S/390)
-0-16: PDOS BTL + ATL
+0-16: VancOs BTL + ATL
 16-160: address space 0 private area
 160-592: address spaces 1-3 private area (144 MB each)
 
 virt (S/390)
-0-5: PDOS BTL
+0-5: VancOs BTL
 5-15: priv BTL
-15-26: PDOS ATL mostly
+15-26: VancOs ATL mostly
 26-160: priv ATL
 
 
 real (S/370)
-0-5: PDOS BTL
+0-5: VancOs BTL
 5-16: unused
 16-26: address space 0 private area
 26-56: address spaces 1-3 private area (10 MB each)
 
 virt (S/370)
-0-5: PDOS BTL
+0-5: VancOs BTL
 5-15: priv BTL
-15-16: PDOS reserved
+15-16: VancOs reserved
 
 
 real (S/380)
-0-5: PDOS BTL
+0-5: VancOs BTL
 5-16: unused
 16-26: address space 0 BTL private area
 26-56: address spaces 1-3 private area (10 MB each)
@@ -162,9 +162,9 @@ real (S/380)
 192-576: address spaces 1-3 private area (128 MB each)
 
 virt (S/380)
-0-5: PDOS BTL
+0-5: VancOs BTL
 5-15: priv BTL
-15-16: PDOS reserved
+15-16: VancOs reserved
 16-144: priv ATL (128 MB)
 
 
@@ -172,10 +172,10 @@ virt (S/380)
 old real memory map:
 
 0 = PLOAD executable
-0.5 = PLOAD stack (also used by PDOS, and can extend into heap area)
+0.5 = PLOAD stack (also used by VancOs, and can extend into heap area)
 1 = PLOAD heap
-2 = PDOS code
-3 = PDOS heap
+2 = VancOs code
+3 = VancOs heap
 5 = PCOMM/application code (except S/380 - where it is reserved)
 9 = PCOMM/application dynamic storage (stack and heap) - except S/380
 15 = system use (reserved)
@@ -207,7 +207,7 @@ old virtual memory map:
    of only being 0.5 MB in size unless this is changed) */
 /* Note that these definitions need to match corresponding
    defines in sapstart - or else make them variables and
-   get the infrastructure to inform PDOS of whatever it
+   get the infrastructure to inform VancOs of whatever it
    needs to know. */
 #define PLOAD_STACK (PLOAD_START + 0x080000) /* 0.5 MB */
 
@@ -215,12 +215,12 @@ old virtual memory map:
    another 0.5 MB in, ie at the 1 MB location */
 #define PLOAD_HEAP (PLOAD_STACK + 0x080000) /* 1 MB */
 
-/* PDOS is loaded another 1 MB above the PLOAD heap - ie the 2 MB location */
+/* VancOs is loaded another 1 MB above the PLOAD heap - ie the 2 MB location */
 #define PDOS_CODE (PLOAD_HEAP + 0x100000) /* 2 MB */
 
 /* The heap starts 1 MB after the code (ie the 3 MB location).
-   So PDOS can't be more than 1 MB in size unless this is changed.
-   Note that PDOS doesn't bother to create its own stack, and instead
+   So VancOs can't be more than 1 MB in size unless this is changed.
+   Note that VancOs doesn't bother to create its own stack, and instead
    relies on the one that pload is mandated to provide being 
    big enough, which is a fairly safe bet given that it is
    effectively 1.5 MB in size, since it can eat into the old heap
@@ -245,7 +245,7 @@ old virtual memory map:
 #define PCOMM_ATL_START 0x1100000
 
 #define CONFIG_STARTCYL 2 /* cylinder where config.sys can be found -
-  this assumes that PLOAD and PDOS are less than 1 cylinder in
+  this assumes that PLOAD and VancOs are less than 1 cylinder in
   size and that they have been allocated on cylinder boundaries */
 
 /* mandate maximum address space for z/Arch */
@@ -369,7 +369,7 @@ old virtual memory map:
    others can be made to use a proper XA DAT.
    
    
-   PDOS/380 has options to exercise a lot of the above.
+   VancOs/380 has options to exercise a lot of the above.
    
    BTL_XA will set CR13 to the dummy value and set up a pure
    XA DAT. Otherwise 370 mode will be used below, and CR13
@@ -827,9 +827,9 @@ typedef struct {
     int iplregs[17]; /* 16 registers plus an extra for NUL-terminator */
     int curdev;
     int curr_aspace; /* current address space */
-} PDOS;
+} VancOs;
 
-/*static PDOS pdos;*/
+/*static VancOs VancOs;*/
 
 static DCB *gendcb = NULL; /* +++ need to eliminate this state info */
 static IOB geniob; /* +++ move this somewhere */
@@ -863,35 +863,35 @@ extern int __ismem;
 int wrblock(int dev, int cyl, int head, int rec, void *buf, int len, int cmd);
 int rdblock(int dev, int cyl, int head, int rec, void *buf, int len, int cmd);
 
-int pdosRun(PDOS *pdos);
-void pdosDefaults(PDOS *pdos);
-int pdosInit(PDOS *pdos);
-void pdosTerm(PDOS *pdos);
-static int pdosDispatchUntilInterrupt(PDOS *pdos);
-static void pdosDumpregs(PDOS *pdos);
-static void pdosInitAspaces(PDOS *pdos);
-static void pdosProcessSVC(PDOS *pdos);
-static void pdosSVC99(PDOS *pdos);
-static int pdosDoDIR(PDOS *pdos, char *parm);
+int pdosRun(VancOs *VancOs);
+void pdosDefaults(VancOs *VancOs);
+int pdosInit(VancOs *VancOs);
+void pdosTerm(VancOs *VancOs);
+static int pdosDispatchUntilInterrupt(VancOs *VancOs);
+static void pdosDumpregs(VancOs *VancOs);
+static void pdosInitAspaces(VancOs *VancOs);
+static void pdosProcessSVC(VancOs *VancOs);
+static void pdosSVC99(VancOs *VancOs);
+static int pdosDoDIR(VancOs *VancOs, char *parm);
 static void brkyd(int *year, int *month, int *day);
-static int pdosDiskInit(PDOS *pdos, char *parm);
-static int pdosFil2Dsk(PDOS *pdos, char *parm);
-static int pdosDsk2Fil(PDOS *pdos, char *parm);
-static int pdosNewF(PDOS *pdos, char *parm);
-static int pdosGetMaxima(PDOS *pdos, int *dircyl, int *dirhead,
+static int pdosDiskInit(VancOs *VancOs, char *parm);
+static int pdosFil2Dsk(VancOs *VancOs, char *parm);
+static int pdosDsk2Fil(VancOs *VancOs, char *parm);
+static int pdosNewF(VancOs *VancOs, char *parm);
+static int pdosGetMaxima(VancOs *VancOs, int *dircyl, int *dirhead,
                          int *dirrec, int *datacyl);
-static int pdosDumpBlk(PDOS *pdos, char *parm);
-static int pdosDumpFba(PDOS *pdos, char *parm);
-static int pdosZapFba(PDOS *pdos, char *parm);
-static int pdosZapBlk(PDOS *pdos, char *parm);
-static int pdosNewBlk(PDOS *pdos, char *parm);
-static int pdosRamDisk(PDOS *pdos, char *parm);
-static int pdosLoadExe(PDOS *pdos, char *prog, char *parm);
-static int pdosDumpMem(PDOS *pdos, void *buf, int cnt);
+static int pdosDumpBlk(VancOs *VancOs, char *parm);
+static int pdosDumpFba(VancOs *VancOs, char *parm);
+static int pdosZapFba(VancOs *VancOs, char *parm);
+static int pdosZapBlk(VancOs *VancOs, char *parm);
+static int pdosNewBlk(VancOs *VancOs, char *parm);
+static int pdosRamDisk(VancOs *VancOs, char *parm);
+static int pdosLoadExe(VancOs *VancOs, char *prog, char *parm);
+static int pdosDumpMem(VancOs *VancOs, void *buf, int cnt);
 #if 0
-static int pdosLoadPE(PDOS *pdos, char *prog, char *parm);
+static int pdosLoadPE(VancOs *VancOs, char *prog, char *parm);
 #endif
-static int pdosLoadPcomm(PDOS *pdos);
+static int pdosLoadPcomm(VancOs *VancOs);
 
 static void split_cchhr(char *cchhr, int *cyl, int *head, int *rec);
 static void join_cchhr(char *cchhr, int cyl, int head, int rec);
@@ -921,79 +921,79 @@ static int ins_strncmp(char *one, char *two, size_t len);
 
 int main(int argc, char **argv)
 {
-    PDOS *pdos;
+    VancOs *VancOs;
     char *p;
     int remain;
     int ret = EXIT_FAILURE;
 
-    /* we need to align the PDOS structure on a 4k boundary */
-    p = malloc(sizeof(PDOS) + ASPACE_ALIGN);
+    /* we need to align the VancOs structure on a 4k boundary */
+    p = malloc(sizeof(VancOs) + ASPACE_ALIGN);
     if (p != NULL)
     {
         remain = (unsigned int)p % ASPACE_ALIGN;
         p += (ASPACE_ALIGN - remain);
-        pdos = (PDOS *)p;
+        VancOs = (VancOs *)p;
 
-        pdosDefaults(pdos);
-        if (pdosInit(pdos)) /* initialize address spaces etc */
+        pdosDefaults(VancOs);
+        if (pdosInit(VancOs)) /* initialize address spaces etc */
         {
-            ret = pdosRun(pdos); /* dispatch tasks */
-            pdosTerm(pdos);
+            ret = pdosRun(VancOs); /* dispatch tasks */
+            pdosTerm(VancOs);
         }
     }
     return (ret);
 }
 
 
-/* pdosRun - the heart of PDOS */
+/* pdosRun - the heart of VancOs */
 
-int pdosRun(PDOS *pdos)
+int pdosRun(VancOs *VancOs)
 {   
     int intrupt;
 
-    while (!pdos->shutdown)
+    while (!VancOs->shutdown)
     {
-        intrupt = pdosDispatchUntilInterrupt(pdos);
+        intrupt = pdosDispatchUntilInterrupt(VancOs);
         if (intrupt == INTERRUPT_SVC)
         {
-            pdosProcessSVC(pdos);
+            pdosProcessSVC(VancOs);
         }
     }
 
-    return (pdos->exitcode);
+    return (VancOs->exitcode);
 }
 
 
 /* initialize any once-off variables */
 /* cannot fail */
 
-void pdosDefaults(PDOS *pdos)
+void pdosDefaults(VancOs *VancOs)
 {
-    pdos->psa = PSA_ORIGIN;    
+    VancOs->psa = PSA_ORIGIN;    
     return;
 }
 
 
-/* initialize PDOS */
+/* initialize VancOs */
 /* zero return = error */
 
-int pdosInit(PDOS *pdos)
+int pdosInit(VancOs *VancOs)
 {
     int cyl;
     int head;
     int rec;
 
-    pdos->ipldev = initsys();
+    VancOs->ipldev = initsys();
     /* The registers as they were at IPL time are stored at PSACLHT
        by sapstart */
-    memcpy(pdos->iplregs, (int *)0x280, 16 * 4);
-    pdos->iplregs[16] = 0; /* effective NUL-terminator */
+    memcpy(VancOs->iplregs, (int *)0x280, 16 * 4);
+    VancOs->iplregs[16] = 0; /* effective NUL-terminator */
     if (__consdn == 0)
     {
         /* dot (.) doesn't seem to work as a separator - or that
            could be misinformation */
         /* use Z instead of X to work around a bug in pdpclib */
-        sscanf((char *)pdos->iplregs, "%xZ%d", &__consdn, &cons_type);
+        sscanf((char *)VancOs->iplregs, "%xZ%d", &__consdn, &cons_type);
     }
 
 /* cover the case where they have zapped a device number
@@ -1012,11 +1012,11 @@ int pdosInit(PDOS *pdos)
     if (__ismem)
     {
         /* IPL device will be ramdisk */
-        pdos->ipldev = 0x20000;
+        VancOs->ipldev = 0x20000;
         /* which should already be loaded at the 3 GiB location */
         ramdisk = (char *)(3UL * 1024 * 1024 * 1024);
     }
-    pdos->curdev = pdos->ipldev;
+    VancOs->curdev = VancOs->ipldev;
 #ifndef ZARCH
     lcreg0(cr0);
 #endif
@@ -1025,7 +1025,7 @@ int pdosInit(PDOS *pdos)
         /* __consdn = 0x10000;
         cons_type = 3215; */
     }
-    else if (findFile(pdos->ipldev, "CONFIG.SYS", &cyl, &head, &rec) != 0)
+    else if (findFile(VancOs->ipldev, "CONFIG.SYS", &cyl, &head, &rec) != 0)
     {
         printf("config.sys missing\n");
         return (0);
@@ -1041,13 +1041,13 @@ int pdosInit(PDOS *pdos)
 #endif
         /* the chances of anyone having a herc config file more
            than a block in size are like a million gazillion to one */
-        if (__istape) cnt = rdtape(pdos->ipldev, tbuf, MAXBLKSZ);
+        if (__istape) cnt = rdtape(VancOs->ipldev, tbuf, MAXBLKSZ);
         else if (__iscard)
         {
             cnt = 0;
             while (1)
             {
-                rdtape(pdos->ipldev, tbuf + cnt, 80);
+                rdtape(VancOs->ipldev, tbuf + cnt, 80);
                 if (tbuf[cnt] == '\0')
                 {
                     cnt = strlen(tbuf);
@@ -1064,7 +1064,7 @@ int pdosInit(PDOS *pdos)
             memcpy(tbuf, configloc, strlen(configloc) + 1);
         }
         else
-        cnt = rdblock(pdos->ipldev, cyl, head, rec, tbuf, MAXBLKSZ, 0x0e);
+        cnt = rdblock(VancOs->ipldev, cyl, head, rec, tbuf, MAXBLKSZ, 0x0e);
 #if 0 /* DSKDEBUG */
         printf("cnt is %d\n", cnt);
 #endif
@@ -1125,52 +1125,52 @@ int pdosInit(PDOS *pdos)
             }
         }
     }
-    printf("Welcome to PDOS!!!\n");
+    printf("Welcome to VancOs!!!\n");
 #if 0
-    printf("IPL string is %s\n", pdos->iplregs);
-    printf("IPL device is %x\n", pdos->ipldev);
-    printf("IPL device is %x\n", getdevn(pdos->ipldev));
+    printf("IPL string is %s\n", VancOs->iplregs);
+    printf("IPL device is %x\n", VancOs->ipldev);
+    printf("IPL device is %x\n", getdevn(VancOs->ipldev));
     printf("terminal 9 is %x\n", getssid(0x9));
     printf("card 1d1 is %x\n", getssid(0x1d1));
     printf("non-exists 333 is %x\n", getssid(0x333));
 #endif
 #if 0
-    printf("PDOS structure is %d bytes\n", sizeof(PDOS));
+    printf("VancOs structure is %d bytes\n", sizeof(VancOs));
     printf("free memory maybe starts at %p\n", malloc(500));
 #endif
 #if 0
     printf("CR0 is %08X\n", cr0);
-    printf("PDOS structure is %d bytes\n", sizeof(PDOS));
-    printf("aspace padding is %d bytes\n", sizeof pdos->aspaces[0].filler);
+    printf("VancOs structure is %d bytes\n", sizeof(VancOs));
+    printf("aspace padding is %d bytes\n", sizeof VancOs->aspaces[0].filler);
 
-    printf("IPL device is %x\n", pdos->ipldev);
+    printf("IPL device is %x\n", VancOs->ipldev);
 #endif
-    pdos->shutdown = 0;
-    pdos->psa->cvt = calloc(sizeof(CVT), 1);
-    pdos->psa->psaaold = calloc(sizeof(ASCB), 1);
-    pdos->psa->cvt->trkcalc = (int)trkclc;
-    pdosInitAspaces(pdos);
-    pdos->curr_aspace = 0;
-    pdos->psa->psatold = &pdos->aspaces[pdos->curr_aspace].o.tcb;
-    pdos->aspaces[pdos->curr_aspace].o.tcb.tcbtio = calloc(sizeof(TIOT), 1);
-    pdos->aspaces[pdos->curr_aspace].o.tcb.tcbrbp = calloc(sizeof(RB), 1);
-    pdos->aspaces[pdos->curr_aspace].o.tcb.tcbrbp->rbcde1
+    VancOs->shutdown = 0;
+    VancOs->psa->cvt = calloc(sizeof(CVT), 1);
+    VancOs->psa->psaaold = calloc(sizeof(ASCB), 1);
+    VancOs->psa->cvt->trkcalc = (int)trkclc;
+    pdosInitAspaces(VancOs);
+    VancOs->curr_aspace = 0;
+    VancOs->psa->psatold = &VancOs->aspaces[VancOs->curr_aspace].o.tcb;
+    VancOs->aspaces[VancOs->curr_aspace].o.tcb.tcbtio = calloc(sizeof(TIOT), 1);
+    VancOs->aspaces[VancOs->curr_aspace].o.tcb.tcbrbp = calloc(sizeof(RB), 1);
+    VancOs->aspaces[VancOs->curr_aspace].o.tcb.tcbrbp->rbcde1
         = calloc(sizeof(CDENTRY), 1);
-    memcpy(pdos->aspaces[pdos->curr_aspace].o.tcb.tcbrbp->rbcde1->cdname,
+    memcpy(VancOs->aspaces[VancOs->curr_aspace].o.tcb.tcbrbp->rbcde1->cdname,
            "PROGNAME", 8);
-    pdos->context =
-        pdos->aspaces[pdos->curr_aspace].o.curr_rb =
-        &pdos->aspaces[pdos->curr_aspace].o.first_rb;
+    VancOs->context =
+        VancOs->aspaces[VancOs->curr_aspace].o.curr_rb =
+        &VancOs->aspaces[VancOs->curr_aspace].o.first_rb;
 
     /* Now we set the DAT pointers for our first address space,
        in preparation for switching DAT on. */
-    lcreg1(pdos->aspaces[pdos->curr_aspace].o.cregs[1]);
+    lcreg1(VancOs->aspaces[VancOs->curr_aspace].o.cregs[1]);
 #if defined(S380)
-    lcreg13(pdos->aspaces[pdos->curr_aspace].o.cregs[13]);
+    lcreg13(VancOs->aspaces[VancOs->curr_aspace].o.cregs[13]);
 #endif
     daton();
 
-    if (pdosLoadPcomm(pdos) != 0)
+    if (pdosLoadPcomm(VancOs) != 0)
     {
         datoff();
         return (0);
@@ -1181,7 +1181,7 @@ int pdosInit(PDOS *pdos)
 
 /* pdosTerm - any cleanup routines required */
 
-void pdosTerm(PDOS *pdos)
+void pdosTerm(VancOs *VancOs)
 {
     /* switch DAT off so that we return to the caller (probably
        pload) in the same state we were called. */
@@ -1190,34 +1190,34 @@ void pdosTerm(PDOS *pdos)
 }
 
 
-static int pdosDispatchUntilInterrupt(PDOS *pdos)
+static int pdosDispatchUntilInterrupt(VancOs *VancOs)
 {
     int ret;
 
     while (1)
     {
         /* store registers and PSW in low memory to be loaded */
-        memcpy(pdos->psa->flcgrsav,
-               pdos->context->regs,
-               sizeof pdos->context->regs);
+        memcpy(VancOs->psa->flcgrsav,
+               VancOs->context->regs,
+               sizeof VancOs->context->regs);
 
-        pdos->psa->svcopsw[0] = pdos->context->psw1;
-        pdos->psa->svcopsw[1] = pdos->context->psw2;
+        VancOs->psa->svcopsw[0] = VancOs->context->psw1;
+        VancOs->psa->svcopsw[1] = VancOs->context->psw2;
 
         ret = adisp();  /* dispatch */
         
         /* restore registers and PSW from low memory */
-        memcpy(pdos->context->regs,
-               pdos->psa->flcgrsav,               
-               sizeof pdos->context->regs);
+        memcpy(VancOs->context->regs,
+               VancOs->psa->flcgrsav,               
+               sizeof VancOs->context->regs);
 #ifdef ZARCH
-        pdos->context->psw1 = 0x040C0000U;
-        pdos->context->psw1 |= (*(unsigned int *)0x140 & 1);
-        pdos->context->psw2 = *(unsigned int *)0x14C;
-        pdos->context->psw2 |= (*(unsigned int *)0x144 & 0x80000000U);
+        VancOs->context->psw1 = 0x040C0000U;
+        VancOs->context->psw1 |= (*(unsigned int *)0x140 & 1);
+        VancOs->context->psw2 = *(unsigned int *)0x14C;
+        VancOs->context->psw2 |= (*(unsigned int *)0x144 & 0x80000000U);
 #else
-        pdos->context->psw1 = pdos->psa->svcopsw[0];
-        pdos->context->psw2 = pdos->psa->svcopsw[1];
+        VancOs->context->psw1 = VancOs->psa->svcopsw[0];
+        VancOs->context->psw2 = VancOs->psa->svcopsw[1];
 #endif
         
         if (ret == 0) break;
@@ -1255,7 +1255,7 @@ static int pdosDispatchUntilInterrupt(PDOS *pdos)
                then optional record address (fullword) */
 
             decb = (char *)pptr;
-            pptr = (int *)pdos->context->regs[1];
+            pptr = (int *)VancOs->context->regs[1];
             len = pptr[1] & 0xffff;
             buf = (char *)pptr[3];
             dcb = (DCB *)pptr[2];
@@ -1314,7 +1314,7 @@ static int pdosDispatchUntilInterrupt(PDOS *pdos)
 
                 /* record number must be one less when using 0x1d
                    destructive (of track) write (to set block size) */
-                cnt = wrblock(pdos->ipldev, cyl, head, rec - 1,
+                cnt = wrblock(VancOs->ipldev, cyl, head, rec - 1,
                               tbuf, len + 8, 0x1d);
 #if DSKDEBUG
                 printf("cnt is %d\n", cnt);
@@ -1326,7 +1326,7 @@ static int pdosDispatchUntilInterrupt(PDOS *pdos)
                     head++;
                     *(short *)(tbuf + 2) = head;
                     tbuf[4] = rec;
-                    cnt = wrblock(pdos->ipldev, cyl, head, rec - 1,
+                    cnt = wrblock(VancOs->ipldev, cyl, head, rec - 1,
                                   tbuf, len + 8, 0x1d);
 #if DSKDEBUG
                     printf("cnt is %d\n", cnt);
@@ -1337,7 +1337,7 @@ static int pdosDispatchUntilInterrupt(PDOS *pdos)
                         cyl++;
                         *(short *)tbuf = cyl;
                         *(short *)(tbuf + 2) = head;
-                        cnt = wrblock(pdos->ipldev, cyl, head, rec - 1,
+                        cnt = wrblock(VancOs->ipldev, cyl, head, rec - 1,
                                       tbuf, len + 8, 0x1d);
                     }
                 }
@@ -1367,7 +1367,7 @@ static int pdosDispatchUntilInterrupt(PDOS *pdos)
                then buffer address (fullword)
                then optional record address (fullword) */
 
-            pptr = (int *)pdos->context->regs[1];
+            pptr = (int *)VancOs->context->regs[1];
             decb = (char *)pptr;
             len = pptr[1] & 0xffff;
             buf = (char *)pptr[3];
@@ -1494,7 +1494,7 @@ static int pdosDispatchUntilInterrupt(PDOS *pdos)
                        buf,
                        cyl, head, rec);
 #endif
-                cnt = rdblock(pdos->ipldev, cyl, head, rec, 
+                cnt = rdblock(VancOs->ipldev, cyl, head, rec, 
                               tbuf, len, 0x0e);
 #if DSKDEBUG
                 printf("cnt is %d\n", cnt);
@@ -1503,7 +1503,7 @@ static int pdosDispatchUntilInterrupt(PDOS *pdos)
                 {
                     rec = 1;
                     head++;
-                    cnt = rdblock(pdos->ipldev, cyl, head, rec, 
+                    cnt = rdblock(VancOs->ipldev, cyl, head, rec, 
                                   tbuf, len, 0x0e);
 #if DSKDEBUG
                     printf("cnt is %d\n", cnt);
@@ -1512,7 +1512,7 @@ static int pdosDispatchUntilInterrupt(PDOS *pdos)
                     {
                         head = 0;
                         cyl++;
-                        cnt = rdblock(pdos->ipldev, cyl, head, rec, 
+                        cnt = rdblock(VancOs->ipldev, cyl, head, rec, 
                                       tbuf, len, 0x0e);
                     }
                 }
@@ -1525,8 +1525,8 @@ static int pdosDispatchUntilInterrupt(PDOS *pdos)
             {
                 /* need to return to EOF routine - don't need to
                    return here */
-                pdos->context->psw2 = ((dcb->eodad & 0x7fffffff)
-                                       | (pdos->context->psw2 & 0x80000000));
+                VancOs->context->psw2 = ((dcb->eodad & 0x7fffffff)
+                                       | (VancOs->context->psw2 & 0x80000000));
             }
             else
             {
@@ -1540,14 +1540,14 @@ static int pdosDispatchUntilInterrupt(PDOS *pdos)
 }
 
 
-static void pdosDumpregs(PDOS *pdos)
+static void pdosDumpregs(VancOs *VancOs)
 {
     int x;
     int alt1;
     int p;
     int alt2;
     
-    p = pdos->context->regs[1];
+    p = VancOs->context->regs[1];
     p &= 0x7fffffff;
     if ((p >= 0) && (p < MAXASIZE * 1024U * 1024))
     {
@@ -1559,7 +1559,7 @@ static void pdosDumpregs(PDOS *pdos)
     }
     for (x = 0; x < 16; x++)
     {
-        alt1 = pdos->context->regs[x];
+        alt1 = VancOs->context->regs[x];
         alt1 &= 0x7fffffff;
         if ((alt1 >= 0) && (alt1 < MAXASIZE * 1024U * 1024))
         {
@@ -1580,7 +1580,7 @@ static void pdosDumpregs(PDOS *pdos)
             alt2 = -1;
         }        
         printf("register %2d is %08X, alt %08X, parm %08X %08X\n",
-               x, pdos->context->regs[x], alt1, ((int *)p)[x], alt2);
+               x, VancOs->context->regs[x], alt1, ((int *)p)[x], alt2);
     }
     return;
 }
@@ -1592,7 +1592,7 @@ static void pdosDumpregs(PDOS *pdos)
    not being allocated to real memory until it is actually
    attempted to be used. */
 
-static void pdosInitAspaces(PDOS *pdos)
+static void pdosInitAspaces(VancOs *VancOs)
 {
     int s;
     int a;
@@ -1615,8 +1615,8 @@ static void pdosInitAspaces(PDOS *pdos)
                assumed to be 0), and no shifting or masking
                is required in this case. The assumption of
                0 means that the page table must be 8-byte aligned */
-            pdos->aspaces[a].o.seg370[s] = (0xfU << 28)
-                                 | (unsigned int)pdos->aspaces[a].o.page370[s];
+            VancOs->aspaces[a].o.seg370[s] = (0xfU << 28)
+                                 | (unsigned int)VancOs->aspaces[a].o.page370[s];
             for (p = 0; p < MAXPAGE; p++)
             {
                 int real = 0; /* real memory location */
@@ -1665,31 +1665,31 @@ static void pdosInitAspaces(PDOS *pdos)
                     real = real & 0x00FFFFFF;
                 }
 #endif
-                pdos->aspaces[a].o.page370[s][p] = 
+                VancOs->aspaces[a].o.page370[s][p] = 
                     ((real >> 8) | extrabits) & 0xFFFF;
             }
         }
 
         /* 1 - 1 is for 1 block of 16, minus 1 implied */
-        pdos->aspaces[a].o.cregs[1] = 
+        VancOs->aspaces[a].o.cregs[1] = 
 #if SEG_64K
                                ((S370_MAXMB - 1) << 24)
 #else
                                ((1 - 1) << 24)
 #endif
-                               | (unsigned int)pdos->aspaces[a].o.seg370;
+                               | (unsigned int)VancOs->aspaces[a].o.seg370;
         /* note that the CR1 needs to be 64-byte aligned, to give
            6 low zeros */
 #if 0
         printf("aspace %d, seg370 %p, cr1 %08X\n",
-               a, pdos->aspaces[a].o.seg370, pdos->aspaces[a].o.cregs[1]);
+               a, VancOs->aspaces[a].o.seg370, VancOs->aspaces[a].o.cregs[1]);
 #endif
         /* now set up the memory manager for BTL storage */
-        lcreg1(pdos->aspaces[a].o.cregs[1]);
+        lcreg1(VancOs->aspaces[a].o.cregs[1]);
         daton();
-        memmgrDefaults(&pdos->aspaces[a].o.btlmem);
-        memmgrInit(&pdos->aspaces[a].o.btlmem);
-        memmgrSupply(&pdos->aspaces[a].o.btlmem,
+        memmgrDefaults(&VancOs->aspaces[a].o.btlmem);
+        memmgrInit(&VancOs->aspaces[a].o.btlmem);
+        memmgrSupply(&VancOs->aspaces[a].o.btlmem,
                      (char *)BTL_PRIVSTART,
                      BTL_PRIVLEN * 1024 * 1024);
         datoff();
@@ -1730,13 +1730,13 @@ static void pdosInitAspaces(PDOS *pdos)
             /* no shifting of page table address is required,
                but the low order 12 bits must be 0, ie address must
                be aligned on 64-byte boundary */
-            pdos->aspaces[a].o.segtable[s] = 
+            VancOs->aspaces[a].o.segtable[s] = 
 #if SEG_64K && BTL_XA
                   0x0U
 #else
                   0xfU
 #endif
-                  | (unsigned int)pdos->aspaces[a].o.pagetable[s];
+                  | (unsigned int)VancOs->aspaces[a].o.pagetable[s];
             for (p = 0; p < MAXPAGE; p++)
             {
                 /* because the address begins in bit 1, just like
@@ -1744,7 +1744,7 @@ static void pdosInitAspaces(PDOS *pdos)
                    20 bits (1 MB) to get the right address. Plus
                    add in the page number, by shifting 12 bits
                    for the 4K multiple */
-                pdos->aspaces[a].o.pagetable[s][p] = 
+                VancOs->aspaces[a].o.pagetable[s][p] = 
 #if SEG_64K && BTL_XA
                                   (s << 16)
 #else
@@ -1755,9 +1755,9 @@ static void pdosInitAspaces(PDOS *pdos)
         }
 #if defined(S380) && !BTL_XA
         /* S/380 references XA-DAT memory via CR13, not CR1 */
-        pdos->aspaces[a].o.cregs[13] =
+        VancOs->aspaces[a].o.cregs[13] =
 #else
-        pdos->aspaces[a].o.cregs[1] = 
+        VancOs->aspaces[a].o.cregs[1] = 
 #endif
             /* - 1 because architecture implies 1 extra block of 16 */
 #if SEG_64K && BTL_XA
@@ -1765,33 +1765,33 @@ static void pdosInitAspaces(PDOS *pdos)
 #else
             (MAXASIZE/SEG_BLK - 1)
 #endif
-            | (unsigned int)pdos->aspaces[a].o.segtable;
+            | (unsigned int)VancOs->aspaces[a].o.segtable;
             /* note that the CR1 needs to be 4096-byte aligned, to give
                12 low zeros */
 #if defined(S380) && BTL_XA
         /* set a dummy CR13 since we're using XA below the line,
            and don't want the simple version of S/380 to take effect */
-        pdos->aspaces[a].o.cregs[13] = CR13_DUMMY;
+        VancOs->aspaces[a].o.cregs[13] = CR13_DUMMY;
 #endif
 #if 0
         printf("aspace %d, seg %p, cr13 %08X\n",
-               a, pdos->aspaces[a].o.segtable, pdos->aspaces[a].o.cregs[13]);
+               a, VancOs->aspaces[a].o.segtable, VancOs->aspaces[a].o.cregs[13]);
 #endif
         /* now set up the memory manager for BTL and ATL storage */
-        lcreg13(pdos->aspaces[a].o.cregs[13]);
-        lcreg1(pdos->aspaces[a].o.cregs[1]);
+        lcreg13(VancOs->aspaces[a].o.cregs[13]);
+        lcreg1(VancOs->aspaces[a].o.cregs[1]);
         daton();
 /* if BTL is XA, we won't have defined memmgr yet */
 #if BTL_XA
-        memmgrDefaults(&pdos->aspaces[a].o.btlmem);
-        memmgrInit(&pdos->aspaces[a].o.btlmem);
-        memmgrSupply(&pdos->aspaces[a].o.btlmem,
+        memmgrDefaults(&VancOs->aspaces[a].o.btlmem);
+        memmgrInit(&VancOs->aspaces[a].o.btlmem);
+        memmgrSupply(&VancOs->aspaces[a].o.btlmem,
                      (char *)BTL_PRIVSTART,
                      BTL_PRIVLEN * 1024 * 1024);
 #endif
-        memmgrDefaults(&pdos->aspaces[a].o.atlmem);
-        memmgrInit(&pdos->aspaces[a].o.atlmem);
-        memmgrSupply(&pdos->aspaces[a].o.atlmem,
+        memmgrDefaults(&VancOs->aspaces[a].o.atlmem);
+        memmgrInit(&VancOs->aspaces[a].o.atlmem);
+        memmgrSupply(&VancOs->aspaces[a].o.atlmem,
                      (char *)(S370_MAXMB * 1024 * 1024),
                      (MAXASIZE-S370_MAXMB) * 1024 * 1024);
         datoff();
@@ -1803,7 +1803,7 @@ static void pdosInitAspaces(PDOS *pdos)
    aside the first 5 MB virtual for the OS, then 10 MB for 
    BTL address space, then 11 MB for the OS, then the rest
    for the ATL address space. This requires 16 MB real for
-   PDOS, plus (10 + ATL) * # address spaces. */
+   VancOs, plus (10 + ATL) * # address spaces. */
 
 #if defined(S390)
     for (a = 0; a < MAXANUM; a++)
@@ -1821,15 +1821,15 @@ static void pdosInitAspaces(PDOS *pdos)
             static int patl = S370_MAXMB - BTL_PRIVSTART / (1024 * 1024);
 
             r = s;
-            /* if less than 5 MB, it is PDOS, so no adjustment required */
+            /* if less than 5 MB, it is VancOs, so no adjustment required */
             if (s < pbtl)
             {
                 /* no adjustment required, V=R */
             }
             
             /* if we're in the BTL private region, that requires us to
-               skip previous address spaces plus all PDOS memory
-               (PDOS gets the entire 16 MB BTL real), then zero base it */
+               skip previous address spaces plus all VancOs memory
+               (VancOs gets the entire 16 MB BTL real), then zero base it */
             else if (s < (pbtl + btl))
             {
                 r += a * (btl + atl);
@@ -1837,7 +1837,7 @@ static void pdosInitAspaces(PDOS *pdos)
                 r -= pbtl;
             }
             
-            /* if we're in the PDOS atl area, map to BTL real (PDOS
+            /* if we're in the VancOs atl area, map to BTL real (VancOs
                gets the lot) */
             else if (s < (pbtl + btl + patl))
             {
@@ -1846,7 +1846,7 @@ static void pdosInitAspaces(PDOS *pdos)
             }
             
             /* if we're in the ATL private area, need to skip previous
-               address spaces, plus pdos, then zero-base */
+               address spaces, plus VancOs, then zero-base */
             else if (s < (pbtl + btl + patl))
             {
                 r += a * (btl + atl);
@@ -1857,13 +1857,13 @@ static void pdosInitAspaces(PDOS *pdos)
             /* no shifting of page table address is required,
                but the low order 12 bits must be 0, ie address must
                be aligned on 64-byte boundary */
-            pdos->aspaces[a].o.segtable[s] = 
+            VancOs->aspaces[a].o.segtable[s] = 
 #if SEG_64K
                   0x0U
 #else
                   0xfU
 #endif
-                  | (unsigned int)pdos->aspaces[a].o.pagetable[s];
+                  | (unsigned int)VancOs->aspaces[a].o.pagetable[s];
             for (p = 0; p < MAXPAGE; p++)
             {
                 /* because the address begins in bit 1, just like
@@ -1871,7 +1871,7 @@ static void pdosInitAspaces(PDOS *pdos)
                    20 bits (1 MB) to get the right address. Plus
                    add in the page number, by shifting 12 bits
                    for the 4K multiple */
-                pdos->aspaces[a].o.pagetable[s][p] = 
+                VancOs->aspaces[a].o.pagetable[s][p] = 
 #if SEG_64K
                                   (s << 16)
 #else
@@ -1880,33 +1880,33 @@ static void pdosInitAspaces(PDOS *pdos)
                                   | (p << 12);
             }
         }
-        pdos->aspaces[a].o.cregs[1] = 
+        VancOs->aspaces[a].o.cregs[1] = 
             /* - 1 because architecture implies 1 extra block of 16 */
 #if SEG_64K
             (MAXASIZE/SEG_BLK * 16 - 1)
 #else
             (MAXASIZE/SEG_BLK - 1)
 #endif
-            | (unsigned int)pdos->aspaces[a].o.segtable;
+            | (unsigned int)VancOs->aspaces[a].o.segtable;
             /* note that the CR1 needs to be 4096-byte aligned, to give
                12 low zeros */
 #if 0
         printf("aspace %d, seg %p, cr13 %08X\n",
-               a, pdos->aspaces[a].o.segtable, pdos->aspaces[a].o.cregs[13]);
+               a, VancOs->aspaces[a].o.segtable, VancOs->aspaces[a].o.cregs[13]);
 #endif
 
         /* now set up the memory manager for BTL and ATL storage */
-        lcreg1(pdos->aspaces[a].o.cregs[1]);
+        lcreg1(VancOs->aspaces[a].o.cregs[1]);
         daton();
-        memmgrDefaults(&pdos->aspaces[a].o.btlmem);
-        memmgrInit(&pdos->aspaces[a].o.btlmem);
-        memmgrSupply(&pdos->aspaces[a].o.btlmem,
+        memmgrDefaults(&VancOs->aspaces[a].o.btlmem);
+        memmgrInit(&VancOs->aspaces[a].o.btlmem);
+        memmgrSupply(&VancOs->aspaces[a].o.btlmem,
                      (char *)BTL_PRIVSTART,
                      BTL_PRIVLEN * 1024 * 1024);
 
-        memmgrDefaults(&pdos->aspaces[a].o.atlmem);
-        memmgrInit(&pdos->aspaces[a].o.atlmem);
-        memmgrSupply(&pdos->aspaces[a].o.atlmem,
+        memmgrDefaults(&VancOs->aspaces[a].o.atlmem);
+        memmgrInit(&VancOs->aspaces[a].o.atlmem);
+        memmgrSupply(&VancOs->aspaces[a].o.atlmem,
                      (char *)(S370_MAXMB * 1024 * 1024),
                      (MAXASIZE - S370_MAXMB) * 1024 * 1024);
         datoff();
@@ -1922,98 +1922,98 @@ static void pdosInitAspaces(PDOS *pdos)
     {
         for (s = 0; s < 4096; s++)
         {
-            pdos->aspaces[a].o.segtable[s][0] = 0;
-            pdos->aspaces[a].o.segtable[s][1] =
+            VancOs->aspaces[a].o.segtable[s][0] = 0;
+            VancOs->aspaces[a].o.segtable[s][1] =
                   (unsigned int)
-                  &pdos->aspaces[a].o.pagetable[s * PAGES_PER_SEGMENT][0];
-            pdos->aspaces[a].o.segtable[4096 + s][0] = 0;
-            pdos->aspaces[a].o.segtable[4096 + s][1] = 
+                  &VancOs->aspaces[a].o.pagetable[s * PAGES_PER_SEGMENT][0];
+            VancOs->aspaces[a].o.segtable[4096 + s][0] = 0;
+            VancOs->aspaces[a].o.segtable[4096 + s][1] = 
                   (unsigned int)
-                  &pdos->aspaces[a].o.pagetable[s * PAGES_PER_SEGMENT][0];
+                  &VancOs->aspaces[a].o.pagetable[s * PAGES_PER_SEGMENT][0];
             for (p = 0; p < PAGES_PER_SEGMENT; p++)
             {
-                pdos->aspaces[a].o.pagetable[s
+                VancOs->aspaces[a].o.pagetable[s
                                              * PAGES_PER_SEGMENT
                                              + p][0] = 0;
-                pdos->aspaces[a].o.pagetable[s
+                VancOs->aspaces[a].o.pagetable[s
                                              * PAGES_PER_SEGMENT
                                              + p][1] =
                     (s * PAGES_PER_SEGMENT + p) << 12;
             }
         }
-        pdos->aspaces[a].o.region3[0][0] = 0;
-        pdos->aspaces[a].o.region3[0][1] =
-            (unsigned int)&pdos->aspaces[a].o.segtable[0]
+        VancOs->aspaces[a].o.region3[0][0] = 0;
+        VancOs->aspaces[a].o.region3[0][1] =
+            (unsigned int)&VancOs->aspaces[a].o.segtable[0]
             | (0x1 << 2) /* region 3 indicator */
             | 0x03; /* segment table is max size */
-        pdos->aspaces[a].o.region3[1][0] = 0;
-        pdos->aspaces[a].o.region3[1][1] =
-            (unsigned int)&pdos->aspaces[a].o.segtable[2048]
+        VancOs->aspaces[a].o.region3[1][0] = 0;
+        VancOs->aspaces[a].o.region3[1][1] =
+            (unsigned int)&VancOs->aspaces[a].o.segtable[2048]
             | (0x1 << 2) /* region 3 indicator */
             | 0x03; /* segment table is max size */
-        pdos->aspaces[a].o.region3[2][0] = 0;
-        pdos->aspaces[a].o.region3[2][1] =
-            (unsigned int)&pdos->aspaces[a].o.segtable[0]
+        VancOs->aspaces[a].o.region3[2][0] = 0;
+        VancOs->aspaces[a].o.region3[2][1] =
+            (unsigned int)&VancOs->aspaces[a].o.segtable[0]
             | (0x1 << 2) /* region 3 indicator */
             | 0x03; /* segment table is max size */
-        pdos->aspaces[a].o.region3[3][0] = 0;
-        pdos->aspaces[a].o.region3[3][1] =
-            (unsigned int)&pdos->aspaces[a].o.segtable[2048]
+        VancOs->aspaces[a].o.region3[3][0] = 0;
+        VancOs->aspaces[a].o.region3[3][1] =
+            (unsigned int)&VancOs->aspaces[a].o.segtable[2048]
             | (0x1 << 2) /* region 3 indicator */
             | 0x03; /* segment table is max size */
         /* pad to minimum size */
         for (p = 4; p < 512; p++)
         {
-            pdos->aspaces[a].o.region3[p][0] = 0;
-            pdos->aspaces[a].o.region3[p][1] = 1 << 5; /* region invalid bit */
+            VancOs->aspaces[a].o.region3[p][0] = 0;
+            VancOs->aspaces[a].o.region3[p][1] = 1 << 5; /* region invalid bit */
         }
 
-        pdos->aspaces[a].o.region2[0][0] = 0;
-        pdos->aspaces[a].o.region2[0][1] =
-            (unsigned int)&pdos->aspaces[a].o.region3[0]
+        VancOs->aspaces[a].o.region2[0][0] = 0;
+        VancOs->aspaces[a].o.region2[0][1] =
+            (unsigned int)&VancOs->aspaces[a].o.region3[0]
             | (0x2 << 2); /* region 2 indicator */
         /* pad to minimum size */
         for (p = 1; p < 512; p++)
         {
-            pdos->aspaces[a].o.region2[p][0] = 0;
-            pdos->aspaces[a].o.region2[p][1] = 1 << 5; /* region invalid bit */
+            VancOs->aspaces[a].o.region2[p][0] = 0;
+            VancOs->aspaces[a].o.region2[p][1] = 1 << 5; /* region invalid bit */
         }
 
-        pdos->aspaces[a].o.region1[0][0] = 0;
-        pdos->aspaces[a].o.region1[0][1] =
-            (unsigned int)&pdos->aspaces[a].o.region2[0]
+        VancOs->aspaces[a].o.region1[0][0] = 0;
+        VancOs->aspaces[a].o.region1[0][1] =
+            (unsigned int)&VancOs->aspaces[a].o.region2[0]
             | (0x3 << 2); /* region 1 indicator */
         /* pad to minimum size */
         for (p = 1; p < 512; p++)
         {
-            pdos->aspaces[a].o.region2[p][0] = 0;
-            pdos->aspaces[a].o.region2[p][1] = 1 << 5; /* region invalid bit */
+            VancOs->aspaces[a].o.region2[p][0] = 0;
+            VancOs->aspaces[a].o.region2[p][1] = 1 << 5; /* region invalid bit */
         }
 
-        pdos->aspaces[a].o.cregs[1] = 
+        VancOs->aspaces[a].o.cregs[1] = 
             0
-            | (unsigned int)&pdos->aspaces[a].o.region1
+            | (unsigned int)&VancOs->aspaces[a].o.region1
             | (0x03 << 2); /* region 1 indicator */
 
-        memmgrDefaults(&pdos->aspaces[a].o.btlmem);
-        memmgrInit(&pdos->aspaces[a].o.btlmem);
-        memmgrSupply(&pdos->aspaces[a].o.btlmem,
+        memmgrDefaults(&VancOs->aspaces[a].o.btlmem);
+        memmgrInit(&VancOs->aspaces[a].o.btlmem);
+        memmgrSupply(&VancOs->aspaces[a].o.btlmem,
                      (char *)BTL_PRIVSTART,
                      BTL_PRIVLEN * 1024U * 1024);
 
-        memmgrDefaults(&pdos->aspaces[a].o.atlmem);
-        memmgrInit(&pdos->aspaces[a].o.atlmem);
+        memmgrDefaults(&VancOs->aspaces[a].o.atlmem);
+        memmgrInit(&VancOs->aspaces[a].o.atlmem);
         if (__ismem)
         {
             /* 1024 MB less memory available because of the
                ramdisk at the 3 GiB location */
-            memmgrSupply(&pdos->aspaces[a].o.atlmem,
+            memmgrSupply(&VancOs->aspaces[a].o.atlmem,
                          (char *)(S370_MAXMB * 1024U * 1024),
                          (MAXASIZE - S370_MAXMB - 1024) * 1024U * 1024);
         }
         else
         {
-            memmgrSupply(&pdos->aspaces[a].o.atlmem,
+            memmgrSupply(&VancOs->aspaces[a].o.atlmem,
                          (char *)(S370_MAXMB * 1024U * 1024),
                          (MAXASIZE - S370_MAXMB) * 1024U * 1024);
         }
@@ -2025,14 +2025,14 @@ static void pdosInitAspaces(PDOS *pdos)
 
 
 
-static void pdosProcessSVC(PDOS *pdos)
+static void pdosProcessSVC(VancOs *VancOs)
 {
     int svc;
     int getmain;
-       /* should move to PDOS and use memmgr - but virtual memory
+       /* should move to VancOs and use memmgr - but virtual memory
           will obsolete anyway */
 
-    svc = pdos->psa->svc_code & 0xffff;
+    svc = VancOs->psa->svc_code & 0xffff;
 #if SVCDEBUG
     printf("SVC code is %d\n", svc);
 #endif
@@ -2040,66 +2040,66 @@ static void pdosProcessSVC(PDOS *pdos)
     {
         /* if this is a LINKed program, then restore old context
            rather than shutting down */
-        if (pdos->context->rblinkb == 
-            &pdos->aspaces[pdos->curr_aspace].o.first_rb)
+        if (VancOs->context->rblinkb == 
+            &VancOs->aspaces[VancOs->curr_aspace].o.first_rb)
         {
             /* normally the OS would not exit on program end */
-            printf("return from PCOMM is %d\n", pdos->context->regs[15]);
-            pdos->shutdown = 1;
-            pdos->exitcode = pdos->context->regs[15];
+            printf("return from PCOMM is %d\n", VancOs->context->regs[15]);
+            VancOs->shutdown = 1;
+            VancOs->exitcode = VancOs->context->regs[15];
         }
         else
         {
             /* set ECB of person waiting */
             /* +++ needs to run at user priviledge */
-            *pdos->context->rblinkb->postecb =
-                pdos->aspaces[pdos->curr_aspace].o.tcb.tcbcmp =
-                pdos->context->regs[15];
-            pdos->aspaces[pdos->curr_aspace].o.curr_rb = 
-                pdos->context->rblinkb;
+            *VancOs->context->rblinkb->postecb =
+                VancOs->aspaces[VancOs->curr_aspace].o.tcb.tcbcmp =
+                VancOs->context->regs[15];
+            VancOs->aspaces[VancOs->curr_aspace].o.curr_rb = 
+                VancOs->context->rblinkb;
 
             /* free old context */
 #if defined(ZARCH)
-            memmgrFree(&pdos->aspaces[pdos->curr_aspace].o.atlmem,
-                       pdos->context);
+            memmgrFree(&VancOs->aspaces[VancOs->curr_aspace].o.atlmem,
+                       VancOs->context);
 #else
-            memmgrFree(&pdos->aspaces[pdos->curr_aspace].o.btlmem,
-                       pdos->context);
+            memmgrFree(&VancOs->aspaces[VancOs->curr_aspace].o.btlmem,
+                       VancOs->context);
 #endif
 
-            pdos->context = pdos->aspaces[pdos->curr_aspace].o.curr_rb;
-            pdos->context->regs[15] = 0; /* signal success to caller */
+            VancOs->context = VancOs->aspaces[VancOs->curr_aspace].o.curr_rb;
+            VancOs->context->regs[15] = 0; /* signal success to caller */
             /* R1 they are expecting the TCB of the (now-completed)
                task - ie, yes, this is fudged, as we only support LINK */
-            pdos->context->regs[1] = 
-                (int)&pdos->aspaces[pdos->curr_aspace].o.tcb;
+            VancOs->context->regs[1] = 
+                (int)&VancOs->aspaces[VancOs->curr_aspace].o.tcb;
 
 #if defined(ZARCH)
             /* free the memory that was allocated to the executable */
-            memmgrFree(&pdos->aspaces[pdos->curr_aspace].o.atlmem,
-                       pdos->context->next_exe);
+            memmgrFree(&VancOs->aspaces[VancOs->curr_aspace].o.atlmem,
+                       VancOs->context->next_exe);
 #else
             /* free the memory that was allocated to the executable */
-            memmgrFree(&pdos->aspaces[pdos->curr_aspace].o.btlmem,
-                       pdos->context->next_exe);
+            memmgrFree(&VancOs->aspaces[VancOs->curr_aspace].o.btlmem,
+                       VancOs->context->next_exe);
 #endif
 #if REPORT_MEMLEAK
             printf("exited program, total free space is %d\n",
-                   memmgrTotSize(&pdos->aspaces[pdos->curr_aspace].o.btlmem));
+                   memmgrTotSize(&VancOs->aspaces[VancOs->curr_aspace].o.btlmem));
 #endif
         }
     }
     else if ((svc == 120) || (svc == 10))
     {
         /* if really getmain */
-        if (((svc == 10) && (pdos->context->regs[1] < 0))
-            || ((svc == 120) && (pdos->context->regs[1] == 0)))
+        if (((svc == 10) && (VancOs->context->regs[1] < 0))
+            || ((svc == 120) && (VancOs->context->regs[1] == 0)))
         {
             int len;
             int above = 0;
 
 #ifndef S370
-            if ((svc == 120) && ((pdos->context->regs[15] & 0x30) == 0x30))
+            if ((svc == 120) && ((VancOs->context->regs[15] & 0x30) == 0x30))
             {
                 above = 1;
             }
@@ -2108,14 +2108,14 @@ static void pdosProcessSVC(PDOS *pdos)
 /* we should support RMODE 24 programs instead of assuming
    they are RMODE ANY */
 /* #ifdef S390
-            if ((svc == 120) && ((pdos->context->regs[15] & 0x30) != 0x10))
+            if ((svc == 120) && ((VancOs->context->regs[15] & 0x30) != 0x10))
             {
                 above = 1;
             }
 #endif */
 
-            pdos->context->regs[15] = 0;
-            len = pdos->context->regs[0];
+            VancOs->context->regs[15] = 0;
+            len = VancOs->context->regs[0];
             if (svc == 10)
             {
                 len &= 0xffffff;
@@ -2132,21 +2132,21 @@ static void pdosProcessSVC(PDOS *pdos)
             if (above)
             {
                 getmain = (int)memmgrAllocate(
-                    &pdos->aspaces[pdos->curr_aspace].o.atlmem,
+                    &VancOs->aspaces[VancOs->curr_aspace].o.atlmem,
                     len,
                     memid);
             }
             if (!above || (getmain == 0))
             {
                 getmain = (int)memmgrAllocate(
-                    &pdos->aspaces[pdos->curr_aspace].o.btlmem,
+                    &VancOs->aspaces[VancOs->curr_aspace].o.btlmem,
                     len,
                     memid);
             }
 #if MEMDEBUG
             printf("allocated %x for r0 %x, r1 %x, r15 %x\n", getmain,
-                len, pdos->context->regs[1],
-                pdos->context->regs[15]);
+                len, VancOs->context->regs[1],
+                VancOs->context->regs[15]);
 #endif
 
 #if 0
@@ -2158,10 +2158,10 @@ static void pdosProcessSVC(PDOS *pdos)
             }
 #endif
 
-            pdos->context->regs[1] = getmain;
+            VancOs->context->regs[1] = getmain;
             if (getmain == 0)
             {
-                pdos->context->regs[15] = 4;
+                VancOs->context->regs[15] = 4;
             }
         }
         /* freemain */
@@ -2169,34 +2169,34 @@ static void pdosProcessSVC(PDOS *pdos)
         {
 #if MEMDEBUG
             printf("freeing r0 %x, r1 %x\n",
-                    pdos->context->regs[0], pdos->context->regs[1]);
+                    VancOs->context->regs[0], VancOs->context->regs[1]);
 #endif
-            if (pdos->context->regs[1] < (16 * 1024 * 1024))
+            if (VancOs->context->regs[1] < (16 * 1024 * 1024))
             {
-                memmgrFree(&pdos->aspaces[pdos->curr_aspace].o.btlmem,
-                           (char *)pdos->context->regs[1]);
+                memmgrFree(&VancOs->aspaces[VancOs->curr_aspace].o.btlmem,
+                           (char *)VancOs->context->regs[1]);
             }
             else
             {
-                memmgrFree(&pdos->aspaces[pdos->curr_aspace].o.atlmem,
-                           (char *)pdos->context->regs[1]);
+                memmgrFree(&VancOs->aspaces[VancOs->curr_aspace].o.atlmem,
+                           (char *)VancOs->context->regs[1]);
             }
         }
     }
     else if (svc == 99)
     {
-        pdosSVC99(pdos);
+        pdosSVC99(VancOs);
     }
     else if (svc == 24) /* devtype */
     {
         /* hardcoded constants that fell off the back of a truck */
-        memcpy((void *)pdos->context->regs[0], 
+        memcpy((void *)VancOs->context->regs[0], 
                "\x30\x50\x08\x0B" /* 08 = unit record, but note
                  that the C part of PDPCLIB no longer relies on
                  the unit record bit. */
                "\x00\x00\x7f\xff", /* device size = 32767 byte blocks */
                8);
-        if (memcmp((void *)pdos->context->regs[1], "SYS", 3) != 0)
+        if (memcmp((void *)VancOs->context->regs[1], "SYS", 3) != 0)
         {
             /* we used to use 0 here, which is basically an unknown
                device type, and mvssupa.asm supports read and write
@@ -2208,16 +2208,16 @@ static void pdosProcessSVC(PDOS *pdos)
                We probably instead want to lift the restrictions in
                mvssupa.asm, as it probably shouldn't be second-guessing
                what is allowed - assuming that's what it is doing. */
-            ((char *)pdos->context->regs[0])[2] = 0x80; /* tape */
+            ((char *)VancOs->context->regs[0])[2] = 0x80; /* tape */
         }
-        pdos->context->regs[15] = 0;
+        VancOs->context->regs[15] = 0;
     }
     else if (svc == 64) /* rdjfcb */
     {
         int *p;
 
-        pdos->context->regs[15] = 0;
-        p = (int *)pdos->context->regs[1];
+        VancOs->context->regs[15] = 0;
+        p = (int *)VancOs->context->regs[1];
         /* DCB is pointed to by first parameter */
         /* needs validation */
         gendcb = (DCB *)(p[0] & 0xffffff);
@@ -2269,7 +2269,7 @@ static void pdosProcessSVC(PDOS *pdos)
             {
                 gendcb->fbadev = strtoul(lastds + 3, NULL, 16);
             }
-            else if (findFile(pdos->ipldev, lastds, &cyl, &head, &rec) == 0)
+            else if (findFile(VancOs->ipldev, lastds, &cyl, &head, &rec) == 0)
             {
                 rec = 0; /* so that we can do increments */
                 join_cchhr(gendcb->dcbfdad + 3, cyl, head, rec);
@@ -2279,7 +2279,7 @@ static void pdosProcessSVC(PDOS *pdos)
             }
             else
             {
-                pdos->context->regs[15] = 12; /* +++ find out
+                VancOs->context->regs[15] = 12; /* +++ find out
                     something sensible, and then go no further */
             }
 #if defined(S390) || defined(ZARCH)
@@ -2328,7 +2328,7 @@ static void pdosProcessSVC(PDOS *pdos)
         unsigned int ocode;
         int *p;
 
-        p = (int *)pdos->context->regs[1];
+        p = (int *)VancOs->context->regs[1];
         /* DCB is pointed to by first parameter */
         /* needs validation */
         gendcb = (DCB *)(p[0] & 0xffffff);
@@ -2338,7 +2338,7 @@ static void pdosProcessSVC(PDOS *pdos)
 
         ocode = p[0];
         ocode >>= 24;
-        pdos->context->regs[15] = 0;
+        VancOs->context->regs[15] = 0;
         gendcb->dcbcheck = (int)dcheck;
         gendcb->dcbnotepoint = (int)dnotpnt;
         oneexit = gendcb->u2.dcbexlsa & 0xffffff;
@@ -2374,9 +2374,9 @@ static void pdosProcessSVC(PDOS *pdos)
         }
         else /* don't understand - refuse to open */
         {
-            pdos->context->regs[15] = 12; /* is this correct? */
+            VancOs->context->regs[15] = 12; /* is this correct? */
         }
-        if (pdos->context->regs[15] == 0)
+        if (VancOs->context->regs[15] == 0)
         {
             gendcb->u1.dcboflgs |= DCBOFOPN;
         }
@@ -2387,7 +2387,7 @@ static void pdosProcessSVC(PDOS *pdos)
         int len;
         int flags;
 
-        p = (char *)pdos->context->regs[1];
+        p = (char *)VancOs->context->regs[1];
         len = *(short *)p;
         if (len >= (2 * sizeof(short)))
         {
@@ -2410,12 +2410,12 @@ static void pdosProcessSVC(PDOS *pdos)
         } *sysatlst;
         
         memid += 256;
-        sysatlst = (void *)pdos->context->regs[15];
+        sysatlst = (void *)VancOs->context->regs[15];
         prog = (char *)sysatlst->eploc;
 #if 0
         printf("got request to run %.8s\n", prog);
 #endif
-        parm = *(char **)pdos->context->regs[1];
+        parm = *(char **)VancOs->context->regs[1];
 #if 0
         printf("parameter string is %d bytes\n", *(short *)parm);
 #endif
@@ -2423,117 +2423,117 @@ static void pdosProcessSVC(PDOS *pdos)
         /* We save the ECB (which specifies where the return code
            is meant to go) in our current RB. But does it logically
            belong in this one or the next? Or somewhere else entirely */
-        pdos->context->postecb = (ECB *)(sysatlst->ecb & 0xffffff);
+        VancOs->context->postecb = (ECB *)(sysatlst->ecb & 0xffffff);
 
         /* special exception for special program to look at
            disk blocks */
         if (memcmp(prog, "DUMPBLK", 7) == 0)
         {
             parm = (char *)((unsigned int)parm & 0x7FFFFFFFUL);
-            *pdos->context->postecb = 
-                pdos->aspaces[pdos->curr_aspace].o.tcb.tcbcmp =
-                pdosDumpBlk(pdos, parm);
-            pdos->context->regs[15] = 0;
-            pdos->context->regs[1] = 
-                (int)&pdos->aspaces[pdos->curr_aspace].o.tcb;
+            *VancOs->context->postecb = 
+                VancOs->aspaces[VancOs->curr_aspace].o.tcb.tcbcmp =
+                pdosDumpBlk(VancOs, parm);
+            VancOs->context->regs[15] = 0;
+            VancOs->context->regs[1] = 
+                (int)&VancOs->aspaces[VancOs->curr_aspace].o.tcb;
         }
         else if (memcmp(prog, "DUMPFBA", 7) == 0)
         {
             parm = (char *)((unsigned int)parm & 0x7FFFFFFFUL);
-            *pdos->context->postecb = 
-                pdos->aspaces[pdos->curr_aspace].o.tcb.tcbcmp =
-                pdosDumpFba(pdos, parm);
-            pdos->context->regs[15] = 0;
-            pdos->context->regs[1] = 
-                (int)&pdos->aspaces[pdos->curr_aspace].o.tcb;
+            *VancOs->context->postecb = 
+                VancOs->aspaces[VancOs->curr_aspace].o.tcb.tcbcmp =
+                pdosDumpFba(VancOs, parm);
+            VancOs->context->regs[15] = 0;
+            VancOs->context->regs[1] = 
+                (int)&VancOs->aspaces[VancOs->curr_aspace].o.tcb;
         }
         else if (memcmp(prog, "ZAPFBA", 6) == 0)
         {
             parm = (char *)((unsigned int)parm & 0x7FFFFFFFUL);
-            *pdos->context->postecb = 
-                pdos->aspaces[pdos->curr_aspace].o.tcb.tcbcmp =
-                pdosZapFba(pdos, parm);
-            pdos->context->regs[15] = 0;
-            pdos->context->regs[1] = 
-                (int)&pdos->aspaces[pdos->curr_aspace].o.tcb;
+            *VancOs->context->postecb = 
+                VancOs->aspaces[VancOs->curr_aspace].o.tcb.tcbcmp =
+                pdosZapFba(VancOs, parm);
+            VancOs->context->regs[15] = 0;
+            VancOs->context->regs[1] = 
+                (int)&VancOs->aspaces[VancOs->curr_aspace].o.tcb;
         }
         else if (memcmp(prog, "ZAPBLK", 6) == 0)
         {
             parm = (char *)((unsigned int)parm & 0x7FFFFFFFUL);
-            *pdos->context->postecb = 
-                pdos->aspaces[pdos->curr_aspace].o.tcb.tcbcmp =
-                pdosZapBlk(pdos, parm);
-            pdos->context->regs[15] = 0;
-            pdos->context->regs[1] = 
-                (int)&pdos->aspaces[pdos->curr_aspace].o.tcb;
+            *VancOs->context->postecb = 
+                VancOs->aspaces[VancOs->curr_aspace].o.tcb.tcbcmp =
+                pdosZapBlk(VancOs, parm);
+            VancOs->context->regs[15] = 0;
+            VancOs->context->regs[1] = 
+                (int)&VancOs->aspaces[VancOs->curr_aspace].o.tcb;
         }
         else if (memcmp(prog, "NEWBLK", 6) == 0)
         {
             parm = (char *)((unsigned int)parm & 0x7FFFFFFFUL);
-            *pdos->context->postecb =
-                pdos->aspaces[pdos->curr_aspace].o.tcb.tcbcmp =
-                pdosNewBlk(pdos, parm);
-            pdos->context->regs[15] = 0;
-            pdos->context->regs[1] =
-                (int)&pdos->aspaces[pdos->curr_aspace].o.tcb;
+            *VancOs->context->postecb =
+                VancOs->aspaces[VancOs->curr_aspace].o.tcb.tcbcmp =
+                pdosNewBlk(VancOs, parm);
+            VancOs->context->regs[15] = 0;
+            VancOs->context->regs[1] =
+                (int)&VancOs->aspaces[VancOs->curr_aspace].o.tcb;
         }
         else if (memcmp(prog, "RAMDISK", 7) == 0)
         {
             parm = (char *)((unsigned int)parm & 0x7FFFFFFFUL);
-            *pdos->context->postecb =
-                pdos->aspaces[pdos->curr_aspace].o.tcb.tcbcmp =
-                pdosRamDisk(pdos, parm);
-            pdos->context->regs[15] = 0;
-            pdos->context->regs[1] =
-                (int)&pdos->aspaces[pdos->curr_aspace].o.tcb;
+            *VancOs->context->postecb =
+                VancOs->aspaces[VancOs->curr_aspace].o.tcb.tcbcmp =
+                pdosRamDisk(VancOs, parm);
+            VancOs->context->regs[15] = 0;
+            VancOs->context->regs[1] =
+                (int)&VancOs->aspaces[VancOs->curr_aspace].o.tcb;
         }
         else if (memcmp(prog, "DIR", 3) == 0)
         {
             parm = (char *)((unsigned int)parm & 0x7FFFFFFFUL);
-            pdosDoDIR(pdos, parm);
-            *pdos->context->postecb = 0;
-            pdos->context->regs[15] = 0;
+            pdosDoDIR(VancOs, parm);
+            *VancOs->context->postecb = 0;
+            VancOs->context->regs[15] = 0;
         }
         else if (memcmp(prog, "DISKINIT", 8) == 0)
         {
             parm = (char *)((unsigned int)parm & 0x7FFFFFFFUL);
-            pdosDiskInit(pdos, parm);
-            *pdos->context->postecb = 0;
-            pdos->context->regs[15] = 0;
+            pdosDiskInit(VancOs, parm);
+            *VancOs->context->postecb = 0;
+            VancOs->context->regs[15] = 0;
         }
         else if (memcmp(prog, "FIL2DSK", 7) == 0)
         {
             parm = (char *)((unsigned int)parm & 0x7FFFFFFFUL);
-            pdosFil2Dsk(pdos, parm);
-            *pdos->context->postecb = 0;
-            pdos->context->regs[15] = 0;
+            pdosFil2Dsk(VancOs, parm);
+            *VancOs->context->postecb = 0;
+            VancOs->context->regs[15] = 0;
         }
         else if (memcmp(prog, "DSK2FIL", 7) == 0)
         {
             parm = (char *)((unsigned int)parm & 0x7FFFFFFFUL);
-            pdosDsk2Fil(pdos, parm);
-            *pdos->context->postecb = 0;
-            pdos->context->regs[15] = 0;
+            pdosDsk2Fil(VancOs, parm);
+            *VancOs->context->postecb = 0;
+            VancOs->context->regs[15] = 0;
         }
         else if (memcmp(prog, "MEMTEST", 7) == 0)
         {
             printf("writing 4 bytes to address X'7FFFFFFE'\n");
             memcpy((char *)0x7ffffffe, "\x01\x02\x03\x04", 4);
             printf("done!\n");
-            *pdos->context->postecb = 0;
-            pdos->context->regs[15] = 0;
+            *VancOs->context->postecb = 0;
+            VancOs->context->regs[15] = 0;
         }
-        else if ((newcont = pdosLoadExe(pdos, prog, parm)) != 0)
+        else if ((newcont = pdosLoadExe(VancOs, prog, parm)) != 0)
         {
             /* +++ not sure what proper return code is */
-            pdos->context->regs[15] = 4;
+            VancOs->context->regs[15] = 4;
         }
         /* we usually have a new context loaded, so don't
            mess with R15 */
         if (newcont != 0)
         {
             /* ECB is no longer applicable */
-            pdos->context->postecb = NULL;
+            VancOs->context->postecb = NULL;
         }
     }
     else if (svc == 1) /* wait */
@@ -2548,9 +2548,9 @@ static void pdosProcessSVC(PDOS *pdos)
         /* we should also set a flag to say if a subpool other than 0
            was used by this program, and free all 256 possible memids
            instead of just subpool 0 */
-        memmgrFreeId(&pdos->aspaces[pdos->curr_aspace].o.btlmem, memid);
+        memmgrFreeId(&VancOs->aspaces[VancOs->curr_aspace].o.btlmem, memid);
 #ifndef S370
-        memmgrFreeId(&pdos->aspaces[pdos->curr_aspace].o.atlmem, memid);
+        memmgrFreeId(&VancOs->aspaces[VancOs->curr_aspace].o.atlmem, memid);
 #endif
         memid -= 256;
     }
@@ -2560,7 +2560,7 @@ static void pdosProcessSVC(PDOS *pdos)
         int *p;
         unsigned int ocode;
 
-        p = (int *)pdos->context->regs[1];
+        p = (int *)VancOs->context->regs[1];
         /* DCB is pointed to by first parameter */
         /* needs validation */
         dcb = (DCB *)(p[0] & 0xffffff);
@@ -2601,7 +2601,7 @@ static void pdosProcessSVC(PDOS *pdos)
 
             /* record number must be one less when using 0x1d
                destructive (of track) write (to set block size) */
-            cnt = wrblock(pdos->ipldev, cyl, head, rec - 1,
+            cnt = wrblock(VancOs->ipldev, cyl, head, rec - 1,
                           tbuf, len + 8, 0x1d);
 #if 0
             printf("destructing write %d %d %d gave %d\n",
@@ -2614,7 +2614,7 @@ static void pdosProcessSVC(PDOS *pdos)
                 head++;
                 *(short *)(tbuf + 2) = head;
                 tbuf[4] = rec;
-                cnt = wrblock(pdos->ipldev, cyl, head, rec - 1,
+                cnt = wrblock(VancOs->ipldev, cyl, head, rec - 1,
                               tbuf, len + 8, 0x1d);
                 if (cnt <= 0)
                 {
@@ -2622,7 +2622,7 @@ static void pdosProcessSVC(PDOS *pdos)
                     cyl++;
                     *(short *)tbuf = cyl;
                     *(short *)(tbuf + 2) = head;
-                    cnt = wrblock(pdos->ipldev, cyl, head, rec - 1,
+                    cnt = wrblock(VancOs->ipldev, cyl, head, rec - 1,
                                   tbuf, len + 8, 0x1d);
                 }
             }
@@ -2660,7 +2660,7 @@ typedef struct {
 } SVC99TU;
 
 
-static void pdosSVC99(PDOS *pdos)
+static void pdosSVC99(VancOs *VancOs)
 {
     int cyl;
     int head;
@@ -2669,14 +2669,14 @@ static void pdosSVC99(PDOS *pdos)
     SVC99TU **svc99tu;
     int new = -1;
 
-    svc99rb = *(SVC99RB **)pdos->context->regs[1];
+    svc99rb = *(SVC99RB **)VancOs->context->regs[1];
     /* the rb can have the high bit set, so it needs to be cleared */
     svc99rb = (SVC99RB *)((unsigned int)svc99rb & 0x7fffffffU);
     if (svc99rb->verb == 2) /* unallocate */
     {
         /* unconditional success */
-        pdos->context->regs[15] = 0;
-        pdos->context->regs[0] = 0;
+        VancOs->context->regs[15] = 0;
+        VancOs->context->regs[0] = 0;
         return;
     }
     else if (svc99rb->verb == 1) /* allocate */
@@ -2750,64 +2750,64 @@ static void pdosSVC99(PDOS *pdos)
         if ((strchr(lastds, ':') != NULL)
             && (ins_strncmp(lastds, "tav", 3) == 0))
         {
-            pdos->context->regs[15] = 0;
-            pdos->context->regs[0] = 0;
+            VancOs->context->regs[15] = 0;
+            VancOs->context->regs[0] = 0;
         }
         /* and normal tapes */
         else if ((strchr(lastds, ':') != NULL)
                  && (ins_strncmp(lastds, "tap", 3) == 0))
         {
-            pdos->context->regs[15] = 0;
-            pdos->context->regs[0] = 0;
+            VancOs->context->regs[15] = 0;
+            VancOs->context->regs[0] = 0;
         }
         /* and cards */
         else if ((strchr(lastds, ':') != NULL)
                  && (ins_strncmp(lastds, "crd", 3) == 0))
         {
-            pdos->context->regs[15] = 0;
-            pdos->context->regs[0] = 0;
+            VancOs->context->regs[15] = 0;
+            VancOs->context->regs[0] = 0;
         }
         /* and generic devices */
         else if ((strchr(lastds, ':') != NULL)
                  && (ins_strncmp(lastds, "dev", 3) == 0))
         {
-            pdos->context->regs[15] = 0;
-            pdos->context->regs[0] = 0;
+            VancOs->context->regs[15] = 0;
+            VancOs->context->regs[0] = 0;
         }
         else if (new == -1)
         {
-            pdos->context->regs[15] = 12;
-            pdos->context->regs[0] = 12;
+            VancOs->context->regs[15] = 12;
+            VancOs->context->regs[0] = 12;
             svc99rb->error_reason = 12;
             strcpy(lastds, "");
         }
         else
         {
-            if (findFile(pdos->ipldev, lastds, &cyl, &head, &rec) != 0)
+            if (findFile(VancOs->ipldev, lastds, &cyl, &head, &rec) != 0)
             {
                 if (new == 1)
                 {
-                    pdosNewF(pdos, lastds);
+                    pdosNewF(VancOs, lastds);
                 }
                 else
                 {
                     strcpy(lastds, "");
-                    pdos->context->regs[15] = 12;
-                    pdos->context->regs[0] = 12;
+                    VancOs->context->regs[15] = 12;
+                    VancOs->context->regs[0] = 12;
                     svc99rb->error_reason = 12;
                 }
             }
             else
             {
-                pdos->context->regs[15] = 0;
-                pdos->context->regs[0] = 0;
+                VancOs->context->regs[15] = 0;
+                VancOs->context->regs[0] = 0;
             }
         }
         return;
     }
     /* fail anything else */
-    pdos->context->regs[15] = 12;
-    pdos->context->regs[0] = 12;
+    VancOs->context->regs[15] = 12;
+    VancOs->context->regs[0] = 12;
     svc99rb->error_reason = 12;
     return;
 }
@@ -2828,7 +2828,7 @@ static void pdosSVC99(PDOS *pdos)
 
 /* do DIR command */
 
-static int pdosDoDIR(PDOS *pdos, char *parm)
+static int pdosDoDIR(VancOs *VancOs, char *parm)
 {
     int cyl;
     int head;
@@ -2843,7 +2843,7 @@ static int pdosDoDIR(PDOS *pdos, char *parm)
     int recfm;
     char *blk;
     int errcnt = 0;
-    int dev = pdos->curdev;
+    int dev = VancOs->curdev;
     
     /* read VOL1 record which starts on cylinder 0, head 0, record 3 */
     cnt = rdblock(dev, 0, 0, 3, tbuf, MAXBLKSZ, 0x0e);
@@ -2940,7 +2940,7 @@ static void brkyd(int *year, int *month, int *day)
 
 /* do DISKINIT command */
 
-static int pdosDiskInit(PDOS *pdos, char *parm)
+static int pdosDiskInit(VancOs *VancOs, char *parm)
 {
     int cyl;
     int head;
@@ -3022,7 +3022,7 @@ static int pdosDiskInit(PDOS *pdos, char *parm)
    of cylinder 0 head 0 and the VTOC and there are appropriate empty
    cylinders after the VTOC. */
 
-static int pdosFil2Dsk(PDOS *pdos, char *parm)
+static int pdosFil2Dsk(VancOs *VancOs, char *parm)
 {
     int incyl = 0;
     int outcyl = 0;
@@ -3467,7 +3467,7 @@ static int pdosFil2Dsk(PDOS *pdos, char *parm)
 /* The file is meant to be any generic filename, but at the
    moment we only support special files */
 
-static int pdosDsk2Fil(PDOS *pdos, char *parm)
+static int pdosDsk2Fil(VancOs *VancOs, char *parm)
 {
     int incyl = 0;
     int outcyl = 0;
@@ -3625,7 +3625,7 @@ static int pdosDsk2Fil(PDOS *pdos, char *parm)
 }
 
 
-static int pdosNewF(PDOS *pdos, char *parm)
+static int pdosNewF(VancOs *VancOs, char *parm)
 {
     char tbuf[MAXBLKSZ];
     DSCB1 *dscb1;
@@ -3641,7 +3641,7 @@ static int pdosNewF(PDOS *pdos, char *parm)
 #if 0
     printf("got request to create file %s\n", dsn);
 #endif
-    pdosGetMaxima(pdos, &dircyl, &dirhead, &dirrec, &datacyl);
+    pdosGetMaxima(VancOs, &dircyl, &dirhead, &dirrec, &datacyl);
 #if 0
     printf("maxima is %d %d %d and cyl %d\n", dircyl, dirhead, dirrec, datacyl);
 #endif
@@ -3662,7 +3662,7 @@ static int pdosNewF(PDOS *pdos, char *parm)
     memcpy(dscb1->ds1credt, "\x6e\x00\x01", 3); /* 2010-01-01 */
     memcpy(dscb1->ds1expdt, "\x00\x00\x00", 3); /* 1900-01-00 ? */
     dscb1->ds1noepv = 1; /* number of extents */
-    strcpy(dscb1->ds1syscd, "PDOS         "); /* beware NUL */
+    strcpy(dscb1->ds1syscd, "VancOs         "); /* beware NUL */
     dscb1->ds1dsorg = 0x4000; /* DS1DSGPS */
     dscb1->ds1recfm = 0xc0; /* DS1RECFU */
     dscb1->ds1blkl = 18452;
@@ -3691,7 +3691,7 @@ static int pdosNewF(PDOS *pdos, char *parm)
     /* last head on that cylinder too */
     memcpy(dscb1->endcchh + 2, "\x00\x0e", 2);
     
-    cnt = wrblock(pdos->ipldev, dircyl, dirhead, dirrec, tbuf, 140, 0x0d);
+    cnt = wrblock(VancOs->ipldev, dircyl, dirhead, dirrec, tbuf, 140, 0x0d);
 #if 0
     printf("cnt from wrblock is %d\n", cnt);
 #endif
@@ -3701,7 +3701,7 @@ static int pdosNewF(PDOS *pdos, char *parm)
     memcpy(tbuf, "\x00\x01\x00\x00\x0d\x2c\x00\x60", 8);
     strcpy(tbuf + 8, "AAAA");
     /* free directory space starts at 1 0 12 */    
-    wrblock(pdos->ipldev, 1, 0, 12, tbuf, 140, 0x1d);
+    wrblock(VancOs->ipldev, 1, 0, 12, tbuf, 140, 0x1d);
 #endif
 
 #if 0
@@ -3737,7 +3737,7 @@ static int pdosNewF(PDOS *pdos, char *parm)
 /* the directory will point to the first empty directory.
    The data cylinder will point to the first empty space */
 
-static int pdosGetMaxima(PDOS *pdos, int *dircyl, int *dirhead,
+static int pdosGetMaxima(VancOs *VancOs, int *dircyl, int *dirhead,
                          int *dirrec, int *datacyl)
 {
     int cyl;
@@ -3756,7 +3756,7 @@ static int pdosGetMaxima(PDOS *pdos, int *dircyl, int *dirhead,
     
     *dirrec = *dirhead = *dircyl = *datacyl = 0;
     /* read VOL1 record which starts on cylinder 0, head 0, record 3 */
-    cnt = rdblock(pdos->ipldev, 0, 0, 3, tbuf, MAXBLKSZ, 0x0e);
+    cnt = rdblock(VancOs->ipldev, 0, 0, 3, tbuf, MAXBLKSZ, 0x0e);
     if (cnt >= 20)
     {
         split_cchhr(tbuf + 15, &cyl, &head, &rec);
@@ -3764,7 +3764,7 @@ static int pdosGetMaxima(PDOS *pdos, int *dircyl, int *dirhead,
         
         while (errcnt < 4)
         {
-            cnt = rdblock(pdos->ipldev, cyl, head, rec, &dscb1,
+            cnt = rdblock(VancOs->ipldev, cyl, head, rec, &dscb1,
                           sizeof dscb1, 0x0e);
             if (cnt < 0)
             {
@@ -3811,7 +3811,7 @@ static int pdosGetMaxima(PDOS *pdos, int *dircyl, int *dirhead,
 
 /* dump block */
 
-static int pdosDumpBlk(PDOS *pdos, char *parm)
+static int pdosDumpBlk(VancOs *VancOs, char *parm)
 {
     int cyl;
     int head;
@@ -3847,7 +3847,7 @@ static int pdosDumpBlk(PDOS *pdos, char *parm)
     }
     if (dev == 0)
     {
-        dev = pdos->ipldev;
+        dev = VancOs->ipldev;
     }
 #if defined(S390) || defined(ZARCH)
     if ((dev != 0) && (dev < 0x10000))
@@ -3916,7 +3916,7 @@ static int pdosDumpBlk(PDOS *pdos, char *parm)
 
 /* dump FBA Block */
 
-static int pdosDumpFba(PDOS *pdos, char *parm)
+static int pdosDumpFba(VancOs *VancOs, char *parm)
 {
     unsigned int blocknr;
     char tbuf[MAXBLKSZ];
@@ -3950,7 +3950,7 @@ static int pdosDumpFba(PDOS *pdos, char *parm)
     }
     if (dev == 0)
     {
-        dev = pdos->ipldev;
+        dev = VancOs->ipldev;
     }
 #if defined(S390) || defined(ZARCH)
     if ((dev != 0) && (dev < 0x10000))
@@ -4019,7 +4019,7 @@ static int pdosDumpFba(PDOS *pdos, char *parm)
 
 /* zap FBA block */
 
-static int pdosZapFba(PDOS *pdos, char *parm)
+static int pdosZapFba(VancOs *VancOs, char *parm)
 {
     unsigned int blocknr;
     char tbuf[MAXBLKSZ];
@@ -4053,7 +4053,7 @@ static int pdosZapFba(PDOS *pdos, char *parm)
     }
     if (dev == 0)
     {
-        dev = pdos->ipldev;
+        dev = VancOs->ipldev;
     }
 #if defined(S390) || defined(ZARCH)
     if ((dev != 0) && (dev < 0x10000))
@@ -4084,7 +4084,7 @@ static int pdosZapFba(PDOS *pdos, char *parm)
 
 /* zap block */
 
-static int pdosZapBlk(PDOS *pdos, char *parm)
+static int pdosZapBlk(VancOs *VancOs, char *parm)
 {
     int cyl;
     int head;
@@ -4120,7 +4120,7 @@ static int pdosZapBlk(PDOS *pdos, char *parm)
     }
     if (dev == 0)
     {
-        dev = pdos->ipldev;
+        dev = VancOs->ipldev;
     }
 #if defined(S390) || defined(ZARCH)
     if ((dev != 0) && (dev < 0x10000))
@@ -4151,7 +4151,7 @@ static int pdosZapBlk(PDOS *pdos, char *parm)
 
 /* new block */
 
-static int pdosNewBlk(PDOS *pdos, char *parm)
+static int pdosNewBlk(VancOs *VancOs, char *parm)
 {
     int cyl;
     int head;
@@ -4189,7 +4189,7 @@ static int pdosNewBlk(PDOS *pdos, char *parm)
     }
     if (dev == 0)
     {
-        dev = pdos->ipldev;
+        dev = VancOs->ipldev;
     }
 #if defined(S390) || defined(ZARCH)
     if ((dev != 0) && (dev < 0x10000))
@@ -4222,14 +4222,14 @@ static int pdosNewBlk(PDOS *pdos, char *parm)
 
 /* Create a ramdisk */
 
-static int pdosRamDisk(PDOS *pdos, char *parm)
+static int pdosRamDisk(VancOs *VancOs, char *parm)
 {
     int cyl;
     int head;
     char *p;
 
 #if defined(ZARCH)
-    ramdisk = memmgrAllocate(&pdos->aspaces[pdos->curr_aspace].o.atlmem,
+    ramdisk = memmgrAllocate(&VancOs->aspaces[VancOs->curr_aspace].o.atlmem,
                              948810752L, 0);
 #endif
     if (ramdisk == NULL)
@@ -4255,7 +4255,7 @@ static int pdosRamDisk(PDOS *pdos, char *parm)
             p += 0xde00;
         }
     }
-    pdos->ipldev = pdos->curdev = 0x20000;
+    VancOs->ipldev = VancOs->curdev = 0x20000;
     printf("ramdisk initialized and known as device 20000\n");
     return (0);
 }
@@ -4264,7 +4264,7 @@ static int pdosRamDisk(PDOS *pdos, char *parm)
 /* load executable into memory, on a predictable 1 MB boundary,
    by requesting 5 MB */
 
-static int pdosLoadExe(PDOS *pdos, char *prog, char *parm)
+static int pdosLoadExe(VancOs *VancOs, char *prog, char *parm)
 {
     char *raw;
     char *initial;
@@ -4302,7 +4302,7 @@ static int pdosLoadExe(PDOS *pdos, char *prog, char *parm)
     strcat(srchprog2, ".COM ");
     
     /* read VOL1 record */
-    cnt = rdblock(pdos->ipldev, 0, 0, 3, tbuf, MAXBLKSZ, 0x0e);
+    cnt = rdblock(VancOs->ipldev, 0, 0, 3, tbuf, MAXBLKSZ, 0x0e);
     if (cnt >= 20)
     {
         cyl = head = rec = 0;
@@ -4312,7 +4312,7 @@ static int pdosLoadExe(PDOS *pdos, char *prog, char *parm)
         memcpy((char *)&rec + sizeof(int) - 1, tbuf + 19, 1);
         
         while ((cnt =
-               rdblock(pdos->ipldev, cyl, head, rec, &dscb1, sizeof dscb1,
+               rdblock(VancOs->ipldev, cyl, head, rec, &dscb1, sizeof dscb1,
                        0x0e))
                > 0)
         {
@@ -4360,11 +4360,11 @@ static int pdosLoadExe(PDOS *pdos, char *prog, char *parm)
         printf("executable %s not found!\n", srchprog);
         return (-1);
     }
-    cnt = rdblock(pdos->ipldev, cyl, head, rec, tbuf, MAXBLKSZ, 0x0e);
+    cnt = rdblock(VancOs->ipldev, cyl, head, rec, tbuf, MAXBLKSZ, 0x0e);
     }
     else if (!__ismem)
     {
-        cnt = rdtape(pdos->ipldev, tbuf, MAXBLKSZ);
+        cnt = rdtape(VancOs->ipldev, tbuf, MAXBLKSZ);
     }
     if (__iscard || __ismem || iscom)
     {
@@ -4382,10 +4382,10 @@ static int pdosLoadExe(PDOS *pdos, char *prog, char *parm)
 
     /* assume 5 MB max */
 #if defined(ZARCH)
-    raw = memmgrAllocate(&pdos->aspaces[pdos->curr_aspace].o.atlmem,
+    raw = memmgrAllocate(&VancOs->aspaces[VancOs->curr_aspace].o.atlmem,
                          5 * 1024 * 1024, 0);
 #else
-    raw = memmgrAllocate(&pdos->aspaces[pdos->curr_aspace].o.btlmem,
+    raw = memmgrAllocate(&VancOs->aspaces[VancOs->curr_aspace].o.btlmem,
                          5 * 1024 * 1024, 0);
 #endif
     if (raw == NULL)
@@ -4441,11 +4441,11 @@ static int pdosLoadExe(PDOS *pdos, char *prog, char *parm)
 #endif
         if (!first || (!__istape && !__iscard))
         {
-        cnt = rdblock(pdos->ipldev, cyl, i, j, tbuf, MAXBLKSZ, 0x0e);
+        cnt = rdblock(VancOs->ipldev, cyl, i, j, tbuf, MAXBLKSZ, 0x0e);
         }
         else
         {
-            cnt = rdtape(pdos->ipldev, tbuf, MAXBLKSZ);
+            cnt = rdtape(VancOs->ipldev, tbuf, MAXBLKSZ);
             if (__iscard && (cnt >= 80))
             {
                 cnt = 72;
@@ -4500,70 +4500,70 @@ static int pdosLoadExe(PDOS *pdos, char *prog, char *parm)
         if (fixPE(initial, &exeLen, &entry, (int)initial) != 0)
         {
 #if defined(ZARCH)
-            memmgrFree(&pdos->aspaces[pdos->curr_aspace].o.atlmem, raw);
+            memmgrFree(&VancOs->aspaces[VancOs->curr_aspace].o.atlmem, raw);
 #else
-            memmgrFree(&pdos->aspaces[pdos->curr_aspace].o.btlmem, raw);
+            memmgrFree(&VancOs->aspaces[VancOs->curr_aspace].o.btlmem, raw);
 #endif
             return (-1);
         }
         exeLen += 0x1000; /* give some buffer */
         /* unconditionally reduce the 5 MB to something reasonable */
 #if defined(ZARCH)
-        memmgrRealloc(&pdos->aspaces[pdos->curr_aspace].o.atlmem,
+        memmgrRealloc(&VancOs->aspaces[VancOs->curr_aspace].o.atlmem,
                       raw, exeLen);
 #else
-        memmgrRealloc(&pdos->aspaces[pdos->curr_aspace].o.btlmem,
+        memmgrRealloc(&VancOs->aspaces[VancOs->curr_aspace].o.btlmem,
                       raw, exeLen);
 #endif
         /* if we can't adjust down, don't care */
     }
 
-    pdos->context->next_exe = raw;
+    VancOs->context->next_exe = raw;
 
     /* get a new RB */
 #if defined(ZARCH)
-    pdos->context = memmgrAllocate(
-        &pdos->aspaces[pdos->curr_aspace].o.atlmem,
-        sizeof *pdos->context, 0);
+    VancOs->context = memmgrAllocate(
+        &VancOs->aspaces[VancOs->curr_aspace].o.atlmem,
+        sizeof *VancOs->context, 0);
 #else
-    pdos->context = memmgrAllocate(
-        &pdos->aspaces[pdos->curr_aspace].o.btlmem,
-        sizeof *pdos->context, 0);
+    VancOs->context = memmgrAllocate(
+        &VancOs->aspaces[VancOs->curr_aspace].o.btlmem,
+        sizeof *VancOs->context, 0);
 #endif
-    if (pdos->context == NULL)
+    if (VancOs->context == NULL)
     {
         /* free the memory that was allocated to the executable */
 #if defined(ZARCH)
-        memmgrFree(&pdos->aspaces[pdos->curr_aspace].o.atlmem, raw);
+        memmgrFree(&VancOs->aspaces[VancOs->curr_aspace].o.atlmem, raw);
 #else
-        memmgrFree(&pdos->aspaces[pdos->curr_aspace].o.btlmem, raw);
+        memmgrFree(&VancOs->aspaces[VancOs->curr_aspace].o.btlmem, raw);
 #endif
         ret = -1;
     }
     else
     {
         /* switch to new context */
-        memset(pdos->context, 0x00, sizeof *pdos->context);
-        pdos->context->rblinkb =
-            pdos->aspaces[pdos->curr_aspace].o.curr_rb;
-        pdos->aspaces[pdos->curr_aspace].o.curr_rb = pdos->context;
+        memset(VancOs->context, 0x00, sizeof *VancOs->context);
+        VancOs->context->rblinkb =
+            VancOs->aspaces[VancOs->curr_aspace].o.curr_rb;
+        VancOs->aspaces[VancOs->curr_aspace].o.curr_rb = VancOs->context;
 
         /* fill in details of new context */
-        pdos->context->regs[13] = (int)pdos->context->savearea;
-        pdos->context->regs[14] = (int)gotret;
-        pdos->context->regs[15] = entry;
-        pdos->context->psw1 = PSW_ENABLE_INT; /* need to enable interrupts */
+        VancOs->context->regs[13] = (int)VancOs->context->savearea;
+        VancOs->context->regs[14] = (int)gotret;
+        VancOs->context->regs[15] = entry;
+        VancOs->context->psw1 = PSW_ENABLE_INT; /* need to enable interrupts */
 #if defined(ZARCH) && !defined(ZAM31)
-        pdos->context->psw1 |= 1; /* dispatch in 64-bit mode */
+        VancOs->context->psw1 |= 1; /* dispatch in 64-bit mode */
 #endif
-        pdos->context->psw2 = entry; /* 24-bit mode for now */
+        VancOs->context->psw2 = entry; /* 24-bit mode for now */
 #if defined(S380) || defined(S390) || defined(ZARCH)
-        pdos->context->psw2 |= 0x80000000; /* dispatch in 31-bit mode */
+        VancOs->context->psw2 |= 0x80000000; /* dispatch in 31-bit mode */
 #endif
 
-        pdos->context->pptrs[0] = parm;
+        VancOs->context->pptrs[0] = parm;
     
-        pdos->context->regs[1] = (int)pdos->context->pptrs;
+        VancOs->context->regs[1] = (int)VancOs->context->pptrs;
 
 #if 0
         printf("finished loading executable\n");
@@ -4574,7 +4574,7 @@ static int pdosLoadExe(PDOS *pdos, char *prog, char *parm)
 }
 
 
-static int pdosDumpMem(PDOS *pdos, void *buf, int cnt)
+static int pdosDumpMem(VancOs *VancOs, void *buf, int cnt)
 {
     int ret = 0;
     int c, pos1, pos2;
@@ -4632,14 +4632,14 @@ static int pdosDumpMem(PDOS *pdos, void *buf, int cnt)
    eventually be changed to call a more generic
    loadExe() routine */
 
-static int pdosLoadPcomm(PDOS *pdos)
+static int pdosLoadPcomm(VancOs *VancOs)
 {
     static char mvsparm[] = { "\x00" "\x02" "/P" };
 
-    if (pdosLoadExe(pdos, "COMMAND", mvsparm) != 0)
+    if (pdosLoadExe(VancOs, "COMMAND", mvsparm) != 0)
     {
         printf("can't load COMMAND.EXE\n");
-        printf("PDOS terminating\n");
+        printf("VancOs terminating\n");
         return (-1);
     }
     return (0);
@@ -4909,7 +4909,7 @@ static int ins_strncmp(char *one, char *two, size_t len)
 #if 0
 /* start an independent process (with its own virtual address space) */
 
-static int pdosStart(PDOS *pdos, char *pgm, char *parm)
+static int pdosStart(VancOs *VancOs, char *pgm, char *parm)
 {
     
 }
@@ -4928,9 +4928,9 @@ static int pdosStart(PDOS *pdos, char *pgm, char *parm)
 
 #if 0
 
-/* This is a high-level conceptual version of what PDOS
+/* This is a high-level conceptual version of what VancOs
    needs to do, but this code is just a big comment. The
-   heart of PDOS is in pdosRun which is called from the
+   heart of VancOs is in pdosRun which is called from the
    real main. */
 
 int main(int argc, char **argv)

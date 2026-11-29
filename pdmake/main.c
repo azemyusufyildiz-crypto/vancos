@@ -375,7 +375,7 @@ void help(void)
 #ifdef __WIN32__
 const char *os_name = "Windows_NT";
 #elif defined __PDOS386__
-const char *os_name = "PDOS";
+const char *os_name = "VancOs";
 #elif defined __MSDOS__
 const char *os_name = "MSDOS";
 #elif defined __linux__

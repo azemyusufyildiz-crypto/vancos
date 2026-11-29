@@ -10,7 +10,7 @@
 # This is standalone.
 # See makebios.shm for more documentation
 
-# This is designed to execute the PDOS-generic OS
+# This is designed to execute the VancOs-generic OS
 # created by makefile.w32
 
 VPATH=../pdpclib

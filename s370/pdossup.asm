@@ -1,4 +1,4 @@
-PDOSSUP TITLE 'P D O S S U P  ***  SUPPORT ROUTINE FOR PDOS'
+PDOSSUP TITLE 'P D O S S U P  ***  SUPPORT ROUTINE FOR VancOs'
 ***********************************************************************
 *                                                                     *
 *  THIS PROGRAM WRITTEN BY PAUL EDWARDS.                              *
@@ -7,7 +7,7 @@ PDOSSUP TITLE 'P D O S S U P  ***  SUPPORT ROUTINE FOR PDOS'
 ***********************************************************************
 ***********************************************************************
 *                                                                     *
-*  PDOSSUP - assembler support routines for PDOS                      *
+*  PDOSSUP - assembler support routines for VancOs                      *
 *  It is currently coded to work with GCC. To activate the C/370      *
 *  version change the "&COMP" switch.                                 *
 *                                                                     *
@@ -196,7 +196,7 @@ WRBLOCK  DS    0H
 .WR390C  ANOP
 *
 * Interrupt needs to point to CONT now. Again, I would hope for
-* something more sophisticated in PDOS than this continual
+* something more sophisticated in VancOs than this continual
 * initialization.
 *
          AIF   ('&XSYS' EQ 'ZARCH').ZWRNIO
@@ -382,7 +382,7 @@ GOTSVC   DS    0H
 GOTRET   DS    0H
 * force an SVC - it will take care of the rest
          SVC   3
-         DC    H'0'                   PDOS should not return here
+         DC    H'0'                   VancOs should not return here
 *
 *
 *
@@ -418,7 +418,7 @@ DREAD    DS    0H
 .ZRDB    ANOP
          LM    R0,R15,FLCFLA          Load OS registers
 *
-* We need to return to 31-bit mode, which PDOS may be operating in.
+* We need to return to 31-bit mode, which VancOs may be operating in.
          AIF   ('&XSYS' EQ 'S370' OR                                   +
                 ('&XSYS' EQ 'ZARCH' AND '&ZAM64' EQ 'YES')).MOD24G
          CALL  @@SETM31
@@ -457,7 +457,7 @@ DWRITE   DS    0H
 .ZWRB    ANOP
          LM    R0,R15,FLCFLA          Load OS registers
 *
-* We need to return to 31-bit mode, which PDOS may be operating in.
+* We need to return to 31-bit mode, which VancOs may be operating in.
          AIF   ('&XSYS' EQ 'S370' OR                                   +
                 ('&XSYS' EQ 'ZARCH' AND '&ZAM64' EQ 'YES')).MOD24D
          CALL  @@SETM31
@@ -721,7 +721,7 @@ WRTAPE   DS    0H
 .WTC390C ANOP
 *
 * Interrupt needs to point to CONT now. Again, I would hope for
-* something more sophisticated in PDOS than this continual
+* something more sophisticated in VancOs than this continual
 * initialization.
 *
          AIF   ('&XSYS' EQ 'ZARCH').ZWTNIO
@@ -857,7 +857,7 @@ WRFBA   DS    0H
 .WFC390C ANOP
 *
 * Interrupt needs to point to CONT now. Again, I would hope for
-* something more sophisticated in PDOS than this continual
+* something more sophisticated in VancOs than this continual
 * initialization.
 *
          AIF   ('&XSYS' EQ 'ZARCH').ZWFNIO

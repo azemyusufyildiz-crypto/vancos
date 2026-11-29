@@ -1,4 +1,4 @@
-# Build a PDOS/386 ELF executable using Watcom
+# Build a VancOs/386 ELF executable using Watcom
 
 CC=wcl386
 COPTS=-q -s -3s -zl -fpi87 -c -I. -I..\src -D__32BIT__ -D__PDOS386__ -DNOLIBALLOC

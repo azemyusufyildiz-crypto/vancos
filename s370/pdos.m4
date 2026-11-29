@@ -145,9 +145,9 @@ undivert(pload.s)dnl
 //SYSIN  DD  *
 undivert(ploadsup.asm)dnl
 /*
-//PDOS     EXEC PDPASM,MEMBER=PDOS
+//VancOs     EXEC PDPASM,MEMBER=VancOs
 //SYSIN  DD  *
-undivert(pdos.s)dnl
+undivert(VancOs.s)dnl
 /*
 //PDOSSUP  EXEC PDPASM,MEMBER=PDOSSUP,LIST=LIST
 //SYSIN  DD  *
@@ -271,7 +271,7 @@ undivert(multisc.s)dnl
 //LKED     EXEC PGM=IEWL,PARM='MAP,LIST'
 //SYSLIN   DD DDNAME=SYSIN
 //SYSLIB   DD DSN=&&NCALIB,DISP=(OLD,PASS)
-//SYSLMOD  DD DSN=&&LOADLIB(PDOS),DISP=(OLD,PASS)
+//SYSLMOD  DD DSN=&&LOADLIB(VancOs),DISP=(OLD,PASS)
 //SYSUT1   DD UNIT=SYSALLDA,SPACE=(CYL,(2,1))
 //SYSPRINT DD SYSOUT=*
 //SYSIN DD *
@@ -290,7 +290,7 @@ undivert(multisc.s)dnl
  INCLUDE SYSLIB(SETJMP)
  INCLUDE SYSLIB(SIGNAL)
  INCLUDE SYSLIB(@@MEMMGR)
- INCLUDE SYSLIB(PDOS)
+ INCLUDE SYSLIB(VancOs)
  INCLUDE SYSLIB(PDOSSUP)
  INCLUDE SYSLIB(PDOSUTIL)
  ENTRY @@MAIN
@@ -513,7 +513,7 @@ undivert(multisc.s)dnl
 //SYSPRINT DD SYSOUT=*
 //SYSIN DD *
  COPY INDD=((SYSUT1,R)),OUTDD=SYSUT2
- SELECT MEMBER=PDOS
+ SELECT MEMBER=VancOs
 /*
 //*
 //COPYFILE EXEC PGM=COPYFILE,PARM='-bb dd:in dd:out'
@@ -525,7 +525,7 @@ undivert(multisc.s)dnl
 //SYSTERM  DD  SYSOUT=*
 //SYSIN    DD  DUMMY
 //*
-//PDOS     EXEC PGM=LOADZERO,PARM='dd:in dd:out'
+//VancOs     EXEC PGM=LOADZERO,PARM='dd:in dd:out'
 //STEPLIB  DD  DSN=OZPD.LINKLIB,DISP=SHR
 //IN       DD  DSN=&&COPY2,DISP=(OLD,DELETE)
 //OUT      DD  DSN=&&HEX(PDOSIMG),DISP=(OLD,PASS)
@@ -540,13 +540,13 @@ undivert(multisc.s)dnl
 //SYSPRINT DD SYSOUT=*
 //SYSIN DD *
  COPY INDD=((SYSUT1,R)),OUTDD=SYSUT2
- SELECT MEMBER=PDOS
+ SELECT MEMBER=VancOs
 /*
 //*
 //COPYFILE EXEC PGM=COPYFILE,PARM='-bb dd:in dd:out'
 //STEPLIB  DD  DSN=PDPCLIB.LINKLIB,DISP=SHR
 //IN       DD  DSN=&&COPY,DISP=(OLD,DELETE)
-//OUT      DD  DSN=&&HEX(PDOS),DISP=(OLD,PASS)
+//OUT      DD  DSN=&&HEX(VancOs),DISP=(OLD,PASS)
 //SYSPRINT DD  SYSOUT=*
 //SYSTERM  DD  SYSOUT=*
 //SYSIN    DD  DUMMY
@@ -1282,7 +1282,7 @@ XX
 /* ***************************************************************** */
 /*                                                                   */
 /*  mssup - some support routines useful to C programs using         */
-/*  the multisc (subset) C compiler on z/PDOS                        */
+/*  the multisc (subset) C compiler on z/VancOs                        */
 /*                                                                   */
 /*  this is seen as a header file, so it looks like the normal       */
 /*  way of calling utility routines (with a separate link step)      */
@@ -1391,7 +1391,7 @@ XX
 /* ***************************************************************** */
 
 /* I wanted to use angle brackets here, but that isn't working and needs
-   to be investigated (pdcc on z/PDOS says it can't find mssup.h) */
+   to be investigated (pdcc on z/VancOs says it can't find mssup.h) */
 #include "mssup.h"
 
 void main()
@@ -1462,7 +1462,7 @@ XX
 //OUT      DD  DSN=&&HEX(EXPROGM),DISP=(OLD,PASS)
 //IN       DD  DATA,DLM=XX
 # Written by Paul Edwards and released to the public domain
-# Produce multisc z/PDOS .com file using multisc.
+# Produce multisc z/VancOs .com file using multisc.
 
 all: exprog.com
 
@@ -1479,7 +1479,7 @@ XX
 //SYSTERM  DD  SYSOUT=*
 //OUT      DD  DSN=&&HEX(PDOSIN),DISP=(OLD,PASS)
 //IN       DD  *
-undivert(pdos.cnf)dnl
+undivert(VancOs.cnf)dnl
 /*
 //*
 //COPYFILE EXEC PGM=COPYFILE,PARM='-tt dd:in dd:out'

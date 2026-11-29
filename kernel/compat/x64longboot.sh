@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 out=$(timeout 12 qemu-system-x86_64 -kernel ../x64/kernel.elf -m 128 \
       -nographic -no-reboot 2>&1 || true)
 
-if ! printf '%s\n' "$out" | grep -q 'UCA64 x64 kernel: boot OK'; then
+if ! printf '%s\n' "$out" | grep -q 'VancOs x64 kernel: boot OK'; then
     printf '%s\n' "$out"
     echo "HATA: x64 long mode boot basarisiz" >&2
     exit 1
