@@ -18,7 +18,7 @@ ARM64 ana çekirdek, x86_64 yan çekirdek; iki taraf QEMU köprüsüyle konuşur
 - **ARM64:** `bios`, `pcomm`, `uemacs`, `cc64` (`-arm64` ile gerçek AArch64 assembly), SDK `hello`, `pdas`, `pdld`.
 - **x86_64:** ELF64 yükleyici, ring3, IDT, PIT zamanlayıcı, süreç başına `CR3`, `brk`, `fork`/`exec`/`wait`, PIE ASLR, `#PF` izolasyon testi.
 - **Disk:** ATA PIO + FAT16; `open/read/write/close/lseek`, `DISK.TXT`, diskten ELF `exec`.
-- **UEFI:** `bootaa64.efi` `\bios`'u, `bootx64.efi` uzantısız `\kernel`'ı yükler.
+- **UEFI:** `bootaa64.efi` `\bios`'u, `bootx64.efi` uzantısız `\kernel`'ı yükler. Gerçek OVMF'de x64 UEFI → ELF → payload boot'u çalışır (`kernel/compat/ovmf.sh`).
 - **Köprü:** `compat/ucabi.h`, `ucbridge`, `pcomm bridge`.
 
 ## Derleme ve test
@@ -32,7 +32,7 @@ ARM64 ana çekirdek, x86_64 yan çekirdek; iki taraf QEMU köprüsüyle konuşur
 
 ## Eksikler
 
-- Gerçek donanım/OVMF UEFI boot testi yok; x64 boot QEMU `-kernel`/PVH ile çalışır.
+- Gerçek donanım testi yok. x64 UEFI boot OVMF'de doğrulandı; AArch64 OVMF testi bu cihazda `qemu-system-aarch64` olmadığı için yapılamıyor.
 - x64 UEFI payload yalnızca COM1'e mesaj yazıp `hlt` olur; gerçek `kernel.elf` UEFI'den açılmaz.
 - USB, görüntü, ses ve ağ sürücüsü yok.
 - FAT16 yalnızca mevcut dosyaya overwrite yapar; yeni dosya/küme, büyüme ve alt dizin yok.

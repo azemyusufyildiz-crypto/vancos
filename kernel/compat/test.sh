@@ -7,6 +7,9 @@ echo "== UEFI (A: AArch64, B: x86_64) =="
 ./uefi.sh
 ../../boot/test.sh
 
+echo "== gercek OVMF UEFI boot (x64) =="
+./ovmf.sh
+
 echo "== x64 user-mode (QEMU) =="
 ./x64run.sh ../x64-bin/hello64
 ./x64run.sh ../x64-compiler/hello64c

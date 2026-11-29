@@ -28,12 +28,15 @@ typedef void              *EFI_HANDLE;
 typedef UINTN EFI_STATUS;
 #define EFIAPI __attribute__((ms_abi))
 
+/* UEFI Status degerlerinin bit 63'i hata bitidir. EDK2 EFI_ERROR(n)
+   tam olarak bu sekilde tanimlar; eksik high bit butun kontrolleri bozar. */
+#define EFI_ERRBIT             ((EFI_STATUS)0x8000000000000000ULL)
 #define EFI_SUCCESS            ((EFI_STATUS)0)
-#define EFI_LOAD_ERROR         ((EFI_STATUS)1)
-#define EFI_INVALID_PARAMETER  ((EFI_STATUS)2)
-#define EFI_UNSUPPORTED        ((EFI_STATUS)3)
-#define EFI_BUFFER_TOO_SMALL   ((EFI_STATUS)5)
-#define EFI_NOT_FOUND          ((EFI_STATUS)14)
+#define EFI_LOAD_ERROR         (EFI_ERRBIT | (EFI_STATUS)1)
+#define EFI_INVALID_PARAMETER  (EFI_ERRBIT | (EFI_STATUS)2)
+#define EFI_UNSUPPORTED        (EFI_ERRBIT | (EFI_STATUS)3)
+#define EFI_BUFFER_TOO_SMALL   (EFI_ERRBIT | (EFI_STATUS)5)
+#define EFI_NOT_FOUND          (EFI_ERRBIT | (EFI_STATUS)14)
 
 #define EFI_FILE_MODE_READ   0x0000000000000001ULL
 
@@ -44,9 +47,12 @@ typedef struct {
     UINT8  Data4[8];
 } EFI_GUID;
 
+/* EDK2 MdePkg/Include/Protocol/SimpleFileSystem.h:
+   EFI_SIMPLE_FILE_SYSTEM_PROTOCOL_GUID = 964e5b22-6459-11d2-8e39-00a0c969723b.
+   onceki yanlis GUID (0964e5b2-...) OVMF'de hici bir handle'da bulunmuyordu. */
 static const EFI_GUID fs_guid = {
-    0x0964e5b2U, 0x2b67, 0x11d2,
-    {0x8a, 0x75, 0x00, 0xa0, 0xc9, 0x3f, 0x8f, 0x72}
+    0x964e5b22U, 0x6459, 0x11d2,
+    {0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b}
 };
 static const EFI_GUID fileinfo_guid = {
     0x09576e92U, 0x6d3f, 0x11d2,
@@ -311,15 +317,17 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st)
     {
         return EFI_LOAD_ERROR;
     }
-    if (bs->LocateHandle(0, 0, 0, &count, handles) != EFI_SUCCESS)
+    rc = bs->LocateHandle(0, 0, 0, &count, handles);
+    if (rc != EFI_SUCCESS)
     {
         bs->FreePool(handles);
         return EFI_NOT_FOUND;
     }
     for (i = 0; i < count / sizeof(EFI_HANDLE); i++)
     {
-        if (bs->HandleProtocol(handles[i], (EFI_GUID *)&fs_guid,
-                               (void **)&fs) == EFI_SUCCESS && fs != 0)
+        rc = bs->HandleProtocol(handles[i], (EFI_GUID *)&fs_guid,
+                                (void **)&fs);
+        if (rc == EFI_SUCCESS && fs != 0)
         {
             break;
         }
