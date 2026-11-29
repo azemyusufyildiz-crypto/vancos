@@ -632,7 +632,7 @@ static void syscall_init(void)
 }
 
 /* Syscall ABI:
-   1  = write(fd, buf, len)
+   1  = write(fd, buf, len)             -> konsol veya FAT16 disk fd'si
    3  = getpid()                 -> surec indeksi
    4  = gettick()                -> PIT tick sayisi
    5  = brk(addr)                -> yeni sinir / mevcut sinir (addr=0)
@@ -653,11 +653,47 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
 
     if (nr == UC_SYS_WRITE)                  /* write(fd, buf, len) */
     {
+        unsigned long fd = a1, off, n;
+        struct diskfs_file df;
+        long put;
+
         if (!user_range_ok(current, a2, a3))
         {
             return -1;
         }
-        return (long)serial_write((const char *)a2, a3);
+        if (fd >= MAX_FDS)
+        {
+            return -1;
+        }
+        /* 0/1/2 geleneksel konsol, ama open() bu yuvalari dosyaya ayirmis
+           olabilir: disk bayragi varsa yazma dosyaya gider. */
+        if (!current->fds[fd].disk)
+        {
+            if (fd <= 2U)
+            {
+                return (long)serial_write((const char *)a2, a3);
+            }
+            return -1;                        /* RAM fs salt okunur */
+        }
+        df.cluster = current->fds[fd].disk_cluster;
+        df.size = current->fds[fd].disk_size;
+        off = current->fds[fd].off;
+        n = a3;
+        if (off >= df.size)
+        {
+            return 0;
+        }
+        if (n > df.size - off)
+        {
+            n = df.size - off;                /* dosya buyumez */
+        }
+        put = diskfs_write(&df, off, (const void *)a2, n);
+        if (put < 0)
+        {
+            return -1;
+        }
+        current->fds[fd].off = off + (unsigned long)put;
+        return put;
     }
     if (nr == UC_SYS_GETPID)                  /* getpid */
     {

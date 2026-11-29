@@ -4,7 +4,8 @@
 #include <stddef.h>
 
 /* QEMU'nun birincil IDE kanalindaki ham imaj uzerinde tek bolumlu FAT16.
-   Kök dizindeki kisa (8.3) dosyalar okunur; alt dizin/yazma yok. */
+   Kök dizindeki kisa (8.3) dosyalar okunur; mevcut kumeler icinde
+   overwrite yazma yapilir. Alt dizin, buyume ve yeni dosya yok. */
 
 struct diskfs_file
 {
@@ -20,6 +21,10 @@ int diskfs_lookup(const char *name, unsigned long len,
    kimlik eslemeli kernel tampunu) olabilir. Okunan bayt sayisi. */
 long diskfs_read(struct diskfs_file *file, unsigned long off,
                  void *dst, unsigned long len);
+/* Mevcut dosya boyutunu asmayan yerinde yazma (sector read-modify-write).
+   Yazilan bayt sayisi veya hata. */
+long diskfs_write(struct diskfs_file *file, unsigned long off,
+                  const void *src, unsigned long len);
 /* FAT16'da bir ELF'i ic tampona yukler; exec yolu icin. */
 int diskfs_load_elf(const char *name, unsigned long len,
                     const unsigned char **data, unsigned long *size);

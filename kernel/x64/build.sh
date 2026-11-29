@@ -23,12 +23,13 @@ $CC -c usermode.S -o usermode.o
 echo "== idt.o (istisna + PIT stub'lari) =="
 $CC -c idt.S -o idt.o
 
-echo "== userprog / userprog2 / userbad / userdisk (x64 user ELF) =="
+echo "== userprog / userprog2 / userbad / userdisk / userdiskw (x64 user ELF) =="
 $CC -c usercalls.S -o usercalls.o
 $CC -Os -fPIE -c userprog.c -o userprog.o
 $CC -Os -fPIE -c userprog2.c -o userprog2.o
 $CC -Os -fPIE -c userbad.c -o userbad.o
 $CC -Os -fPIE -c userdisk.c -o userdisk.o
+$CC -Os -fPIE -c userdiskw.c -o userdiskw.o
 ld -m elf_x86_64 -pie -e _start -nostdlib -T userprog.ld -o userprog \
    userprog.o usercalls.o
 ld -m elf_x86_64 -pie -e _start -nostdlib -T userprog2.ld -o userprog2 \
@@ -40,6 +41,8 @@ ld -m elf_x86_64 -r -b binary -o userprog2_bin.o userprog2
 ld -m elf_x86_64 -r -b binary -o userbad_bin.o userbad
 ld -m elf_x86_64 -pie -e _start -nostdlib -T userdisk.ld -o userdisk \
    userdisk.o usercalls.o
+ld -m elf_x86_64 -pie -e _start -nostdlib -T userdisk.ld -o userdiskw \
+   userdiskw.o usercalls.o
 ld -m elf_x86_64 -r -b binary -o userdisk_bin.o userdisk
 ld -m elf_x86_64 -r -b binary -o banner_bin.o banner.txt
 

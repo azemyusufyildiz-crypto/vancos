@@ -280,10 +280,13 @@ değil** `win[i]` penceresine göre kurmalı; aksi halde boot'ta ilk süreçler
 çalıştırmalar arası değişir ama aynı çıkması da olası (kriptografik değil).
 
 Kendi x64 çekirdeğinde gerçek disk yolu da var: ATA PIO (IDE primary master,
-28-bit LBA) + tek bölümlü salt-okunur FAT16 kök dizini. `disk.img`
-`mformat -i disk.img -4` ile üretilir (`-F` FAT32 verir, doğrulamayı bozar),
-`DISK.TXT` kök dizinde açılır; `open/read/close/lseek` RAM fs'e ek olarak
-diskten de okur ve `exec` disk fallback kullanır. `cc64` artık `-arm64`
+28-bit LBA) + tek bölümlü FAT16 kök dizini. `disk.img` 16 MB olarak
+`mformat -i disk.img -c 4` ile üretilir: 8 MB/4 sektör mtools'u FAT12'ye
+düşürüyor, 16 MB gerçek FAT16 veriyor (`-F` FAT32 üretir, `-4` tek başına
+FAT16 garanti etmez). `open/read/close/lseek` RAM fs'e ek olarak diskten de
+okur; `write(fd,...)` disk fd'sine ATA `CMD_WRITE_SECTORS` ile **yerinde
+overwrite** yapar (mevcut boyutu aşmaz, yeni küme/dosya ayırmaz). `exec` disk
+fallback'i diskten 7 KB'lık `UWRITE` ELF'ini yükler. `cc64` artık `-arm64`
 seçeneğiyle **gerçek AArch64 assembly** üretiyor: lexer/parser/MCL aynen
 kalır, son metin katmanı MCL opcode'larını AArch64'e çevirir; tamsayı altküme
 (aritmetik, yerel değişken, döngü, karşılaştırma, çağrı, bölme/mod, string
@@ -306,9 +309,10 @@ heap/fork/exec/wait ve kasıtlı #PF izolasyon testi var.
 - **Süreç izolasyonu / bellek koruması:** kendi x64 çekirdeğinde U/S sayfa
   ayrımı, ring3, IDT, PIT, 4 süreğe kadar round-robin, süreç başına CR3,
   `brk` heap, `fork`/`exec`/`wait`, RAM fs + FAT16 disk, PIE ASLR ve kasıtlı
-  ihlalde #PF var. Disk salt okunur, alt dizin yok; yazma desteği yok.
-- **Sürücüler:** UEFI ELF yükleyici ve ATA PIO/FAT16 okuma var; USB/görüntü/
-  ağ sürücüsü yok.
+  ihlalde #PF var. Diskte mevcut dosyalara overwrite yazma var; büyüme,
+  yeni dosya ve alt dizin yok.
+- **Sürücüler:** UEFI ELF yükleyici ve ATA PIO/FAT16 okuma/yazma var;
+  USB/görüntü/ağ sürücüsü yok.
 - **ARM64 kod üreten derleyici:** `cc64 -arm64` tamsayı altküme için gerçek
   AArch64 üretiyor ve native testten geçiyor; float/SIMD, DLL import'ları ve
   Win64 callback/shadow-space kuralları eksik. Self-hosting henüz yok.

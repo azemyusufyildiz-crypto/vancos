@@ -70,6 +70,19 @@ void _start(void)
     u_write(1, code == 0 ? "userprog2: wait OK\n" : "userprog2: wait BAD\n",
             code == 0 ? 19 : 20);
 
+    /* Ikinci cocuk: diskten UWRITE ELF'ini exec eder. ATA yazma yolu
+       DISK.TXT'yi degistirip geri koyar; ebeveyn sirayla bekler. */
+    pid = u_fork();
+    if (pid == 0)
+    {
+        u_exec("UWRITE", 6);
+        u_exit(9);
+    }
+    code = u_wait(pid);
+    u_write(1, code == 0 ? "userprog2: disk write wait OK\n"
+                         : "userprog2: disk write wait BAD\n",
+            code == 0 ? 30 : 31);
+
     /* Kisa bir sure daha calisip PIT tick'inin gectigini dogrular. */
     i = u_gettick();
     while (u_gettick() - i < 20UL)

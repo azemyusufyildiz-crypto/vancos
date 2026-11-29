@@ -11,6 +11,7 @@ kernel/x64/diskmsg.txt
 kernel/x64/hello64
 kernel/x64/hello64c
 kernel/x64/userdisk
+kernel/x64/userdiskw
 rootfs/bcclib.asm
 rootfs/con
 rootfs/tiny.c

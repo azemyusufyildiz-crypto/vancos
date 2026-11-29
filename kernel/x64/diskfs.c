@@ -1,6 +1,6 @@
-/* UCA64 x64: ATA/IDE PIO (master, 28-bit LBA) + tek bölümlü FAT16 okuyucu.
-   QEMU -drive ...,if=ide ile verilen ham imaj kök dizininden okunur.
-   Disk yazma, alt dizin ve uzun dosya adı yok; bu bir okuma sürücüsüdür. */
+/* UCA64 x64: ATA/IDE PIO (master, 28-bit LBA) + tek bölümlü FAT16.
+   QEMU -drive ...,if=ide ile verilen ham imaj kök dizininden okunur ve
+   mevcut kümelerin içine overwrite yazılır. Alt dizin/yeni dosya yok. */
 
 #include "diskfs.h"
 
@@ -21,12 +21,17 @@
 #define ATA_SR_DRQ  0x08U
 #define ATA_SR_ERR  0x01U
 
-#define CMD_READ_SECTORS 0x20U
-#define CMD_IDENTIFY     0xECU
+#define CMD_READ_SECTORS  0x20U
+#define CMD_WRITE_SECTORS 0x30U
+#define CMD_IDENTIFY      0xECU
 
 #define FAT16_MAX_ELF 65536UL
+/* Bir ATA PIO isleminde en fazla 128 sektor okunur; tampon bunu karsilamali.
+   (512 baytlik eski tampon, coklu sektor okumasinda BPB/elf_buf uzerine
+   yaziyordu.) */
+#define SECTOR_IO_MAX 128UL
 
-static unsigned char sector_buf[512];
+static unsigned char sector_buf[512 * SECTOR_IO_MAX];
 static unsigned char fat_buf[512];
 static unsigned char elf_buf[FAT16_MAX_ELF];
 
@@ -58,6 +63,11 @@ static unsigned short inw(unsigned short port)
     unsigned short v;
     __asm__ volatile("inw %1, %0" : "=a"(v) : "d"(port));
     return v;
+}
+
+static void outw(unsigned short port, unsigned short value)
+{
+    __asm__ volatile("outw %0, %1" : : "a"(value), "d"(port));
 }
 
 /* Donanimsiz/boş kanalda sonsuz beklemeyi önler. */
@@ -161,6 +171,60 @@ static int ata_read_sectors(unsigned long lba, unsigned int count, void *dst)
         out += 512;
     }
     return ata_wait_not_busy();
+}
+
+/* 28-bit LBA PIO yazma. count <= 128 sektor. Kaynak tampon sector_buf
+   olabilecegi gibi kullanici sanali adresi de olabilir (CR3 bu surecin). */
+static int ata_write_sectors(unsigned long lba, unsigned int count,
+                             const void *src)
+{
+    const unsigned char *in = (const unsigned char *)src;
+    unsigned char status;
+    unsigned int sec, i;
+
+    if (count == 0 || count > 128U || lba > 0x0FFFFFFFUL || src == 0)
+    {
+        return -1;
+    }
+    if (ata_wait_not_busy() != 0)
+    {
+        return -1;
+    }
+    outb(ATA_DRIVE, 0xE0U);
+    ata_settle();
+    outb(ATA_ERROR, 0);
+    outb(ATA_SECCNT, (unsigned char)count);
+    outb(ATA_LBA_LO, (unsigned char)(lba & 0xFFUL));
+    outb(ATA_LBA_MID, (unsigned char)((lba >> 8) & 0xFFUL));
+    outb(ATA_LBA_HI, (unsigned char)((lba >> 16) & 0xFFUL));
+    outb(ATA_DRIVE, 0xE0U | (unsigned char)((lba >> 24) & 0x0FUL));
+    outb(ATA_COMMAND, CMD_WRITE_SECTORS);
+
+    for (sec = 0; sec < count; sec++)
+    {
+        if (ata_wait_not_busy() != 0)
+        {
+            return -1;
+        }
+        status = inb(ATA_STATUS);
+        if (status & (ATA_SR_ERR | ATA_SR_DF) || !(status & ATA_SR_DRQ))
+        {
+            return -1;
+        }
+        for (i = 0; i < 256U; i++)
+        {
+            unsigned short w = (unsigned short)in[i * 2U] |
+                               (unsigned short)((unsigned short)in[i * 2U + 1U] << 8);
+            outw(ATA_DATA, w);
+        }
+        in += 512;
+    }
+    if (ata_wait_not_busy() != 0)
+    {
+        return -1;
+    }
+    status = inb(ATA_STATUS);
+    return (status & (ATA_SR_ERR | ATA_SR_DF)) ? -1 : 0;
 }
 
 static unsigned short rd16(const unsigned char *p)
@@ -364,21 +428,25 @@ long diskfs_read(struct diskfs_file *file, unsigned long off,
                  void *dst, unsigned long len)
 {
     unsigned char *out = (unsigned char *)dst;
+    unsigned long bps, spc, cluster_bytes;
     unsigned long cluster, cluster_off, done = 0;
-    unsigned long cluster_bytes;
 
     if (!ready || file == 0 || file->cluster < 2UL ||
         file->cluster >= 0xFFF0UL || dst == 0)
     {
         return -1;
     }
-    if (off >= file->size)
+    bps = bytes_per_sector;
+    spc = sectors_per_cluster;
+    if (bps == 0 || spc == 0 || off >= file->size)
     {
         return 0;
     }
-    len = file->size - off;           /* caller zaten kendi len'ini kisar;
-                                          burada dosya sinirina indiriyoruz. */
-    cluster_bytes = sectors_per_cluster * bytes_per_sector;
+    if (len > file->size - off)
+    {
+        len = file->size - off;       /* dosya sinirini asmayiz */
+    }
+    cluster_bytes = spc * bps;
     cluster = file->cluster;
     cluster_off = off;
     while (cluster_off >= cluster_bytes)
@@ -393,45 +461,153 @@ long diskfs_read(struct diskfs_file *file, unsigned long off,
 
     while (done < len)
     {
-        unsigned long sec_in_cl = cluster_off / bytes_per_sector;
-        unsigned long sec_off = cluster_off % bytes_per_sector;
-        unsigned long lba = data_lba + (cluster - 2UL) * sectors_per_cluster
-                           + sec_in_cl;
-        unsigned long room_in_cl = sectors_per_cluster - sec_in_cl;
+        unsigned long sec_in_cl = cluster_off / bps;
+        unsigned long sec_off = cluster_off % bps;
+        unsigned long lba = data_lba + (cluster - 2UL) * spc + sec_in_cl;
+        unsigned long room_secs = spc - sec_in_cl;
         unsigned long want = len - done;
-        unsigned long need_secs;
-        unsigned long take;
+        unsigned long need_secs, lba_secs, take, i;
 
-        if (room_in_cl == 0)
+        if (room_secs == 0)
         {
             cluster = fat_entry((unsigned short)cluster);
             if (cluster < 2UL || cluster >= 0xFFF0UL)
             {
                 return -1;
             }
+            cluster_off = 0;
             continue;
         }
-        need_secs = (sec_off + want + bytes_per_sector - 1) /
-                    bytes_per_sector;
-        if (need_secs > room_in_cl)
+        need_secs = (sec_off + want + bps - 1UL) / bps;
+        if (need_secs > room_secs)
         {
-            need_secs = room_in_cl;
+            need_secs = room_secs;
+        }
+        if (need_secs > SECTOR_IO_MAX)
+        {
+            need_secs = SECTOR_IO_MAX;
         }
         if (ata_read_sectors(lba, (unsigned int)need_secs, sector_buf) != 0)
         {
             return -1;
         }
-        take = need_secs * bytes_per_sector - sec_off;
+        lba_secs = need_secs * bps - sec_off;
+        take = lba_secs < want ? lba_secs : want;
+        for (i = 0; i < take; i++)
+        {
+            out[done + i] = sector_buf[sec_off + i];
+        }
+        done += take;
+        cluster_off = sec_off + take;
+        if (cluster_off >= cluster_bytes && done < len)
+        {
+            cluster = fat_entry((unsigned short)cluster);
+            if (cluster < 2UL || cluster >= 0xFFF0UL)
+            {
+                return -1;
+            }
+            cluster_off -= cluster_bytes;
+        }
+    }
+    return (long)done;
+}
+
+long diskfs_write(struct diskfs_file *file, unsigned long off,
+                  const void *src, unsigned long len)
+{
+    const unsigned char *in = (const unsigned char *)src;
+    unsigned long bps, spc, cluster_bytes;
+    unsigned long cluster, cluster_off, done = 0;
+
+    if (!ready || file == 0 || src == 0 || file->cluster < 2UL ||
+        file->cluster >= 0xFFF0UL)
+    {
+        return -1;
+    }
+    bps = bytes_per_sector;
+    spc = sectors_per_cluster;
+    if (bps == 0 || spc == 0 || off >= file->size)
+    {
+        return 0;                     /* yeni dosya/kume ayirma yok */
+    }
+    if (len > file->size - off)
+    {
+        len = file->size - off;       /* mevcut boyutu asmayiz */
+    }
+    if (len == 0)
+    {
+        return 0;
+    }
+
+    cluster_bytes = spc * bps;
+    cluster = file->cluster;
+    cluster_off = off;
+    while (cluster_off >= cluster_bytes)
+    {
+        cluster_off -= cluster_bytes;
+        cluster = fat_entry((unsigned short)cluster);
+        if (cluster < 2UL || cluster >= 0xFFF0UL)
+        {
+            return -1;
+        }
+    }
+
+    while (done < len)
+    {
+        unsigned long sec_in_cl = cluster_off / bps;
+        unsigned long sec_off = cluster_off % bps;
+        unsigned long room_secs = spc - sec_in_cl;
+        unsigned long want = len - done;
+        unsigned long need_secs, lba, take, i;
+
+        if (room_secs == 0)
+        {
+            cluster = fat_entry((unsigned short)cluster);
+            if (cluster < 2UL || cluster >= 0xFFF0UL)
+            {
+                return -1;
+            }
+            cluster_off = 0;
+            continue;
+        }
+        need_secs = (sec_off + want + bps - 1UL) / bps;
+        if (need_secs > room_secs)
+        {
+            need_secs = room_secs;
+        }
+        if (need_secs > SECTOR_IO_MAX)
+        {
+            need_secs = SECTOR_IO_MAX;
+        }
+        lba = data_lba + (cluster - 2UL) * spc + sec_in_cl;
+        if (ata_read_sectors(lba, (unsigned int)need_secs, sector_buf) != 0)
+        {
+            return -1;                /* kismi sektorleri koru */
+        }
+        take = need_secs * bps - sec_off;
         if (take > want)
         {
             take = want;
         }
-        for (cluster_off = 0; cluster_off < take; cluster_off++)
+        for (i = 0; i < take; i++)
         {
-            out[done + cluster_off] = sector_buf[sec_off + cluster_off];
+            sector_buf[sec_off + i] = in[done + i];
+        }
+        if (ata_write_sectors(lba, (unsigned int)need_secs, sector_buf) != 0)
+        {
+            return -1;
         }
         done += take;
-        cluster_off = sec_off + take; /* bir sonraki turda surekli konum */
+        cluster_off = sec_off + take;
+        if (cluster_off >= cluster_bytes && done < len)
+        {
+            cluster = fat_entry((unsigned short)cluster);
+            if (cluster < 2UL || cluster >= 0xFFF0UL)
+            {
+                return -1;
+            }
+            cluster_off -= cluster_bytes;
+        }
     }
     return (long)done;
 }

@@ -107,9 +107,10 @@ rootfs/test.sh         # ARM64 uygulamaları + köprü komutları
 - x64 donanımda değil, **QEMU'da sanallaştırılmış** çalışır.
 - Kendi x64 `kernel.elf`'imiz long mode'a geçip ring3'te süreçleri çalıştırır;
   PIT ile preemptive round-robin, süreç başına `CR3`, `getpid`/`gettick`/`brk`,
-  `fork`/`exec`/`wait`, RAM fs ve salt-okunur FAT16 disk (`open`/`read`/
+  `fork`/`exec`/`wait`, RAM fs ve FAT16 disk (`open`/`read`/`write`/
   `close`/`lseek`, `exec` disk fallback), PIE ASLR ve #PF izolasyon testi var.
-  Disk yazma/alt dizin yok; USB/görüntü/ağ sürücüsü yok. VHD'deki PDOS ayrı,
+  Disk yazma mevcut dosya içine overwrite ile sınırlı; büyüme/yeni dosya/alt
+  dizin yok; USB/görüntü/ağ sürücüsü yok. VHD'deki PDOS ayrı,
   daha eksiksiz bir B çekirdeği.
 - ARM64 UEFI `bootaa64.efi` ESP'den `\bios` ELF'ini yükler (`boot/test.sh` host
   testi geçer); x64 `bootx64.efi` ise hâlâ PE iskeleti, x64 boot PVH/QEMU
