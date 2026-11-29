@@ -1,0 +1,121 @@
+; ____________________________________________________________________________
+;
+; Msged Colour file.    
+; ____________________________________________________________________________
+;
+;
+; Colours template file (can be in msged.cfg if wanted).
+;
+; NOTE: The format is:
+;
+; Colour <screen area> <foreground colour> <background colour>
+;
+; Where the colours are:
+;
+;  Foreground            Background
+;
+;       BLACK                     _BLACK
+;       BLUE                      _BLUE
+;       GREEN                     _GREEN
+;       CYAN                      _CYAN
+;       RED                       _RED
+;       MAGENTA                   _MAGENTA
+;       BROWN                     _BROWN
+;       LGREY                     _LGREY
+;       DGREY                     _DGREY
+;       LBLUE                     _LBLUE
+;       LGREEN                    _LGREEN
+;       LCYAN                     _LCYAN
+;       LRED                      _LRED
+;       LMAGENTA                  _LMAGENTA
+;       YELLOW                    _YELLOW
+;       WHITE                     _WHITE
+;       INTENSE                   _BLINK
+;
+; And the screen areas are:
+;
+; The main window (edit and reader mode).
+;
+; MainNorm               - Normal message text.
+; MainQuote              - Quoted message text.
+; MainKludge             - Kludge/information message text.
+; MainTempl              - Template message text.
+; MainInfo               - Information line (top screen line).
+; MainDivide             - Divider line between header and message text.
+; MainHeader             - The header titles (From: etc).
+; MainHdrTxt             - The header text.
+; MainBlock              - A selected block.
+; MainEdit               - Fields being edited in the header.
+; MainWarn               - Warnings.
+; MainNetInf             - Net Info (area/address).
+;
+; The AreaSelect menu and the mouse menu.
+;
+; MenuBorder             - The border colour.
+; MenuNorm               - Unselected text.
+; MenuSelect             - Selected text.
+;
+; Help (not implemented).
+;
+; HelpBorder             - Help Border.
+; HelpNorm               - Normal text.
+; HelpTitle              - Help title text.
+; HelpHighlight          - Help highlight text.
+;
+; Startup screen info box.
+;
+; InfoBorder             - Border colour.
+; InfoNorm               - Normal text colour.
+;
+; Can't remember at the moment.
+;
+; InputBorder
+; InputNorm
+; InputEdit
+;
+; Dialog boxes
+;
+; DlgBorder              - Dialog box borders
+; DlgNorm                - Dialog box window text
+; DlgChNorm              - Dialog checkbox normal colour
+; DlgChSel               - Dialog checkbox selected colour
+; DlgEnNorm              - Dialog entry field selected colour
+; DlgEnSel               - Dialog entry field selected colour
+; DlgButSel              - Dialog button selected colour
+; DlgButNorm             - Dialog button normal colour
+; DlgButShadow           - Dialog button shadow colour
+;
+; List
+;
+; ListBdr                - Border
+; ListTitle              - Title
+; ListNorm               - Normal text
+; ListInfo               - Info text at bottom
+; ListSelect             - Selected text
+;
+; -----------------------------------------------------------------
+; Some colours that Bill likes but I reckon are awful
+;
+;
+; Colour MainTempl    WHITE _BLACK
+;
+; Colour DlgButNorm   BLUE  _CYAN
+; Colour DlgButSel    BLUE  _CYAN
+; Colour DlgChSel     RED   _LGREY
+;
+; Colour MainNorm        LGREY   _BLACK
+; Colour MainQuote       GREEN   _BLACK
+; Colour MainKludge      LRED    _BLACK
+; Colour MainTempl       LGREY   _BLACK
+; Colour MainInfo        LWHITE  _BLUE
+; Colour MainDivide      BLUE    _BLACK
+; Colour MainHeader      LRED    _BLACK
+; Colour MainHdrTxt      WHITE   _BLACK
+; Colour MainBlock       WHITE   _BLUE
+; Colour MainEdit        YELLOW  _RED
+; Colour MainWarn        LCYAN   _GREEN
+; Colour MenuBorder      WHITE   _BLUE
+; Colour MenuNorm        WHITE   _BLUE
+; Colour MenuSelect      WHITE   _BLACK
+;
+; End of file

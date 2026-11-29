@@ -1,0 +1,14 @@
+This version of MicroEMACS 3.6 has been modified by Paul Edwards
+All changes remain public domain.
+
+Made available at http://pdos.org
+
+
+Note that the original MicroEMACS 3.6 was posted to mod.sources
+(now known as comp.sources.unix) around 1986-04-16 in shar format.
+
+The complete thing is here (9 parts - 8 with code):
+
+http://sources.vsta.org/comp.sources.unix/volume4/uemacs3.6/
+
+Further versions (ie 3.7 onwards) from Daniel Lawrence were copyrighted.

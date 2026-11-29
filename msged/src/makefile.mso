@@ -1,0 +1,53 @@
+# Makefile for MSC 6.0 for OS/2 16-bit
+
+MSGDIR=..\..\msgapi
+COPTS=-AL -Lp -Ox
+#COPTS=
+
+.c.obj:
+  cl $(COPTS) -c -DUSE_MSGAPI -DMSC -DOS2 -DOS216 -UMSDOS -I$(MSGDIR) $<
+
+objs=areas.obj    \
+     bmg.obj      \
+     config.obj   \
+     control.obj  \
+     date.obj     \
+     dialogs.obj  \
+     dirute.obj   \
+     dlgbox.obj   \
+     fido.obj     \
+     getopts.obj  \
+     help.obj     \
+     helpcmp.obj  \
+     helpinfo.obj \
+     init.obj     \
+     keycode.obj  \
+     list.obj     \
+     maintmsg.obj \
+     makemsgn.obj \
+     memextra.obj \
+     menu.obj     \
+     misc.obj     \
+     mnu.obj      \
+     msg.obj      \
+     msged.obj    \
+     mxbt.obj     \
+     normalc.obj  \
+     nshow.obj    \
+     os2scr.obj   \
+     quick.obj    \
+     quote.obj    \
+     readmail.obj \
+     screen.obj   \
+     strextra.obj \
+     system.obj   \
+     template.obj \
+     textfile.obj \
+     userlist.obj \
+     vsev.obj     \
+     vsevops.obj  \
+     win.obj      \
+     wrap.obj
+
+msgedo.exe: $(objs)
+  cl $(COPTS) $(objs) -Femsgedo.exe -F 2000 $(MSGDIR)\msgapimo.lib

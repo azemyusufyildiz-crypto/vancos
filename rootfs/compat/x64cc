@@ -1,0 +1,68 @@
+#!/bin/bash
+# x64cc -- ARM64 (aarch64) host üzerinden x86_64 ELF üreten çapraz derleyici.
+#
+# Kullanım:
+#   x64cc [-o cikti] kaynak.c        # statik x86_64 ELF (uzantısız)
+#   x64cc [-o cikti] kaynak.S        # statik x86_64 ELF (uzantısız)
+#   x64cc -S kaynak.c                # x86_64 assembly üretir (.s)
+#   x64cc -c kaynak.c                # x86_64 obje üretir (.o)
+#
+# Çıktı varsayılan olarak kaynağın uzantısız adıdır (.exe kullanılmaz).
+set -e
+
+DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+CC=${X64CC:-clang}
+LD=${X64LD:-ld}
+TARGET="x86_64-none-elf"
+CFLAGS="--target=$TARGET -ffreestanding -fno-builtin -fno-pic -fno-pie -fno-stack-protector -Os -Wall -Wextra"
+
+mode=elf
+out=""
+src=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -S) mode=asm; shift ;;
+        -c) mode=obj; shift ;;
+        -o) out="$2"; shift 2 ;;
+        -*) echo "x64cc: bilinmeyen seçenek: $1" >&2; exit 1 ;;
+        *)
+            if [ -n "$src" ]; then
+                echo "x64cc: birden fazla kaynak desteklenmiyor" >&2
+                exit 1
+            fi
+            src="$1"; shift
+            ;;
+    esac
+done
+
+if [ -z "$src" ]; then
+    echo "kullanim: x64cc [-S|-c] [-o cikti] kaynak.c|.S" >&2
+    exit 1
+fi
+[ -f "$src" ] || { echo "x64cc: dosya yok: $src" >&2; exit 1; }
+
+base=$(basename "$src")
+base=${base%.*}
+case "$mode" in
+    asm) out=${out:-$base.s} ;;
+    obj) out=${out:-$base.o} ;;
+    elf) out=${out:-$base} ;;
+esac
+
+tmp="$DIR/.x64cc-$$"
+$CC $CFLAGS -c "$src" -o "$tmp.o"
+
+case "$mode" in
+    asm)
+        $CC $CFLAGS -S "$src" -o "$out"
+        ;;
+    obj)
+        mv "$tmp.o" "$out"
+        ;;
+    elf)
+        $LD -m elf_x86_64 -e _start -nostdlib -static -o "$out" "$tmp.o"
+        readelf -h "$out" | grep -E 'Class:|Machine:' >/dev/null
+        ;;
+esac
+rm -f "$tmp.o"
+echo "$out"

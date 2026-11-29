@@ -1,0 +1,22 @@
+#!/bin/bash
+# Yapışık ikiz doğrulaması: iki çekirdek + iki UEFI + x64 derleyici.
+set -e
+cd "$(dirname "$0")"
+
+echo "== UEFI (A: AArch64, B: x86_64) =="
+./uefi.sh
+
+echo "== x64 user-mode (QEMU) =="
+./x64run.sh ../x64-bin/hello64
+./x64run.sh ../x64-compiler/hello64c
+
+echo "== x64 derleyici ARM uzerinde =="
+../x64-compiler/build.sh
+
+echo "== x64 sistem cekirdegi (VHD) =="
+python3 ./x64probe.py
+
+echo "== kendi x64 ELF'imiz (PVH -> long mode) =="
+./x64longboot.sh
+
+echo "Uyumluluk katmani testi tamam."

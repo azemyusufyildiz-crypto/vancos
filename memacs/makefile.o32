@@ -1,0 +1,42 @@
+# Released to the public domain.
+#
+# Anyone and anything may copy, edit, publish,
+# use, compile, sell and distribute this work
+# and all its parts in any form for any purpose,
+# commercial and non-commercial, without any restrictions,
+# without complying with any conditions
+# and by any means.
+
+# Produces OS/2 2.0 executable.
+# Links against library produced by makefile.sos
+
+CC=gccwin
+COPTS=-U__WIN32__ -D__HAVESYS__=_System -O2 -fno-common -ansi \
+    -DC90 \
+    -D__OS2__ -D__32BIT__ -D__NOBIVA__ -S -I. -I../pdos/pdpclib
+AR=xar
+
+TARGET=uemacs.exe
+TEMP_ARCHIVE=temp.lib
+OBJS=		ansi.obj basic.obj bind.obj buffer.obj display.obj file.obj \
+		fileio.obj line.obj lock.obj main.obj random.obj region.obj \
+		search.obj spawn.obj termio.obj window.obj word.obj
+
+all: clean $(TARGET)
+
+$(TARGET): $(OBJS)
+  $(AR) s $(TEMP_ARCHIVE)
+# executable needs to be marked fullscreen, because it uses setvbuf
+  pdld --fullscreen -s --oformat lx --stub ../pdos/pdpclib/needpdos.exe -o uemacs.exe ../pdos/pdpclib/os2strt.obj main.obj $(TEMP_ARCHIVE) ../pdos/pdpclib/pdpos2.lib ../pdos/pdpclib/os2.lib
+  rm -f $(TEMP_ARCHIVE)
+
+.c.obj:
+  $(CC) $(COPTS) -o $*.s $<
+  pdas --oformat coff -o $@ $*.s
+  rm -f $*.s
+  $(AR) r $(TEMP_ARCHIVE) $@
+
+clean:
+  rm -f *.obj
+  rm -f $(TARGET)
+  rm -f $(TEMP_ARCHIVE)

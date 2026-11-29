@@ -1,0 +1,69 @@
+# pdas - yerel AArch64 ELF derlemesi (clang + GNU as + ld).
+# Once ../pdpclib icin makefile.a64 (altld=ld) calistirilmis olmali.
+#
+# Not: asil pdas, bios altinda argumanlari cmd'den almasi icin pgastart.o
+# (__crt0) ile baglanir. Tablo ureticisi `gen` ise dogrudan Linux'ta
+# calistigi icin linstart.o (_start) ile baglanir.
+# i386_opc.tbl -> i386_opc.i -> i386_tbl.h uretimi de yerel olarak yapilir.
+
+CC=clang
+AS=as
+LD=ld
+
+COPTS=-S -O1 -D__ARM__ -D__64BIT__ -D__LONG64__ -DNO_LONG_LONG \
+    -D__gnu_linux__ -D__PDOS386__ -D__PDOSGEN__ -D__ARMGEN__ \
+    -D__USEBIVA__ -nostdinc -nostdlib -fno-builtin \
+    -fno-stack-protector -fno-pie -ansi \
+    -I. -Isrc -Isrc/hashtab -I../pdld/src -I../pdld/src/bytearray \
+    -I../pdpclib -I../generic -I../src
+LDFLAGS=-e __crt0 --emit-relocs -nostdlib
+LIBS=../pdpclib/pgastart.o ../pdpclib/pdplinux.a
+
+# `gen` host uygulamasi: Linux _start ile baglanir.
+GEN_COPTS=-S -O1 -D__ARM__ -D__64BIT__ -D__LONG64__ -DNO_LONG_LONG \
+    -D__USEBIVA__ -nostdinc -nostdlib -fno-builtin \
+    -fno-stack-protector -fno-pie -ansi \
+    -I. -Isrc -Isrc/hashtab -I../pdld/src -I../pdld/src/bytearray \
+    -I../pdpclib
+GEN_LDFLAGS=-e _start --emit-relocs -nostdlib
+GEN_LIBS=../pdpclib/pdplinux.a
+
+VPATH=src:src/hashtab:../pdld/src:../pdld/src/bytearray
+
+OBJS=a_out.o as.o bytearray.o cfi.o coff.o cond.o cstr.o elf.o error.o \
+    expr.o frags.o hashtab.o libas.o listing.o load_line.o process.o \
+    sections.o symbols.o write.o int64sup.o i386_as.o elf_bytearray.o
+
+all: clean generate pdas
+
+pdas: $(OBJS)
+	$(LD) $(LDFLAGS) -o $@ $(OBJS) $(LIBS)
+
+.c.o:
+	$(CC) $(COPTS) -o $*.s $<
+	$(AS) -o $@ $*.s
+	rm -f $*.s
+
+# Tablo ureticisi once derlenip calistirilir (Windows gen.exe ekanalagi yerine).
+generate: i386_tbl.h
+
+i386_tbl.h: gen i386_opc.i
+	./gen i386_opc.i i386_tbl.h
+
+i386_opc.i: src/i386_opc.tbl src/i386_opc.h
+	$(CC) -x c -E -D__ARM__ -D__64BIT__ -D__LONG64__ -DNO_LONG_LONG \
+	    -D__USEBIVA__ -I. -Isrc -Isrc/hashtab -I../pdld/src \
+	    -I../pdld/src/bytearray -I../pdpclib -o $@ $<
+
+i386_gen.o: src/i386_gen.c
+	$(CC) $(GEN_COPTS) -o i386_gen.s $<
+	$(AS) -o $@ i386_gen.s
+	rm -f i386_gen.s
+
+gen: i386_gen.o
+	$(LD) $(GEN_LDFLAGS) -o $@ i386_gen.o $(GEN_LIBS)
+
+i386_as.o: i386_tbl.h
+
+clean:
+	rm -f $(OBJS) *.o *.s pdas gen i386_opc.i i386_tbl.h

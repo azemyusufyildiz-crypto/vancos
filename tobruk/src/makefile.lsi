@@ -1,0 +1,14 @@
+CC=lcc
+COPTS=-w -I. -DMSDOS
+OBJS=tobruk.obj seenby.obj dtsplit.obj getopts.obj \
+     faddr.obj mailproc.obj error.obj prseaddr.obj strinl.obj \
+     stritr.obj estdio.obj estdlib.obj dtfido.obj trav.obj \
+     exists.obj reform.obj patmat.obj pkt.obj repo.obj repofile.obj \
+     findkblk.obj slidwin.obj dtsplitm.obj
+
+tobrukd.exe: $(OBJS)
+	$(CC) $(COPTS) -o tobrukd.exe *.obj 
+  
+.c.obj:
+	$(CC) -c $(COPTS) $<
+

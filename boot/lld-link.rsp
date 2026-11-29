@@ -1,0 +1,6 @@
+/nologo
+/subsystem:efi_application
+/entry:efi_main
+/nodefaultlib
+/machine:arm64
+/base:0x400000

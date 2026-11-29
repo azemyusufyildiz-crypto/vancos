@@ -1,0 +1,61 @@
+# Makefile for Microsoft C 6.0 for DOS
+
+MSGDIR=..\..\msgapi
+COPTS=-AL -Lr -Ox
+
+.c.obj:
+  cl $(COPTS) -w -c -DMSDOS -DMSC -DUSE_MSGAPI -Lr -I$(MSGDIR) $<
+
+.asm.obj:
+  masm /mx /DMODL=large $*.asm,,,,
+
+objs=areas.obj    \
+     bmg.obj      \
+     config.obj   \
+     control.obj  \
+     critical.obj \
+     date.obj     \
+     dialogs.obj  \
+     dirute.obj   \
+     dlgbox.obj   \
+     dosasm.obj   \
+     dosmisc.obj  \
+     fido.obj     \
+     getopts.obj  \
+     help.obj     \
+     helpcmp.obj  \
+     helpinfo.obj \
+     ibmscrn.obj  \
+     init.obj     \
+     keycode.obj  \
+     list.obj     \
+     maintmsg.obj \
+     makemsgn.obj \
+     memextra.obj \
+     menu.obj     \
+     misc.obj     \
+     mnu.obj      \
+     mouse4.obj   \
+     msg.obj      \
+     msged.obj    \
+     mxbt.obj     \
+     normalc.obj  \
+     nshow.obj    \
+     quick.obj    \
+     quote.obj    \
+     readmail.obj \
+     screen.obj   \
+     spawn.obj    \
+     strextra.obj \
+     system.obj   \
+     template.obj \
+     textfile.obj \
+     userlist.obj \
+     vio.obj      \
+     vsev.obj     \
+     vsevops.obj  \
+     win.obj      \
+     wrap.obj
+
+msged.exe: $(objs)
+  cl $(COPTS) -Femsged.exe -F 2000 *.obj $(MSGDIR)\msgapim.lib

@@ -1,0 +1,16 @@
+# Makefile for MSC 6.0
+
+CC=cl
+COPTS=-ml -w -I. -I\msgapi\include -DMSDOS -DUSE_MSGAPI
+OBJS=tobruk.obj seenby.obj dtsplit.obj getopts.obj \
+     faddr.obj mailproc.obj error.obj prseaddr.obj strinl.obj \
+     stritr.obj estdio.obj estdlib.obj dtfido.obj trav.obj \
+     exists.obj reform.obj patmat.obj pkt.obj repo.obj repofile.obj \
+     findkblk.obj slidwin.obj dtsplitm.obj route.obj
+
+tobrukd.exe: $(OBJS)
+  $(CC) $(COPTS) -Fetobrukd.exe -Lr *.obj
+  
+.c.obj:
+  $(CC) -c $(COPTS) $<
+

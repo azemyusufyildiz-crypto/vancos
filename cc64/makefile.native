@@ -1,0 +1,24 @@
+# cc64 (BCC) - yerel AArch64 ELF derlemesi
+# Once pdpclib/makefile.a64 derlenmis olmali.
+# Not: cc64 x64/Win64 assembly uretir; -s ile baglama/DLL asamasi atlanir.
+
+CC=clang
+AS=as
+COPTS=-S -O1 -D__gnu_linux__ -D__USEBIVA__ -D__UNOPT__ -D__PDOS386__ \
+    -D__PDOSGEN__ -D__ARMGEN__ -D__64BIT__ -D__ARM__ -D__NODECLSPEC__ \
+    -DBLDGENERIC -D__WIN32__ -I. -I../pdpclib -I../generic -I../src \
+    -fno-builtin -fno-stack-protector -fno-pie -ansi
+
+all: clean cc64
+
+cc64: cc64.o junk.o
+	ld -e __crt0 --emit-relocs -nostdlib -o cc64 \
+	    ../pdpclib/pgastart.o cc64.o junk.o ../pdpclib/pdplinux.a
+
+.c.o:
+	$(CC) $(COPTS) -o $*.s $<
+	$(AS) -o $@ $*.s
+	rm -f $*.s
+
+clean:
+	rm -f *.o cc64 *.s

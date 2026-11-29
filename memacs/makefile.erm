@@ -1,0 +1,48 @@
+# Released to the public domain.
+#
+# Anyone and anything may copy, edit, publish,
+# use, compile, sell and distribute this work
+# and all its parts in any form for any purpose,
+# commercial and non-commercial, without any restrictions,
+# without complying with any conditions
+# and by any means.
+
+# This makefile builds 32-bit ELF uemacs.exe for ARM
+# makefile.erm in PDPCLIB must be used before using this makefile
+
+CC=gccprm
+CFLAGS=-O0
+COPTS=$(CFLAGS) -S -D__USEBIVA__ \
+  -I. -I../pdos/pdpclib -I../pdos/generic -DC90 \
+  -ansi -fno-common -fno-builtin \
+  -D__ARM__ -fno-common -mapcs-32 \
+  -D__gnu_linux__ -msoft-float
+LD=pdld --oformat elf
+#lderm
+LDFLAGS=-e __start
+AS=asprm
+AR=arprm
+
+TARGET=uemacs.exe
+TEMP_ARCHIVE=temp.lib
+OBJS=		ansi.obj basic.obj bind.obj buffer.obj display.obj file.obj \
+		fileio.obj line.obj lock.obj main.obj random.obj region.obj \
+		search.obj spawn.obj termio.obj window.obj word.obj
+
+all: clean $(TARGET)
+
+$(TARGET): $(OBJS)
+  $(AR) s $(TEMP_ARCHIVE)
+  $(LD) $(LDFLAGS) -s --emit-relocs -o $(TARGET) ../pdos/pdpclib/linstart.o main.obj $(TEMP_ARCHIVE) ../pdos/pdpclib/pdperm.a
+  rm -f $(TEMP_ARCHIVE)
+
+.c.obj:
+  $(CC) $(COPTS) -o $*.s $<
+  $(AS) -o $@ $*.s
+  rm -f $*.s
+  $(AR) r $(TEMP_ARCHIVE) $@
+
+clean:
+  rm -f *.obj
+  rm -f $(TARGET)
+  rm -f $(TEMP_ARCHIVE)

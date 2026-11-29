@@ -1,0 +1,13 @@
+; ___________________________________________________________________________
+;
+; Msged Colour file for monochrome monitors provided by Axel Schwarz.    
+; ___________________________________________________________________________
+
+Color MainTempl    WHITE _BLACK
+Color MainNorm  white  _black
+Color MainWarn  black  _white
+Color MainQuote       GREEN   _BLACK
+Color MainBlock black  _white
+Color MainInfo  white  _black
+Color MenuSelect      BLACK   _WHITE
+Color ListSelect      BLACK   _WHITE

@@ -1,0 +1,29 @@
+# Produce Windows executables
+# links with PDPCLIB created by makefile.std
+
+CC=sccwin
+LD=pdld
+LDFLAGS=--no-insert-timestamp
+AS=pdas
+AR=xar
+
+all: clean scc.exe
+
+scc.exe: cg.obj decl.obj error.obj expr.obj gen.obj main.obj misc.obj \
+    opt.obj prep.obj scan.obj stmt.obj sym.obj tree.obj \
+    lib/strdup.obj
+  $(AR) s temp.lib
+  $(LD) $(LDFLAGS) -s -o scc.exe ../../pdos/pdpclib/w32start.obj main.obj temp.lib ../../pdos/pdpclib/msvcrt.lib ../../pdos/pdpclib/winsupa.obj
+
+.c.obj:
+  pdcc -E -D__SUBC__ -D__WIN32__ -Dunsigned= -Dlong=int -Dshort=int -Dconst= -Ddouble=int -I ../../pdos/pdpclib -I . -o $*.i $<
+  $(CC) -S $*.i
+  rm -f $*.i
+  $(AS) -o $@ --oformat coff $*.s
+  rm -f $*.s
+  $(AR) r temp.lib $*.obj
+
+clean:
+  rm -f *.obj
+  rm -f scc.exe
+  rm -f temp.lib

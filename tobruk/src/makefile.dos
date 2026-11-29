@@ -1,0 +1,14 @@
+CC=bcc
+COPTS=-ml -w -I. -I..\..\smapi -DUSE_MSGAPI -DMSDOS
+OBJS=tobruk.obj seenby.obj dtsplit.obj getopts.obj \
+     faddr.obj mailproc.obj error.obj prseaddr.obj strinl.obj \
+     stritr.obj estdio.obj estdlib.obj dtfido.obj trav.obj \
+     exists.obj reform.obj patmat.obj pkt.obj repo.obj repofile.obj \
+     findkblk.obj slidwin.obj dtsplitm.obj route.obj
+
+tobrukd.exe: $(OBJS)
+  $(CC) $(COPTS) -etobrukd.exe *.obj ..\..\smapi\smapibcd.lib
+  
+.c.obj:
+  $(CC) -c $(COPTS) $<
+

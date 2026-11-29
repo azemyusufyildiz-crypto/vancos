@@ -1,0 +1,43 @@
+# This is the makefile to build pdpclib using
+# the xcc compiler to produce a Linux ELF
+# executable but with Win64 calling conventions
+# for function calls (but not syscalls)
+
+CC=xcc -m64 -fmax-errors=1
+
+CFLAGS=
+COPTS=$(CFLAGS) -D__gnu_linux__ -I . -I../src \
+    -D__64BIT__ -DNOUNDMAIN -D__W64SHELL__ \
+    -DWINNEWMOD
+
+AR=xar
+
+AS=sasm -f win64
+
+LD=pdld --no-insert-timestamp --oformat elf
+
+
+all: pdptest.exe
+
+pdptest.exe: linstart.obj pdptest.obj stdio.obj string.obj stdlib.obj \
+       start.obj time.obj errno.obj assert.obj signal.obj locale.obj \
+       ctype.obj setjmp.obj math.obj __memmgr.obj l64supc.obj
+  rm -f pdpwin64.lib
+  $(AR) r pdpwin64.lib linstart.obj stdio.obj string.obj stdlib.obj l64supc.obj
+  $(AR) r pdpwin64.lib start.obj time.obj errno.obj assert.obj signal.obj
+  $(AR) r pdpwin64.lib locale.obj ctype.obj setjmp.obj math.obj __memmgr.obj
+  $(AR) s pdpwin64.lib
+  $(LD) -s -e ___pdpstart --image-base 0x400000 -nostdlib -o pdptest.exe linstart.obj pdptest.obj pdpwin64.lib
+
+.c.obj:
+  $(CC) $(COPTS) -o $*.s $<
+  $(AS) -o $@ $*.s
+  rm -f $*.s
+
+.asm.obj:
+  $(AS) -DLINUX -o $@ $<
+#  ml64 -nologo -c -DLINUX -Fo$@ $<
+
+clean:
+  rm -rf *.obj
+  rm -rf pdptest.exe

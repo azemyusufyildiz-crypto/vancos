@@ -1,0 +1,31 @@
+# Native AArch64 ELF build of MicroEMACS for UCA64.
+# Uses the locally built pdpclib (makefile.a64 altld=ld CC=clang).
+
+CC=clang
+AS=as
+AR=ar
+COPTS=-S -O2 -D__gnu_linux__ -D__USEBIVA__ -D__UNOPT__ -D__PDOS386__ \
+    -D__PDOSGEN__ -D__ARMGEN__ -D__64BIT__ -D__ARM__ \
+    -DC90 -I. -I../pdpclib -I../generic -I../src -fno-builtin -fno-stack-protector -fno-pie -ansi
+LD=ld -e __crt0 --emit-relocs
+
+TARGET=uemacs
+TEMP_ARCHIVE=temp.a
+OBJS=ansi.o basic.o bind.o buffer.o display.o file.o fileio.o line.o \
+     lock.o main.o random.o region.o search.o spawn.o termio.o window.o word.o
+
+all: clean $(TARGET)
+
+$(TARGET): $(OBJS)
+	$(AR) r $(TEMP_ARCHIVE) $(OBJS)
+	$(LD) -nostdlib -o $(TARGET) ../pdpclib/pgastart.o main.o $(TEMP_ARCHIVE) ../pdpclib/pdplinux.a
+	rm -f $(TEMP_ARCHIVE)
+
+.c.o:
+	$(CC) $(COPTS) -o $*.s $<
+	$(AS) -o $@ $*.s
+	rm -f $*.s
+	$(AR) r $(TEMP_ARCHIVE) $@
+
+clean:
+	rm -f *.o $(TARGET) $(TEMP_ARCHIVE) *.s

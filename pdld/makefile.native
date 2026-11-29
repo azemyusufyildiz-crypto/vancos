@@ -1,0 +1,42 @@
+# pdld - yerel AArch64 ELF derlemesi (clang + GNU as + ld).
+# Once ../pdpclib icin makefile.a64 (altld=ld) calistirilmis olmali.
+#
+# Not: bios altinda argumanlari cmd'den almasi icin pgastart.o (__crt0)
+# ile baglanir. Dogrudan Linux'ta calistirmak icin linstart.o gerekir;
+# sistemin asil hedefi bios oldugu icin pgastart tercih edildi.
+
+CC=clang
+AS=as
+LD=ld
+
+COPTS=-S -O1 -D__ARM__ -D__64BIT__ -D__LONG64__ -DNO_LONG_LONG \
+    -D__gnu_linux__ -D__PDOS386__ -D__PDOSGEN__ -D__ARMGEN__ \
+    -D__USEBIVA__ -nostdinc -nostdlib -fno-builtin \
+    -fno-stack-protector -fno-pie -ansi \
+    -I. -Isrc -Isrc/bytearray -Isrc/hashtab -Isrc/ftebc \
+    -I../pdpclib -I../generic -I../src
+LDFLAGS=-e __crt0 --emit-relocs -nostdlib
+LIBS=../pdpclib/pgastart.o ../pdpclib/pdplinux.a
+
+VPATH=src:src/bytearray:src/hashtab:src/ftebc
+
+# makefile.n64'te omf.obj iki kez listelenmistir; burada tektir.
+OBJS=aout.o aout_bytearray.o atari.o atari_bytearray.o binary.o \
+    bytearray.o cms.o coff.o coff_bytearray.o coff_implib_compat.o \
+    elf.o elf_bytearray.o error.o febc.o hashtab.o hunk.o ld.o libld.o \
+    link.o lx.o lx_bytearray.o macho.o macho_bytearray.o mainframe.o \
+    map.o mts.o musicsp.o omf.o read.o sections.o symbols.o tebc.o \
+    vse.o xmalloc.o xmit.o z390.o int64sup.o
+
+all: clean pdld
+
+pdld: $(OBJS)
+	$(LD) $(LDFLAGS) -o $@ $(OBJS) $(LIBS)
+
+.c.o:
+	$(CC) $(COPTS) -o $*.s $<
+	$(AS) -o $@ $*.s
+	rm -f $*.s
+
+clean:
+	rm -f $(OBJS) *.o *.s pdld

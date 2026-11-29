@@ -1,0 +1,130 @@
+;Project file: E:\DEVEL\MSGED\SRC\pacific.PRJ for Pacific C MS-DOS V7.50
+
+List: Object Files	Abs Auto
+Entry: $(LIB)\RT86--DL.OBJ
+Endlist:
+
+List: CPP Include Paths	Abs Auto
+Entry: $(INC)
+Endlist:
+
+List: CPP Pre-defined Symbols	Abs Auto
+Entry: -DDOS
+Entry: -D_HOSTED
+Entry: -Di8086
+Entry: -D__PACIFIC__
+Entry: -DHI_TECH_C
+Entry: -DLARGE_CODE
+Entry: -SP4,4,4,4,4,4,4
+Entry: -S1,2,2,4,4,8
+Entry: -DLARGE_DATA
+Entry: -DLARGE_MODEL
+Entry: -DMSDOS
+Entry: -DPACIFIC
+Entry: -DNODOSSWAP
+Endlist:
+
+List: Source Files	Abs Auto
+Entry: E:\DEVEL\MSGED\SRC\AREAS.C
+Entry: E:\DEVEL\MSGED\SRC\BMG.C
+Entry: E:\DEVEL\MSGED\SRC\CONFIG.C
+Entry: E:\DEVEL\MSGED\SRC\CONTROL.C
+Entry: E:\DEVEL\MSGED\SRC\DATE.C
+Entry: E:\DEVEL\MSGED\SRC\DIALOGS.C
+Entry: E:\DEVEL\MSGED\SRC\DIRUTE.C
+Entry: E:\DEVEL\MSGED\SRC\DLGBOX.C
+Entry: E:\DEVEL\MSGED\SRC\DOSASM.C
+Entry: E:\DEVEL\MSGED\SRC\DOSMISC.C
+Entry: E:\DEVEL\MSGED\SRC\FIDO.C
+Entry: E:\DEVEL\MSGED\SRC\GETOPTS.C
+Entry: E:\DEVEL\MSGED\SRC\HELP.C
+Entry: E:\DEVEL\MSGED\SRC\HELPCMP.C
+Entry: E:\DEVEL\MSGED\SRC\HELPINFO.C
+Entry: E:\DEVEL\MSGED\SRC\IBMSCRN.C
+Entry: E:\DEVEL\MSGED\SRC\INIT.C
+Entry: E:\DEVEL\MSGED\SRC\KEYCODE.C
+Entry: E:\DEVEL\MSGED\SRC\LIST.C
+Entry: E:\DEVEL\MSGED\SRC\MAINTMSG.C
+Entry: E:\DEVEL\MSGED\SRC\MAKEMSGN.C
+Entry: E:\DEVEL\MSGED\SRC\MEMEXTRA.C
+Entry: E:\DEVEL\MSGED\SRC\MENU.C
+Entry: E:\DEVEL\MSGED\SRC\MISC.C
+Entry: E:\DEVEL\MSGED\SRC\MOUSE4.C
+Entry: E:\DEVEL\MSGED\SRC\MNU.C
+Entry: E:\DEVEL\MSGED\SRC\MSGED.C
+Entry: E:\DEVEL\MSGED\SRC\MXBT.C
+Entry: E:\DEVEL\MSGED\SRC\NORMALC.C
+Entry: E:\DEVEL\MSGED\SRC\NSHOW.C
+Entry: E:\DEVEL\MSGED\SRC\PACIFIC.C
+Entry: E:\DEVEL\MSGED\SRC\QUICK.C
+Entry: E:\DEVEL\MSGED\SRC\QUOTE.C
+Entry: E:\DEVEL\MSGED\SRC\READMAIL.C
+Entry: E:\DEVEL\MSGED\SRC\RFIND1ST.C
+Entry: E:\DEVEL\MSGED\SRC\SCREEN.C
+Entry: E:\DEVEL\MSGED\SRC\STREXTRA.C
+Entry: E:\DEVEL\MSGED\SRC\SYSTEM.C
+Entry: E:\DEVEL\MSGED\SRC\TEMPLATE.C
+Entry: E:\DEVEL\MSGED\SRC\TEXTFILE.C
+Entry: E:\DEVEL\MSGED\SRC\USERLIST.C
+Entry: E:\DEVEL\MSGED\SRC\VIO.C
+Entry: E:\DEVEL\MSGED\SRC\VSEV.C
+Entry: E:\DEVEL\MSGED\SRC\VSEVOPS.C
+Entry: E:\DEVEL\MSGED\SRC\WIN.C
+Entry: E:\DEVEL\MSGED\SRC\WRAP.C
+Endlist:
+
+
+List: Libraries	Abs Auto
+Entry: $(LIB)\86--DLC.LIB
+Endlist:
+
+List: Linker options	Abs Auto
+Entry: -lm
+Entry: -p_TEXT,text,CODE=0/,LDATA=0/,LBSS=0/,NVRAM=0/,data=0/,bss,stack=0/
+Endlist:
+
+List: Objtohex options	Abs Auto
+Entry: -lDos_hdr
+Entry: -E00h
+Endlist:
+
+
+Int: OuputFormat: 0
+Int: Warnlevel: 0
+Int: IdLength: 31
+Int: DebugBaud: 0
+Int: ComPort: 0
+Int: GlobOptLevel: 1
+Int: Rom_addr: 1015808
+Int: Init_addr: 1048560
+Int: Bss_addr: 256
+Int: Bss_size: 32512
+Int: Nvram_addr: 32768
+Int: Modelno: 1
+Int: Chiptype: 0
+Int: Heapsize: 0
+Int: Falign: 0
+Int: Jalign: 0
+Int: Lalign: 0
+
+Bool: Globopt: 0
+Bool: Postopt: 0
+Bool: Assemopt: 0
+Bool: Symbolic_debug: 0
+Bool: Nolocal: 0
+Bool: Usefloat: 0
+Bool: Autoload: 0
+Bool: Cppasm: 0
+Bool: Genlist: 0
+Bool: GenSrclist: 0
+Bool: Gotadrs: 0
+Bool: Multirom: 0
+Bool: Stopwarn: 1
+Bool: Hardfloat: 0
+Bool: Wildcards: 0
+Bool: I80188eb: 0
+Bool: V25: 0
+
+String: Outfile:E:\DEVEL\MSGED\SRC\MSGED.EXE
+String: Mapfile:
+String: Symfile:

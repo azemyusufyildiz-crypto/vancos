@@ -1,0 +1,71 @@
+# This builds pdpclib with xcc for 80386
+# You need to have run makekc32.w32 in src first
+
+CC=xcc
+AR=xar
+AS=sasm -f coff
+#AS=ml -c -coff
+#AS=wasm -q -zcm
+#LD=slink --oformat pe-i386
+LD=pdld -nostdlib --no-insert-timestamp
+COPTS=-S -D__WIN32__ -D__PDPCLIB_DLL \
+    -D__NOBIVA__ -I . -I ../src -DOLDWIN \
+    -fmax-errors=1
+
+DLLNAME=msvcrt
+
+all: pdptest.exe
+
+pdptest.exe: w32start.obj pdptest.obj stdio.obj string.obj stdlib.obj \
+       start.obj time.obj errno.obj assert.obj signal.obj locale.obj \
+       ctype.obj setjmp.obj math.obj dllcrt.obj winsupa.obj
+  rm -f temp.lib
+  $(AR) r temp.lib stdio.obj string.obj stdlib.obj winsupa.obj
+  $(AR) r temp.lib start.obj time.obj errno.obj assert.obj signal.obj
+  $(AR) r temp.lib locale.obj ctype.obj setjmp.obj math.obj
+  $(AR) s temp.lib
+# Although this links, the result is not useful because the compiler
+# does not support the extensions to export. We can simply export all
+# globals, but that doesn't seem to export iob from the data section.
+# So pdptest won't link. But a hello world will.
+# So we need to use genimp instead
+# slink doesn't have an option to export everything
+#  pdld -s --export-all-symbols --implib-compat --no-insert-timestamp -o $(DLLNAME).dll --shared --out-implib $(DLLNAME).lib dllcrt.obj temp.lib ../src/krnlc32.lib ../src/kernel32.lib
+#  slink -s -o $(DLLNAME).dll --shared --out-implib $(DLLNAME).lib dllcrt.obj temp.lib ../src/krnlc32.lib ../src/kernel32.lib
+  rm -f temp.lib
+  genimp msvcrt.wat msvcrt.lib i386
+  $(LD) -s -o pdptest.exe w32start.obj pdptest.obj $(DLLNAME).lib winsupa.obj setjmp.obj
+
+w32start.obj: w32start.c
+  $(CC) -S -fmax-errors=1 -D__WIN32__ -I . -I ../src -o $*.s $*.c
+  $(AS) -o $*.obj $*.s
+#  $(AS) -Fo=$*.obj $*.s
+  rm -f $*.s
+
+pdptest.obj: pdptest.c
+  $(CC) -S -fmax-errors=1 -D__WIN32__ -I . -I ../src -o $*.s $*.c
+  $(AS) -o $*.obj $*.s
+#  $(AS) -Fo=$*.obj $*.s
+  rm -f $*.s
+
+dllcrt.obj: dllcrt.c
+  $(CC) $(COPTS) -D__EXPORT__ -DNEED_START -o $*.s $*.c
+  $(AS) -o $*.obj $*.s
+#  $(AS) -Fo=$*.obj $*.s
+  rm -f $*.s
+
+.c.obj:
+  $(CC) $(COPTS) -o $*.s $<
+  $(AS) -o $*.obj $*.s
+#  $(AS) -Fo=$*.obj $*.s
+  rm -f $*.s
+
+.asm.obj:
+#  as86 -o $@ -f coff $<
+#  sasm -o $@ -f coff $<
+  $(AS) -o $@ $<
+#  $(AS) -Fo=$@ $<
+
+clean:
+  rm -f *.obj
+  rm -f pdptest.exe

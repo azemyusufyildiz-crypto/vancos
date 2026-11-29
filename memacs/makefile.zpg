@@ -1,0 +1,48 @@
+# Released to the public domain.
+#
+# Anyone and anything may copy, edit, publish,
+# use, compile, sell and distribute this work
+# and all its parts in any form for any purpose,
+# commercial and non-commercial, without any restrictions,
+# without complying with any conditions
+# and by any means.
+
+# This makefile builds z/PDOS-generic uemacs.exe
+# You need to run makefile.zpg in PDPCLIB first
+
+CC=gccmvs
+CFLAGS=-Os
+COPTS=$(CFLAGS) -S -U__MVS__ -D__PDOSGEN__ -D__MF32__ -D__NOBIVA__ \
+    -I. -I../pdos/pdpclib -DC90 -DEBCDIC \
+    -I../pdos/generic \
+    -I../pdos/src \
+    -ansi -fno-common
+AS=as370 -mhlasm -mebcdic
+AR=ar370
+LD=pdld --no-insert-timestamp --oformat mvs
+LDFLAGS=
+
+
+TARGET=uemacs.exe
+TEMP_ARCHIVE=temp.lib
+OBJS=		ansi.obj basic.obj bind.obj buffer.obj display.obj file.obj \
+		fileio.obj line.obj lock.obj main.obj random.obj region.obj \
+		search.obj spawn.obj termio.obj window.obj word.obj
+
+all: clean $(TARGET)
+
+$(TARGET): $(OBJS)
+  $(AR) s $(TEMP_ARCHIVE)
+  $(LD) -s -o $(TARGET) ../pdos/pdpclib/pgastart.o main.obj $(TEMP_ARCHIVE)
+  rm -f $(TEMP_ARCHIVE)
+
+.c.obj:
+  $(CC) $(COPTS) -o $*.s $<
+  $(AS) -o $@ $*.s
+  rm -f $*.s
+  $(AR) r $(TEMP_ARCHIVE) $@
+
+clean:
+  rm -f *.obj
+  rm -f $(TARGET)
+  rm -f $(TEMP_ARCHIVE)

@@ -1,0 +1,14 @@
+# Derleme çıktıları (kaynaklardan yeniden üretilir)
+*.o
+*.elf
+*.bin
+kernel/x64/userprog
+kernel/x64/userprog2
+kernel/x64/userbad
+kernel/x64/kernel.elf
+kernel/x64/hello64
+kernel/x64/hello64c
+
+# Geçici / günlük dosyalar
+*.log
+*.tmp

@@ -1,0 +1,934 @@
+/* UCA64 çekirdek B (x86_64): VGA + COM1, ELF64 yükleyici, RAM fs, syscall.
+   ARM host üzerinden clang --target=x86_64 ile cross-derlenir. */
+
+#include "ramfs.h"
+
+extern void enter_user(unsigned long entry, unsigned long rsp);
+extern void syscall_entry(void);
+extern void sched_iret(unsigned long *frame);
+extern void isr_0(void);
+extern void isr_6(void);
+extern void isr_13(void);
+extern void isr_14(void);
+extern void isr_0x20(void);
+extern char syscall_stack_top[];
+
+struct tss64
+{
+    unsigned int res0;
+    unsigned long rsp0, rsp1, rsp2, res1;
+    unsigned long ist[7];
+    unsigned long res2;
+    unsigned short res3, iomap;
+} __attribute__((packed));
+
+extern struct tss64 tss;
+extern unsigned long gdt[];          /* pvh32.S: 0x38/0x40 TSS girisleri */
+extern unsigned long pt0[512], pt1[512];  /* pvh32.S: 0-4MB kernel PT'leri */
+
+struct idt_gate
+{
+    unsigned short off_lo, sel, type, off_mid;
+    unsigned int off_hi, res;
+} __attribute__((packed));
+
+struct idtr
+{
+    unsigned short limit;
+    unsigned long base;
+} __attribute__((packed));
+
+#define USER_REGION_LO 0x400000UL     /* toplam user sanal havuzu basi */
+#define USER_REGION_HI 0x800000UL     /* 4 surec x 1MB */
+#define USER_VBASE(n) (USER_REGION_LO + (unsigned long)(n) * USER_VSPAN)
+#define USER_VSPAN    0x100000UL      /* surec basina sanal pencere */
+#define USTACK_BASE   0x47F000UL      /* pencere icindeki yigin ofseti */
+#define USTACK_OFF    0x7F000UL       /* vbase + USTACK_OFF */
+#define ARGV_BASE     0x408000UL      /* argv dizgesinin fiziksel ofseti */
+#define HEAP_OFF      0x10000UL       /* brk baslangic ofseti */
+#define KSTACK0_TOP   0x180000UL   /* .bss/page-table sonrasi, 0-2MB supervisor */
+#define KSTACK1_TOP   0x184000UL
+#define KSTACK(n)     (KSTACK0_TOP + (unsigned long)(n) * KSTACK_STRIDE)
+#define MAX_PROCS     4
+#define KSTACK_STRIDE 0x4000UL
+#define USER_PAGE_SPAN 0x200000UL     /* surec basina 2MB fiziksel */
+#define FRAME_SIZE   152UL       /* 17 qword cerceve + vektor + hata kodu */
+#define FRAME_AREA   192UL       /* + CPU'nun 5 qword'I */
+#define FRAME_SAFE_OFF 0x2000UL  /* syscall yiginindan uzak, guvenli cerceve */
+
+#define MAX_FDS 4
+
+struct fdent
+{
+    int file;                    /* RAM fs dizin indeksi, -1 = kapali */
+    unsigned long off;           /* dosya icindeki konum */
+};
+
+struct proc
+{
+    unsigned long *frame;
+    unsigned long kernel_top;
+    unsigned long user_rsp;
+    unsigned long cr3;           /* surecin PML4 fiziksel adresi */
+    unsigned long vbase;         /* PIE user ELF'in sanal tabani (ASLR) */
+    unsigned long phys_off;      /* sanal user -> fiziksel user ofseti */
+    unsigned long brk;           /* sanal heap siniri */
+    int state;                   /* 1 = kosuyor, 0 = bitti, 2 = wait'te */
+    int exit_code;               /* wait için çıkış kodu */
+    int parent;                  /* fork eden sürecin indeksi */
+    int wait_pid;                /* beklenen çocuk */
+    struct fdent fds[MAX_FDS];   /* surec basina dosya tanimlayicilari */
+};
+
+static struct proc procs[MAX_PROCS];
+
+/* Surec basina sayfa tablolari: PML4 -> PDPT -> PD -> PT(user 4-6MB).
+   0-4MB kernel girisleri butun sureclerde ortak (pt0/pt1). */
+static unsigned long __attribute__((aligned(4096))) proc_pml4[MAX_PROCS][512];
+static unsigned long __attribute__((aligned(4096))) proc_pdpt[MAX_PROCS][512];
+static unsigned long __attribute__((aligned(4096))) proc_pd[MAX_PROCS][512];
+static unsigned long __attribute__((aligned(4096))) proc_pt_lo[MAX_PROCS][512];
+static unsigned long __attribute__((aligned(4096))) proc_pt_hi[MAX_PROCS][512];
+static struct proc *current;
+static unsigned long boot_cr3;
+extern unsigned long current_user_rsp, current_kernel_top;
+extern unsigned long sys_rip, sys_rfl;
+static void put_hex(unsigned long v);
+static void prepare_user_stack(unsigned long argv_base, const char *name,
+                               unsigned long phys_off, unsigned long vbase);
+
+static volatile unsigned short *vga = (volatile unsigned short *)0xB8000;
+
+static void outb(unsigned short port, unsigned char value)
+{
+    __asm__ volatile("outb %0, %1" : : "a"(value), "d"(port));
+}
+
+static unsigned char inb(unsigned short port)
+{
+    unsigned char v;
+    __asm__ volatile("inb %1, %0" : "=a"(v) : "d"(port));
+    return v;
+}
+
+/* PIT sayacindan boot zamani entropisi: qemu'da her acilista degisir. */
+static unsigned short boot_entropy(void)
+{
+    unsigned short v;
+    outb(0x43, 0x00);             /* latch ch0 count */
+    v = inb(0x40);
+    v |= (unsigned short)inb(0x40) << 8;
+    return v;
+}
+
+static unsigned long serial_write(const char *s, unsigned long n)
+{
+    unsigned long i = 0;
+    while (i < n)
+    {
+        while (!((*(volatile unsigned char *)0x3FD) & 0x01))
+        {
+            __asm__ volatile("pause");
+        }
+        outb(0x3F8, (unsigned char)s[i]);
+        i++;
+    }
+    return n;
+}
+
+static void serial_puts(const char *s)
+{
+    unsigned long n = 0;
+    while (s[n] != '\0')
+    {
+        n++;
+    }
+    serial_write(s, n);
+}
+
+static void puts(const char *s)
+{
+    unsigned long i = 0;
+    while (s[i] != '\0')
+    {
+        vga[i] = (unsigned short)(0x0F00 | (unsigned char)s[i]);
+        i++;
+    }
+}
+
+static unsigned long kstrlen(const char *s)
+{
+    unsigned long n = 0;
+    while (s[n] != '\0')
+    {
+        n++;
+    }
+    return n;
+}
+
+/* Kullanici tampunu yalnizca kendi 1MB'lik sanal penceresinde kabul et. */
+static int user_range_ok(struct proc *p, unsigned long addr, unsigned long len)
+{
+    unsigned long end = p->vbase + USER_VSPAN;
+    return addr >= p->vbase && addr < end && len <= end - addr;
+}
+
+static void kmemcpy(void *dst, const void *src, unsigned long n)
+{
+    unsigned char *d = (unsigned char *)dst;
+    const unsigned char *s = (const unsigned char *)src;
+    while (n--)
+    {
+        *d++ = *s++;
+    }
+}
+
+static void kmemzero(void *dst, unsigned long n)
+{
+    unsigned char *d = (unsigned char *)dst;
+    while (n--)
+    {
+        *d++ = 0;
+    }
+}
+
+static inline void load_cr3(unsigned long cr3)
+{
+    __asm__ volatile("movq %0, %%cr3" : : "r"(cr3) : "memory");
+}
+
+static inline unsigned long read_cr3(void)
+{
+    unsigned long v;
+    __asm__ volatile("movq %%cr3, %0" : "=r"(v));
+    return v;
+}
+
+static void fast_copy(void *dst, const void *src, unsigned long n)
+{
+    __asm__ volatile("cld; rep movsb"
+                     :
+                     : "D"(dst), "S"(src), "c"(n)
+                     : "memory");
+}
+
+/* Her surece ayri user sayfa tablosu kurar. 0-4MB supervisor haritası
+   ortak; 4-6MB sanal aralık surecin kendi fiziksel 2MB'sine gider. */
+static void paging_init(void)
+{
+    unsigned int i, j, base_idx, win[MAX_PROCS], r;
+    unsigned short seed = boot_entropy();
+    unsigned long (*pt)[512];
+
+    /* Sanal pencereleri rastgele permute et: her surec farkli pencerede,
+       ama hangi pencerenin kime ait oldugu her acilista degisir. */
+    for (i = 0; i < MAX_PROCS; i++)
+    {
+        win[i] = i;
+    }
+    r = (unsigned int)seed ^ ((unsigned int)seed >> 8);
+    for (i = MAX_PROCS - 1; i > 0; i--)
+    {
+        unsigned int k = (r + i * 7U) % (i + 1U), t = win[i];
+        win[i] = win[k];
+        win[k] = t;
+    }
+
+    for (i = 0; i < MAX_PROCS; i++)
+    {
+        /* Rastgele vbase penceresi -> PD 2/3, ilgili 1MB'lik PT parcasi.
+           Fiziksel hedef her zaman surecin kendi 2MB bolgesi. */
+        pt = (win[i] < 2) ? &proc_pt_lo[i] : &proc_pt_hi[i];
+        base_idx = (win[i] & 1U) * 256U;
+        for (j = 0; j < 256; j++)
+        {
+            (*pt)[base_idx + j] =
+                (USER_REGION_LO + i * USER_PAGE_SPAN +
+                 ((unsigned long)j << 12)) | 7;
+        }
+        proc_pd[i][0] = (unsigned long)pt0 | 7;
+        proc_pd[i][1] = (unsigned long)pt1 | 7;
+        proc_pd[i][2] = (unsigned long)proc_pt_lo[i] | 7;
+        proc_pd[i][3] = (unsigned long)proc_pt_hi[i] | 7;
+        proc_pdpt[i][0] = (unsigned long)proc_pd[i] | 7;
+        proc_pml4[i][0] = (unsigned long)proc_pdpt[i] | 7;
+
+        procs[i].cr3 = (unsigned long)proc_pml4[i];
+        procs[i].vbase = USER_VBASE(win[i]);
+        procs[i].phys_off = i * USER_PAGE_SPAN;
+        procs[i].brk = procs[i].vbase + HEAP_OFF;
+        procs[i].parent = -1;
+        procs[i].wait_pid = -1;
+        for (j = 0; j < MAX_FDS; j++)
+        {
+            procs[i].fds[j].file = -1;
+            procs[i].fds[j].off = 0;
+        }
+    }
+}
+
+struct elf64_hdr
+{
+    unsigned char e_ident[16];
+    unsigned short e_type;
+    unsigned short e_machine;
+    unsigned int e_version;
+    unsigned long e_entry;
+    unsigned long e_phoff;
+    unsigned long e_shoff;
+    unsigned int e_flags;
+    unsigned short e_ehsize;
+    unsigned short e_phentsize;
+    unsigned short e_phnum;
+    unsigned short e_shentsize;
+    unsigned short e_shnum;
+    unsigned short e_shstrndx;
+};
+
+struct elf64_phdr
+{
+    unsigned int p_type;
+    unsigned int p_flags;
+    unsigned long p_offset;
+    unsigned long p_vaddr;
+    unsigned long p_paddr;
+    unsigned long p_filesz;
+    unsigned long p_memsz;
+    unsigned long p_align;
+};
+
+#define PT_LOAD 1
+
+/* RAM fs'deki ELF'i surecin fiziksel user bolgesine yukler. Sanal adresler
+   0x400000..0x600000; fiziksel adres = sanal + phys_off (CR3 bu eslemeyi
+   kullanir). Cagri, boot CR3'u (PVH kimlik eşlemesi) hala aktifken yapilir. */
+static int load_user_elf(const unsigned char *elf, unsigned long size,
+                         unsigned long *entry_out, unsigned long phys_off,
+                         unsigned long vbase)
+{
+    const struct elf64_hdr *h = (const struct elf64_hdr *)elf;
+    const struct elf64_phdr *ph;
+    unsigned long ph_end;
+    unsigned int i;
+
+    if (size < sizeof(struct elf64_hdr))
+    {
+        return -1;
+    }
+    if (h->e_ident[0] != 0x7F || h->e_ident[1] != 'E' ||
+        h->e_ident[2] != 'L' || h->e_ident[3] != 'F' ||
+        h->e_ident[4] != 2 || h->e_ident[5] != 1)
+    {
+        return -1;
+    }
+    if ((h->e_type != 2 && h->e_type != 3) || h->e_machine != 62 ||
+        h->e_phentsize != 56 || h->e_phnum == 0)
+    {
+        return -1;
+    }
+    ph_end = h->e_phoff + (unsigned long)h->e_phnum * h->e_phentsize;
+    if (ph_end < h->e_phoff || ph_end > size)
+    {
+        return -1;
+    }
+
+    ph = (const struct elf64_phdr *)(elf + h->e_phoff);
+    for (i = 0; i < h->e_phnum; i++)
+    {
+        unsigned long v = ph[i].p_vaddr;
+        unsigned long fs = ph[i].p_filesz;
+        unsigned long ms = ph[i].p_memsz;
+
+        if (ph[i].p_type != PT_LOAD)
+        {
+            continue;
+        }
+        if (ms == 0 || v + ms > USER_VSPAN || fs > ms ||
+            ph[i].p_offset > size || fs > size - ph[i].p_offset)
+        {
+            return -1;
+        }
+        kmemcpy((void *)(USER_REGION_LO + phys_off + v),
+                elf + ph[i].p_offset, fs);
+        kmemzero((void *)(USER_REGION_LO + phys_off + v + fs), ms - fs);
+    }
+
+    if (h->e_entry >= USER_VSPAN)
+    {
+        return -1;
+    }
+    *entry_out = vbase + h->e_entry;
+    return 0;
+}
+
+/* RAM fs uzerinden isimle ELF yukleme (exec ve boot icin ortak yol). */
+static int load_named_elf(const char *name, unsigned long *entry_out,
+                          unsigned long phys_off, unsigned long vbase)
+{
+    unsigned int idx;
+    unsigned long len = kstrlen(name);
+
+    if (ramfs_lookup(name, len, &idx) != 0)
+    {
+        return -1;
+    }
+    return load_user_elf(ramfs_data(idx), ramfs_size(idx), entry_out,
+                         phys_off, vbase);
+}
+
+/* fork sonrasi child, ebeveynin sanal tabanini miras alir; buna karsi
+   fiziksel sayfalar child'in kendi 2MB bolgesine gelir. Page table'lari
+   bu eslesmeye gore yeniden kurariz (CR3 degisimi TLB'yi de temizler). */
+static void remap_proc_window(unsigned int idx, unsigned long vbase,
+                              unsigned long phys_off)
+{
+    unsigned int win = (unsigned int)((vbase - USER_REGION_LO) / USER_VSPAN);
+    unsigned int base_idx = (win & 1U) * 256U, j;
+    unsigned long (*pt)[512];
+
+    kmemzero(proc_pt_lo[idx], 4096);
+    kmemzero(proc_pt_hi[idx], 4096);
+    pt = (win < 2) ? &proc_pt_lo[idx] : &proc_pt_hi[idx];
+    for (j = 0; j < 256; j++)
+    {
+        (*pt)[base_idx + j] =
+            (USER_REGION_LO + phys_off + ((unsigned long)j << 12)) | 7;
+    }
+}
+
+static struct idt_gate idt[256];
+static volatile unsigned long timer_ticks;
+
+/* Kesme cercevesiyle ayni duzende baslangic cercevesi kurar; iretq ring3'e
+   donduguunde CPU f[19..23]'ten RIP/CS/RFLAGS/RSP/SS alir. */
+static unsigned long *make_frame(struct proc *p, unsigned long entry,
+                                 unsigned long ursp)
+{
+    unsigned long *f = (unsigned long *)(p->kernel_top - FRAME_SAFE_OFF - FRAME_AREA);
+    unsigned int i;
+    for (i = 0; i < 17; i++)
+    {
+        f[i] = 0;
+    }
+    f[17] = 0x20;                /* vektor (kullanilmiyor) */
+    f[18] = 0;                   /* hata kodu */
+    f[19] = entry;               /* RIP */
+    f[20] = 0x33;                /* user code, RPL=3 */
+    f[21] = 0x202;               /* RFLAGS: IF=1 */
+    f[22] = ursp;                /* user RSP */
+    f[23] = 0x2B;                /* user data, RPL=3 */
+    return f;
+}
+
+/* Kullanici tarafindan kaydedilmis 15 GPR cercevesinden iretq cercevesi kurar.
+   fork/wait donusunde RAX'i ayrica belirleriz (0 / çocuk çikis kodu). */
+static unsigned long *frame_from_regs(struct proc *p, const unsigned long *regs,
+                                      unsigned long rip, unsigned long rfl,
+                                      unsigned long rsp, unsigned long rax)
+{
+    unsigned long *f = (unsigned long *)(p->kernel_top - FRAME_SAFE_OFF - FRAME_AREA);
+    unsigned int i;
+
+    for (i = 0; i < 15; i++)
+    {
+        f[i] = regs[i];
+    }
+    f[14] = rax;
+    f[15] = 0;
+    f[16] = 0;
+    f[17] = 0x20;
+    f[18] = 0;
+    f[19] = rip;
+    f[20] = 0x33;
+    f[21] = rfl;
+    f[22] = rsp;
+    f[23] = 0x2B;
+    return f;
+}
+
+/* Round-robin: onceki cerceveyi kaydet, siradaki kosan sureci sec. */
+static unsigned long *next_frame(unsigned long *oldframe)
+{
+    unsigned int idx, n;
+
+    if (oldframe != 0 && current != 0)
+    {
+        current->frame = oldframe;
+    }
+    idx = current ? (unsigned int)(current - procs) : (MAX_PROCS - 1);
+    for (n = 0; n < MAX_PROCS; n++)
+    {
+        idx = (idx + 1) % MAX_PROCS;
+        if (procs[idx].state == 1)
+        {
+            current = &procs[idx];
+            tss.rsp0 = current->kernel_top;
+            current_kernel_top = current->kernel_top;
+            current_user_rsp = current->user_rsp;
+            load_cr3(current->cr3);   /* adres uzayi degisiyor */
+            return current->frame;
+        }
+    }
+    for (;;)                     /* hicbir surec yok: bekle */
+    {
+        __asm__ volatile("hlt");
+    }
+}
+
+static void put_hex(unsigned long v)
+{
+    static const char hex[] = "0123456789abcdef";
+    int i;
+    for (i = 60; i >= 0; i -= 4)
+    {
+        serial_write(&hex[(v >> i) & 0xF], 1);
+    }
+}
+
+/* idt.S ortak cercevesi: [17]=vektor, [18]=hata kodu, [19]=RIP, [20]=CS. */
+void isr_dispatch(unsigned long *f)
+{
+    unsigned long vec = f[17], err = f[18], rip = f[19], cs = f[20];
+
+    if (vec == 0x20)                 /* PIT IRQ0 */
+    {
+        timer_ticks++;
+        if ((timer_ticks % 50) == 0)
+        {
+            serial_puts("T");        /* ~0.5 saniyede bir */
+        }
+        outb(0x20, 0x20);            /* EOI -> master PIC */
+        sched_iret(next_frame(f));   /* preemptive round-robin */
+    }
+    if (vec == 14 && cs == 0x33)     /* kullanicidan #PF: izolasyon ihlali */
+    {
+        serial_puts("\r\nuser #PF pid=");
+        put_hex((unsigned long)(current - procs));
+        serial_puts(" RIP=");
+        put_hex(rip);
+        serial_puts(" CR2=");
+        {
+            unsigned long cr2;
+            __asm__ volatile("movq %%cr2, %0" : "=r"(cr2));
+            put_hex(cr2);
+        }
+        serial_puts("\r\n");
+        current->state = 0;          /* ihlal eden sureci sonlandir */
+        sched_iret(next_frame(0));
+    }
+
+    serial_puts("\r\nUCA64 exception: vec=");
+    put_hex(vec);
+    serial_puts(" err=");
+    put_hex(err);
+    serial_puts(" RIP=");
+    put_hex(rip);
+    serial_puts(" CS=");
+    put_hex(cs);
+    serial_puts("\r\n");
+    for (;;)
+    {
+        __asm__ volatile("hlt");
+    }
+}
+
+static void set_idt_gate(unsigned int n, void (*fn)(void))
+{
+    unsigned long a = (unsigned long)fn;
+    idt[n].off_lo = (unsigned short)a;
+    idt[n].sel = 0x18;               /* 64-bit kernel code (L=1) */
+    idt[n].type = 0x8E00;            /* present, DPL=0, 64-bit interrupt gate */
+    idt[n].off_mid = (unsigned short)(a >> 16);
+    idt[n].off_hi = (unsigned int)(a >> 32);
+    idt[n].res = 0;
+}
+
+static void idt_init(void)
+{
+    struct idtr r;
+
+    kmemzero(idt, sizeof(idt));
+    set_idt_gate(0, isr_0);          /* #DE */
+    set_idt_gate(6, isr_6);          /* #UD */
+    set_idt_gate(13, isr_13);        /* #GP */
+    set_idt_gate(14, isr_14);        /* #PF */
+    set_idt_gate(0x20, isr_0x20);    /* PIT */
+    r.limit = (unsigned short)(sizeof(idt) - 1);
+    r.base = (unsigned long)idt;
+    __asm__ volatile("lidt %0" : : "m"(r));
+
+    /* GDT 0x38: 64-bit TSS tanimini C'de kur (linker relokasyonu yerine). */
+    {
+        unsigned long base = (unsigned long)&tss;
+        unsigned long lim = sizeof(struct tss64) - 1;
+        /* 64-bit sistem tanimlayicisi: limit[15:0] | base[31:0]<<16 |
+           access(0x89)<<40 | base[63:32] (ikinci qword). */
+        gdt[7] = lim | ((base & 0xFFFFFFFFUL) << 16) |
+                 ((unsigned long long)0x89 << 40);
+        gdt[8] = base >> 32;
+    }
+    tss.rsp0 = (unsigned long)syscall_stack_top;
+    __asm__ volatile("ltr %%ax" : : "a"((unsigned short)0x38));
+}
+
+static void pic_init(void)
+{
+    outb(0x20, 0x11);                /* ICW1: init + cascade */
+    outb(0xA0, 0x11);
+    outb(0x21, 0x20);                /* master IRQ0 -> 0x20 */
+    outb(0xA1, 0x28);                /* slave  IRQ8 -> 0x28 */
+    outb(0x21, 0x04);                /* ICW3 */
+    outb(0xA1, 0x02);
+    outb(0x21, 0x01);                /* ICW4: 8086 mode */
+    outb(0xA1, 0x01);
+    outb(0x21, 0xFE);                /* sadece IRQ0 acik */
+    outb(0xA1, 0xFF);
+}
+
+static void pit_init(void)
+{
+    unsigned int d = 1193182UL / 100UL;  /* ~100 Hz */
+    outb(0x43, 0x36);                /* ch0,LOB/HIB, mode 3 */
+    outb(0x40, (unsigned char)(d & 0xFF));
+    outb(0x40, (unsigned char)(d >> 8));
+}
+
+static void wrmsr64(unsigned int msr, unsigned long long value)
+{
+    __asm__ volatile("wrmsr"
+                     :
+                     : "c"(msr),
+                       "a"((unsigned int)value),
+                       "d"((unsigned int)(value >> 32)));
+}
+
+/* SYSRET: CS = STAR[31:16]+16, SS = STAR[31:16]+8.
+   SYSCALL: CS = STAR[47:32],  SS = STAR[47:32]+8.
+   Bizim GDT: 0x08/0x10 kernel, 0x28 user data, 0x30 user code. */
+static void syscall_init(void)
+{
+    /* SYSRET: CS = STAR[63:48]+16, SS = STAR[63:48]+8.
+       high=0x20 -> CS=0x30 (user code), SS=0x28 (user data).
+       SYSCALL: CS = STAR[47:32]=0x08, SS = 0x10. */
+    unsigned long long star =
+        ((unsigned long long)0x20 << 48) | ((unsigned long long)0x08 << 32);
+    wrmsr64(0xC0000081, star);                   /* IA32_STAR */
+    wrmsr64(0xC0000082, (unsigned long long)(unsigned long)syscall_entry); /* LSTAR */
+    wrmsr64(0xC0000084, 0x200);                  /* FMASK: syscall'da IF=0 */
+}
+
+/* Syscall ABI:
+   1  = write(fd, buf, len)
+   3  = getpid()                 -> surec indeksi
+   4  = gettick()                -> PIT tick sayisi
+   5  = brk(addr)                -> yeni sinir / mevcut sinir (addr=0)
+   6  = fork()                   -> cocukta 0, ebeveynde cocuk pid
+   7  = exec(name, len)          -> RAM fs'deki ELF ile sureci degistir
+   8  = wait(pid)                -> cocugun cikis kodu
+   9  = open(name, len, flags)   -> RAM fs dosya tanimlayicisi
+   10 = read(fd, buf, len)       -> okunan bayt sayisi
+   11 = close(fd)
+   60 = exit(code) */
+long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
+                  unsigned long a4, unsigned long nr)
+{
+    int me = (int)(current - procs);
+
+    current->user_rsp = current_user_rsp;
+
+    if (nr == 1)                  /* write(fd, buf, len) */
+    {
+        if (!user_range_ok(current, a2, a3))
+        {
+            return -1;
+        }
+        return (long)serial_write((const char *)a2, a3);
+    }
+    if (nr == 3)                  /* getpid */
+    {
+        return (long)me;
+    }
+    if (nr == 4)                  /* gettick */
+    {
+        return (long)timer_ticks;
+    }
+    if (nr == 5)                  /* brk */
+    {
+        unsigned long old = current->brk;
+        unsigned long p;
+
+        if (a1 == 0)
+        {
+            return (long)old;
+        }
+        if (a1 < current->vbase + HEAP_OFF ||
+            a1 >= current->vbase + USER_VSPAN)
+        {
+            return -1;
+        }
+        /* Syscall sirasinda CR3 bu surecin: sanal adresi kullanmaliyiz. */
+        for (p = old & ~0xFFFUL; p < a1; p += 0x1000UL)
+        {
+            kmemzero((void *)p, 4096);
+        }
+        current->brk = a1;
+        return (long)a1;
+    }
+    if (nr == 6)                  /* fork(): regs -> a4 */
+    {
+        unsigned long *regs = (unsigned long *)a4;
+        unsigned long saved;
+        unsigned int ci, j;
+
+        if (!user_range_ok(current, (unsigned long)regs, 15 * 8))
+        {
+            return -1;
+        }
+        for (ci = 0; ci < MAX_PROCS; ci++)
+        {
+            if (procs[ci].state == 0)
+            {
+                break;
+            }
+        }
+        if (ci == MAX_PROCS)
+        {
+            return -1;
+        }
+        /* boot CR3 altinda 0-12MB kimlik esli; fiziksel kopya burada yapilir. */
+        saved = read_cr3();
+        load_cr3(boot_cr3);
+        fast_copy((void *)(USER_REGION_LO + procs[ci].phys_off),
+                  (void *)(USER_REGION_LO + current->phys_off),
+                  USER_PAGE_SPAN);
+        load_cr3(saved);
+
+        procs[ci].kernel_top = KSTACK(ci);
+        /* PIE yiginda mutlak donus adresleri var: child ayni sanal tabani
+           miras alir, yalniz fiziksel sayfa child'in olur. */
+        procs[ci].vbase = current->vbase;
+        remap_proc_window(ci, procs[ci].vbase, procs[ci].phys_off);
+        procs[ci].user_rsp = current_user_rsp;
+        procs[ci].brk = current->brk;
+        procs[ci].exit_code = 0;
+        procs[ci].parent = me;
+        procs[ci].wait_pid = -1;
+        procs[ci].state = 1;
+        procs[ci].frame = frame_from_regs(&procs[ci], regs, sys_rip, sys_rfl,
+                                          current_user_rsp, 0);
+        for (j = 0; j < MAX_FDS; j++)
+        {
+            procs[ci].fds[j] = current->fds[j];  /* fork: fd'leri miras al */
+        }
+        return (long)ci;
+    }
+    if (nr == 7)                  /* exec(name, len) - RAM fs */
+    {
+        unsigned int idx;
+        unsigned long saved, entry = 0;
+        int rc;
+
+        if (!user_range_ok(current, a1, a2))
+        {
+            return -1;
+        }
+        if (ramfs_lookup((const char *)a1, a2, &idx) != 0)
+        {
+            return -1;
+        }
+
+        saved = read_cr3();
+        load_cr3(boot_cr3);
+        rc = load_user_elf(ramfs_data(idx), ramfs_size(idx), &entry,
+                           current->phys_off, current->vbase);
+        prepare_user_stack(ARGV_BASE, "exec", current->phys_off,
+                           current->vbase);
+        load_cr3(saved);
+        if (rc != 0)
+        {
+            return -1;
+        }
+
+        current->brk = current->vbase + HEAP_OFF;
+        current->user_rsp = current->vbase + USTACK_OFF - 32;
+        current_user_rsp = current->user_rsp;
+        current->frame = make_frame(current, entry, current->user_rsp);
+        serial_puts("exec OK\r\n");
+        sched_iret(current->frame);
+    }
+    if (nr == 8)                  /* wait(pid): regs -> a2 */
+    {
+        unsigned long *regs = (unsigned long *)a2;
+        int pid = (int)a1;
+
+        if (pid < 0 || pid >= MAX_PROCS || procs[pid].parent != me ||
+            !user_range_ok(current, (unsigned long)regs, 15 * 8))
+        {
+            return -1;
+        }
+        if (procs[pid].state == 0)
+        {
+            return (long)procs[pid].exit_code;
+        }
+        current->frame = frame_from_regs(current, regs, sys_rip, sys_rfl,
+                                         current_user_rsp, 0);
+        current->wait_pid = pid;
+        current->state = 2;
+        sched_iret(next_frame(0));
+    }
+    if (nr == 9)                  /* open(name, len, flags) - RAM fs */
+    {
+        unsigned int idx, fd;
+
+        if (!user_range_ok(current, a1, a2) || a2 == 0 || a3 != 0)
+        {
+            return -1;
+        }
+        if (ramfs_lookup((const char *)a1, a2, &idx) != 0)
+        {
+            return -1;
+        }
+        for (fd = 0; fd < MAX_FDS; fd++)
+        {
+            if (current->fds[fd].file < 0)
+            {
+                current->fds[fd].file = (int)idx;
+                current->fds[fd].off = 0;
+                return (long)fd;
+            }
+        }
+        return -1;
+    }
+    if (nr == 10)                 /* read(fd, buf, len) */
+    {
+        unsigned long fd = a1, n, size, off;
+        const unsigned char *data;
+
+        if (fd >= MAX_FDS || current->fds[fd].file < 0 ||
+            !user_range_ok(current, a2, a3))
+        {
+            return -1;
+        }
+        data = ramfs_data((unsigned int)current->fds[fd].file);
+        size = ramfs_size((unsigned int)current->fds[fd].file);
+        off = current->fds[fd].off;
+        if (off >= size)
+        {
+            return 0;
+        }
+        n = size - off;
+        if (n > a3)
+        {
+            n = a3;
+        }
+        kmemcpy((void *)a2, data + off, n);
+        current->fds[fd].off = off + n;
+        return (long)n;
+    }
+    if (nr == 11)                 /* close(fd) */
+    {
+        unsigned long fd = a1;
+
+        if (fd >= MAX_FDS || current->fds[fd].file < 0)
+        {
+            return -1;
+        }
+        current->fds[fd].file = -1;
+        current->fds[fd].off = 0;
+        return 0;
+    }
+    if (nr == 60)                 /* exit(code) */
+    {
+        int i;
+
+        serial_puts("user exit\r\n");
+        current->exit_code = (int)a1;
+        for (i = 0; i < MAX_PROCS; i++)
+        {
+            if (procs[i].state == 2 && procs[i].wait_pid == me)
+            {
+                procs[i].frame[14] = (unsigned long)current->exit_code;
+                procs[i].state = 1;
+                procs[i].wait_pid = -1;
+            }
+        }
+        current->state = 0;
+        sched_iret(next_frame(0));
+    }
+    return -1;
+}
+
+static void prepare_user_stack(unsigned long argv_base, const char *name,
+                               unsigned long phys_off, unsigned long vbase)
+{
+    unsigned long n = 0;
+    unsigned long *sp = (unsigned long *)(USTACK_BASE + phys_off);
+
+    while (name[n] != '\0')
+    {
+        n++;
+    }
+    n++;
+    kmemcpy((void *)(argv_base + phys_off), name, n);
+    *--sp = 1;                    /* argc */
+    *--sp = vbase + (argv_base - USER_REGION_LO);  /* sanal argv[0] */
+    *--sp = 0;                    /* argv NULL */
+    *--sp = 0;                    /* envp NULL */
+}
+
+void kernel_main(void)
+{
+    static const char *names[3] = {"userprog", "userprog2", "userbad"};
+    unsigned long entry = 0;
+    unsigned int slot;
+
+    puts("UCA64 x64 cekirdegi - ikizlerden B");
+    serial_puts("UCA64 x64 kernel: boot OK (VGA + COM1)\r\n");
+    boot_cr3 = read_cr3();        /* PVH kimlik eşlemesi (fork/exec icin) */
+
+    idt_init();
+    pic_init();
+    pit_init();
+    syscall_init();
+    paging_init();               /* boot CR3 aktifken sayfa tablolarini kur */
+    ramfs_init();
+    serial_puts("RAMFS ready: 4 files\r\n");
+    serial_puts("ASLR vbase:\r\n");
+    for (slot = 0; slot < MAX_PROCS; slot++)
+    {
+        serial_puts("  slot=");
+        put_hex(slot);
+        serial_puts(" vbase=");
+        put_hex(procs[slot].vbase);
+        serial_puts("\r\n");
+    }
+
+    for (slot = 0; slot < 3; slot++)
+    {
+        if (load_named_elf(names[slot], &entry, procs[slot].phys_off,
+                           procs[slot].vbase) != 0)
+        {
+            serial_puts("RAM fs ELF load failed\r\n");
+            for (;;)
+            {
+                __asm__ volatile("hlt");
+            }
+        }
+        prepare_user_stack(ARGV_BASE, names[slot], procs[slot].phys_off,
+                           procs[slot].vbase);
+        procs[slot].kernel_top = KSTACK(slot);
+        procs[slot].user_rsp = procs[slot].vbase + USTACK_OFF - 32;
+        procs[slot].state = 1;
+        procs[slot].frame = make_frame(&procs[slot], entry,
+                                       procs[slot].user_rsp);
+    }
+
+    current = &procs[0];
+    tss.rsp0 = KSTACK(0);
+    current_kernel_top = KSTACK(0);
+    current_user_rsp = procs[0].user_rsp;
+
+    serial_puts("entering ring3 (round-robin, isolated CR3, RAM fs, PIE ASLR)\r\n");
+    load_cr3(procs[0].cr3);      /* artik surec 0'nin adres uzayi */
+    sched_iret(procs[0].frame);
+}
