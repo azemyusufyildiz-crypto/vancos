@@ -1,6 +1,9 @@
           VancOs - Public Domain Operating System
           -------------------------------------
 
+Not: Bu dosya orijinal PDOS/VancOs dağıtımının İngilizce belgesidir.
+Türkçe proje özeti, yazarlar ve tarihçe için README.md dosyasına bakın.
+
 Version 0.9X, released YYYY-MM-DD
 Written by Paul Edwards, mutazilah@gmail.com
 Released to the public domain
