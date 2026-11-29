@@ -1,112 +1,426 @@
 /*
- * boot/efi_main.c -- AArch64 UEFI uygulama iskeleti.
+ * boot/efi_main.c -- AArch64 UEFI uygulamasi + ELF64 yukleyici.
  *
- * Harici header (gnu-efi vb.) kullanilmaz. UEFI 2.x tablolarinin yalnizca
- * gereken alanlari, UEFI ABI duzeni birebir korunarak elle tanimlanmistir.
- * Hedef: aarch64-unknown-windows-msvc
- *        (UEFI AArch64, Windows ARM64 / Win64 arama kuralini kullanir).
+ * Harici header kullanilmaz; UEFI 2.x tablo/protokol ofsetleri elle
+ * tanimlanir ve derleme aninda dogrulanir. Hedef:
+ *   aarch64-unknown-windows-msvc (UEFI AArch64 = Win64 arama kurali).
  *
- * Su an: UEFI konsoluna bir satir yazar ve EFI_SUCCESS dondurur.
- * Gelecek: BootServices->LoadImage()/StartImage() ile extensionless ELF64
- *          AArch64 "bios" imajini yuklemek (bkz. README.md).
+ * Akis: ConOut -> SimpleFileSystem -> \bios (ELF64 AArch64 ET_EXEC) ->
+ *       AllocatePool + PT_LOAD kopyasi -> ExitBootServices -> entry'a dalis.
  */
+
+#include "elf64.h"
 
 typedef unsigned char      UINT8;
 typedef unsigned short     UINT16;
 typedef unsigned int       UINT32;
 typedef unsigned long long UINT64;
-typedef unsigned long long UINTN;   /* Windows LLP64'te pointer 64 bit */
+typedef unsigned long long UINTN;
 typedef long long          INTN;
 typedef void              *EFI_HANDLE;
 
 typedef UINTN EFI_STATUS;
-
-/* UEFI AArch64 = Microsoft arama kurali. Hedef zaten bu kurali varsayar;
-   acikca yazmak function pointer'larin da ayni kurali kullanmasini saglar. */
 #define EFIAPI __attribute__((ms_abi))
 
-#define EFI_SUCCESS             ((EFI_STATUS)0)
-#define EFI_INVALID_PARAMETER   ((EFI_STATUS)2)
+#define EFI_SUCCESS            ((EFI_STATUS)0)
+#define EFI_LOAD_ERROR         ((EFI_STATUS)1)
+#define EFI_INVALID_PARAMETER  ((EFI_STATUS)2)
+#define EFI_UNSUPPORTED        ((EFI_STATUS)3)
+#define EFI_BUFFER_TOO_SMALL   ((EFI_STATUS)5)
+#define EFI_NOT_FOUND          ((EFI_STATUS)14)
+
+#define EFI_FILE_MODE_READ   0x0000000000000001ULL
 
 typedef struct {
-    UINT64 Signature;   /* 0x00 */
-    UINT32 Revision;    /* 0x08 */
-    UINT32 HeaderSize;  /* 0x0C */
-    UINT32 CRC32;       /* 0x10 */
-    UINT32 Reserved;    /* 0x14 */
-} EFI_TABLE_HEADER;     /* 24 bayt */
+    UINT32 Data1;
+    UINT16 Data2;
+    UINT16 Data3;
+    UINT8  Data4[8];
+} EFI_GUID;
 
-typedef struct _EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL;
-
-typedef EFI_STATUS (EFIAPI *EFI_TEXT_STRING)(
-    EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *This,
-    UINT16                         *String);
-
-/* EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL: OutputStringOffset = 0x08 olmali. */
-struct _EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL {
-    void            *Reset;              /* 0x00 */
-    EFI_TEXT_STRING  OutputString;       /* 0x08 */
-    void            *TestString;         /* 0x10 */
-    void            *QueryMode;          /* 0x18 */
-    void            *SetMode;            /* 0x20 */
-    void            *SetAttribute;       /* 0x28 */
-    void            *ClearScreen;        /* 0x30 */
-    void            *SetCursorPosition;  /* 0x38 */
-    void            *EnableCursor;       /* 0x40 */
-    void            *Mode;               /* 0x48 */
+static const EFI_GUID fs_guid = {
+    0x0964e5b2U, 0x2b67, 0x11d2,
+    {0x8a, 0x75, 0x00, 0xa0, 0xc9, 0x3f, 0x8f, 0x72}
+};
+static const EFI_GUID fileinfo_guid = {
+    0x09576e92U, 0x6d3f, 0x11d2,
+    {0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b}
 };
 
-/* EFI_SYSTEM_TABLE: ConOut offseti 64-bit ABI'de 0x40'tir (0x24'te 4 bayt
-   dogal hizalama boslugu vardir). */
+/* freestanding: clang'in uretebilecegi memcpy/memset cagirilarini yerel
+   tanimlariz (/nodefaultlib ile dis sembol yok). */
+void *memcpy(void *dst, const void *src, unsigned long n)
+{
+    unsigned char *d = (unsigned char *)dst;
+    const unsigned char *s = (const unsigned char *)src;
+    unsigned long i;
+    for (i = 0; i < n; i++) { d[i] = s[i]; }
+    return dst;
+}
+
+void *memset(void *dst, int c, unsigned long n)
+{
+    unsigned char *d = (unsigned char *)dst;
+    unsigned long i;
+    for (i = 0; i < n; i++) { d[i] = (unsigned char)c; }
+    return dst;
+}
+
+/* --- UEFI tablari ------------------------------------------------------- */
+
 typedef struct {
-    EFI_TABLE_HEADER                 Hdr;                /* 0x00 */
-    UINT16                          *FirmwareVendor;     /* 0x18 */
-    UINT32                           FirmwareRevision;   /* 0x20 */
-    /* 0x24: 4 bayt hizalama boslugu (derleyici ekler) */
-    EFI_HANDLE                       ConsoleInHandle;    /* 0x28 */
-    void                            *ConIn;              /* 0x30 */
-    EFI_HANDLE                       ConsoleOutHandle;   /* 0x38 */
-    EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *ConOut;             /* 0x40 */
-    EFI_HANDLE                       StdErrHandle;       /* 0x48 */
-    EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *StdErr;             /* 0x50 */
-    void                            *RuntimeServices;    /* 0x58 */
-    void                            *BootServices;       /* 0x60 */
-    UINTN                            NumberOfTables;     /* 0x68 */
-    void                            *ConfigurationTable; /* 0x70 */
+    UINT64 Signature;
+    UINT32 Revision;
+    UINT32 HeaderSize;
+    UINT32 CRC32;
+    UINT32 Reserved;
+} EFI_TABLE_HEADER;
+
+typedef struct _EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL;
+typedef struct _EFI_FILE_PROTOCOL EFI_FILE_PROTOCOL;
+
+typedef EFI_STATUS (EFIAPI *EFI_TEXT_STRING)(
+    EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *This, UINT16 *String);
+
+struct _EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL {
+    void            *Reset;
+    EFI_TEXT_STRING  OutputString;
+    void            *TestString;
+    void            *QueryMode;
+    void            *SetMode;
+    void            *SetAttribute;
+    void            *ClearScreen;
+    void            *SetCursorPosition;
+    void            *EnableCursor;
+    void            *Mode;
+};
+
+typedef struct {
+    EFI_TABLE_HEADER                 Hdr;
+    UINT16                          *FirmwareVendor;
+    UINT32                           FirmwareRevision;
+    EFI_HANDLE                       ConsoleInHandle;
+    void                            *ConIn;
+    EFI_HANDLE                       ConsoleOutHandle;
+    EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *ConOut;
+    EFI_HANDLE                       StdErrHandle;
+    EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *StdErr;
+    void                            *RuntimeServices;
+    void                            *BootServices;
+    UINTN                            NumberOfTables;
+    void                            *ConfigurationTable;
 } EFI_SYSTEM_TABLE;
 
-/* ABI yanlisligini derleme aninda yakala. */
+typedef struct {
+    EFI_TABLE_HEADER Hdr;                                        /* 0x00 */
+    void            *RaiseTPL;                                   /* 0x18 */
+    void            *RestoreTPL;                                 /* 0x20 */
+    void            *AllocatePages;                              /* 0x28 */
+    void            *FreePages;                                  /* 0x30 */
+    EFI_STATUS (EFIAPI *GetMemoryMap)(UINTN *, void *, UINTN *,
+                                      UINTN *, UINTN *);          /* 0x38 */
+    EFI_STATUS (EFIAPI *AllocatePool)(UINT32, UINTN, void **);    /* 0x40 */
+    EFI_STATUS (EFIAPI *FreePool)(void *);                       /* 0x48 */
+    void            *CreateEvent;                                /* 0x50 */
+    void            *SetTimer;                                   /* 0x58 */
+    void            *WaitForEvent;                               /* 0x60 */
+    void            *SignalEvent;                                /* 0x68 */
+    void            *CloseEvent;                                 /* 0x70 */
+    void            *CheckEvent;                                 /* 0x78 */
+    void            *InstallProtocolInterface;                   /* 0x80 */
+    void            *ReinstallProtocolInterface;                 /* 0x88 */
+    void            *UninstallProtocolInterface;                 /* 0x90 */
+    EFI_STATUS (EFIAPI *HandleProtocol)(EFI_HANDLE, EFI_GUID *,
+                                        void **);                /* 0x98 */
+    void            *Reserved;                                   /* 0xA0 */
+    void            *RegisterProtocolNotify;                     /* 0xA8 */
+    EFI_STATUS (EFIAPI *LocateHandle)(UINTN, EFI_GUID *, void *,
+                                      UINTN *, EFI_HANDLE *);     /* 0xB0 */
+    void            *LocateDevicePath;                           /* 0xB8 */
+    void            *InstallConfigurationTable;                  /* 0xC0 */
+    void            *LoadImage;                                  /* 0xC8 */
+    void            *StartImage;                                 /* 0xD0 */
+    void            *Exit;                                       /* 0xD8 */
+    void            *UnloadImage;                                /* 0xE0 */
+    EFI_STATUS (EFIAPI *ExitBootServices)(EFI_HANDLE, UINTN);     /* 0xE8 */
+} EFI_BOOT_SERVICES;
+
+struct _EFI_FILE_PROTOCOL {
+    UINT64 Revision;                                             /* 0x00 */
+    EFI_STATUS (EFIAPI *Open)(EFI_FILE_PROTOCOL *, EFI_FILE_PROTOCOL **,
+                              UINT16 *, UINT64, UINT64);           /* 0x08 */
+    EFI_STATUS (EFIAPI *Close)(EFI_FILE_PROTOCOL *);              /* 0x10 */
+    EFI_STATUS (EFIAPI *Delete)(EFI_FILE_PROTOCOL *);             /* 0x18 */
+    EFI_STATUS (EFIAPI *Read)(EFI_FILE_PROTOCOL *, UINTN *,
+                              void *);                            /* 0x20 */
+    EFI_STATUS (EFIAPI *Write)(EFI_FILE_PROTOCOL *, UINTN *,
+                               void *);                           /* 0x28 */
+    EFI_STATUS (EFIAPI *GetPosition)(EFI_FILE_PROTOCOL *,
+                                     UINT64 *);                   /* 0x30 */
+    EFI_STATUS (EFIAPI *SetPosition)(EFI_FILE_PROTOCOL *,
+                                     UINT64);                     /* 0x38 */
+    EFI_STATUS (EFIAPI *GetInfo)(EFI_FILE_PROTOCOL *, EFI_GUID *,
+                                 UINTN *, void *);                /* 0x40 */
+    EFI_STATUS (EFIAPI *SetInfo)(EFI_FILE_PROTOCOL *, EFI_GUID *,
+                                 UINTN *, void *);                /* 0x48 */
+    EFI_STATUS (EFIAPI *Flush)(EFI_FILE_PROTOCOL *);              /* 0x50 */
+};
+
+typedef struct {
+    UINT64 Revision;                                             /* 0x00 */
+    EFI_STATUS (EFIAPI *OpenVolume)(void *, EFI_FILE_PROTOCOL **); /* 0x08 */
+} EFI_SIMPLE_FILE_SYSTEM_PROTOCOL;
+
+typedef struct {
+    UINTN  Size;                                                 /* 0x00 */
+    UINT64 FileSize;                                             /* 0x08 */
+    UINT64 PhysicalSize;                                         /* 0x10 */
+    UINT32 Attributes;                                           /* 0x18 */
+    /* geri kalan alanlar kullanilmiyor */
+} EFI_FILE_INFO;
+
 _Static_assert(sizeof(UINTN) == 8, "UINTN 64 bit olmali");
-_Static_assert(sizeof(EFI_TABLE_HEADER) == 24, "EFI_TABLE_HEADER 24 bayt olmali");
-_Static_assert(__builtin_offsetof(EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL, OutputString) == 0x08,
-               "OutputString offseti 0x08 olmali");
+_Static_assert(__builtin_offsetof(EFI_TABLE_HEADER, CRC32) == 0x10,
+               "EFI_TABLE_HEADER duzeni");
+_Static_assert(__builtin_offsetof(EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL,
+                                  OutputString) == 0x08, "ConOut duzeni");
 _Static_assert(__builtin_offsetof(EFI_SYSTEM_TABLE, ConOut) == 0x40,
-               "ConOut offseti 0x40 olmali");
+               "ConOut offseti");
 _Static_assert(__builtin_offsetof(EFI_SYSTEM_TABLE, BootServices) == 0x60,
-               "BootServices offseti 0x60 olmali");
+               "BootServices offseti");
+_Static_assert(__builtin_offsetof(EFI_BOOT_SERVICES, AllocatePool) == 0x40,
+               "AllocatePool offseti");
+_Static_assert(__builtin_offsetof(EFI_BOOT_SERVICES, FreePool) == 0x48,
+               "FreePool offseti");
+_Static_assert(__builtin_offsetof(EFI_BOOT_SERVICES, HandleProtocol) == 0x98,
+               "HandleProtocol offseti");
+_Static_assert(__builtin_offsetof(EFI_BOOT_SERVICES, LocateHandle) == 0xB0,
+               "LocateHandle offseti");
+_Static_assert(__builtin_offsetof(EFI_BOOT_SERVICES, ExitBootServices) == 0xE8,
+               "ExitBootServices offseti");
+_Static_assert(__builtin_offsetof(EFI_FILE_PROTOCOL, Read) == 0x20,
+               "EFI_FILE_PROTOCOL.Read offseti");
+_Static_assert(__builtin_offsetof(EFI_FILE_PROTOCOL, GetInfo) == 0x40,
+               "EFI_FILE_PROTOCOL.GetInfo offseti");
+_Static_assert(sizeof(EFI_GUID) == 16, "EFI_GUID 16 bayt olmali");
 
-/*
- * UEFI giris noktasi: EFI_STATUS efi_main(EFI_HANDLE, EFI_SYSTEM_TABLE *).
- * PE/COFF giris sembolu lld-link /entry:efi_main ile bu fonksiyona baglanir.
- */
-EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *system_table)
+extern void uefi_jump_to_elf(void *entry, void *base);
+
+/* --- yardimcilar -------------------------------------------------------- */
+
+static EFI_BOOT_SERVICES *g_bs;
+
+static void *boot_alloc(unsigned long size, unsigned long align)
 {
-    EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *conout;
+    void *p = 0;
+    (void)align;
+    if (g_bs == 0 || g_bs->AllocatePool == 0)
+    {
+        return 0;
+    }
+    return (g_bs->AllocatePool(1U, (UINTN)size, &p) == EFI_SUCCESS) ? p : 0;
+}
 
-    (void)image_handle;  /* su an kullanilmiyor */
+static void boot_free(void *p)
+{
+    if (p != 0 && g_bs != 0 && g_bs->FreePool != 0)
+    {
+        (void)g_bs->FreePool(p);
+    }
+}
 
-    if (system_table == (EFI_SYSTEM_TABLE *)0) {
+static void say(EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *con, UINT16 *s)
+{
+    if (con != 0 && con->OutputString != 0)
+    {
+        (void)con->OutputString(con, s);
+    }
+}
+
+struct file_ctx
+{
+    EFI_FILE_PROTOCOL *file;
+};
+
+static int file_read_at(void *ctx, unsigned long long off, void *buf,
+                        unsigned long len)
+{
+    struct file_ctx *f = (struct file_ctx *)ctx;
+    UINTN n = (UINTN)len;
+
+    if (f->file->SetPosition(f->file, off) != EFI_SUCCESS)
+    {
+        return -1;
+    }
+    if (f->file->Read(f->file, &n, buf) != EFI_SUCCESS || n != (UINTN)len)
+    {
+        return -1;
+    }
+    return 0;
+}
+
+/* --- giris noktasi ------------------------------------------------------ */
+
+EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st)
+{
+    EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *con;
+    EFI_BOOT_SERVICES *bs;
+    EFI_HANDLE *handles = 0;
+    EFI_FILE_PROTOCOL *root = 0, *file = 0;
+    EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *fs = 0;
+    EFI_FILE_INFO *info = 0;
+    struct file_ctx ctx;
+    struct uca_elf_io io;
+    struct uca_elf_image img;
+    unsigned char *filedata = 0;
+    UINTN count = 0, i, mapsz = 0, keysz = 0;
+    UINTN mapkey = 0, desc = 0, ver = 0;
+    EFI_STATUS rc;
+
+    if (st == 0)
+    {
         return EFI_INVALID_PARAMETER;
     }
+    con = st->ConOut;
+    say(con, (UINT16 *)u"UCA64 UEFI ELF loader: start\r\n");
 
-    conout = system_table->ConOut;
-    if (conout == (EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *)0 ||
-        conout->OutputString == (EFI_TEXT_STRING)0) {
-        return EFI_INVALID_PARAMETER;
+    bs = (EFI_BOOT_SERVICES *)st->BootServices;
+    if (bs == 0 || bs->AllocatePool == 0 || bs->FreePool == 0 ||
+        bs->LocateHandle == 0 || bs->HandleProtocol == 0 ||
+        bs->GetMemoryMap == 0 || bs->ExitBootServices == 0)
+    {
+        say(con, (UINT16 *)u"UCA64: gerekli BootServices yok\r\n");
+        return EFI_UNSUPPORTED;
     }
 
-    conout->OutputString(conout,
-        (UINT16 *)u"UCA64 bootaa64.efi (ARM64): UEFI console OK; ELF loader yok\r\n");
+    /* ESP'yi bul: tum handle'lar arasinda SimpleFileSystemProtokol ara. */
+    rc = bs->LocateHandle(0, 0, 0, &count, 0);
+    if (rc != EFI_BUFFER_TOO_SMALL || count == 0)
+    {
+        say(con, (UINT16 *)u"UCA64: filesystem handle listesi alinamadi\r\n");
+        return EFI_NOT_FOUND;
+    }
+    rc = bs->AllocatePool(1U /* EfiLoaderData */, count, (void **)&handles);
+    if (rc != EFI_SUCCESS)
+    {
+        return EFI_LOAD_ERROR;
+    }
+    if (bs->LocateHandle(0, 0, 0, &count, handles) != EFI_SUCCESS)
+    {
+        bs->FreePool(handles);
+        return EFI_NOT_FOUND;
+    }
+    for (i = 0; i < count / sizeof(EFI_HANDLE); i++)
+    {
+        if (bs->HandleProtocol(handles[i], (EFI_GUID *)&fs_guid,
+                               (void **)&fs) == EFI_SUCCESS && fs != 0)
+        {
+            break;
+        }
+        fs = 0;
+    }
+    bs->FreePool(handles);
+    if (fs == 0 || fs->OpenVolume == 0)
+    {
+        say(con, (UINT16 *)u"UCA64: SimpleFileSystem bulunamadi\r\n");
+        return EFI_NOT_FOUND;
+    }
 
-    return EFI_SUCCESS;
+    if (fs->OpenVolume(fs, &root) != EFI_SUCCESS || root == 0 ||
+        root->Open == 0)
+    {
+        say(con, (UINT16 *)u"UCA64: ESP root acilamadi\r\n");
+        return EFI_NOT_FOUND;
+    }
+    if (root->Open(root, &file, (UINT16 *)u"\\bios", EFI_FILE_MODE_READ,
+                   0) != EFI_SUCCESS || file == 0)
+    {
+        say(con, (UINT16 *)u"UCA64: \\bios bulunamadi\r\n");
+        return EFI_NOT_FOUND;
+    }
+
+    /* Dosya boyutunu FileInfo ile ogren. */
+    rc = file->GetInfo(file, (EFI_GUID *)&fileinfo_guid, &keysz, 0);
+    if (rc != EFI_BUFFER_TOO_SMALL || keysz == 0)
+    {
+        file->Close(file);
+        return EFI_LOAD_ERROR;
+    }
+    rc = bs->AllocatePool(1U, keysz, (void **)&info);
+    if (rc != EFI_SUCCESS)
+    {
+        file->Close(file);
+        return EFI_LOAD_ERROR;
+    }
+    if (file->GetInfo(file, (EFI_GUID *)&fileinfo_guid, &keysz, info) !=
+        EFI_SUCCESS || info->FileSize == 0 || info->FileSize > 0x4000000ULL)
+    {
+        bs->FreePool(info);
+        file->Close(file);
+        return EFI_LOAD_ERROR;
+    }
+    keysz = (UINTN)info->FileSize;
+    bs->FreePool(info);
+
+    rc = bs->AllocatePool(1U, keysz, (void **)&filedata);
+    if (rc != EFI_SUCCESS)
+    {
+        file->Close(file);
+        return EFI_LOAD_ERROR;
+    }
+    ctx.file = file;
+    if (file->SetPosition == 0 ||
+        file->SetPosition(file, 0) != EFI_SUCCESS)
+    {
+        bs->FreePool(filedata);
+        file->Close(file);
+        return EFI_LOAD_ERROR;
+    }
+
+    /* elf64.c yalnizca io.alloc/io.free kullanir; bunlar g_bs üzerinden
+       BootServices AllocatePool/FreePool'a gider. */
+    g_bs = bs;
+    io.read_at = file_read_at;
+    io.ctx = &ctx;
+    io.alloc = boot_alloc;
+    io.free = boot_free;
+
+    if (uca_elf64_load(&io, &img) != 0)
+    {
+        say(con, (UINT16 *)u"UCA64: \\bios ELF64 yuklenemedi\r\n");
+        boot_free(filedata);
+        file->Close(file);
+        return EFI_LOAD_ERROR;
+    }
+    say(con, (UINT16 *)u"UCA64: ELF64 yuklendi, ExitBootServices\r\n");
+
+    file->Close(file);
+    boot_free(filedata);
+
+    /* MapKey'i al, sonra boot servislerini birak. */
+    rc = bs->GetMemoryMap(&mapsz, 0, &mapkey, &desc, &ver);
+    if (rc != EFI_BUFFER_TOO_SMALL || mapsz == 0)
+    {
+        return EFI_LOAD_ERROR;
+    }
+    mapsz += 4096;
+    if (bs->AllocatePool(1U, mapsz, (void **)&filedata) != EFI_SUCCESS)
+    {
+        return EFI_LOAD_ERROR;
+    }
+    rc = bs->GetMemoryMap(&mapsz, filedata, &mapkey, &desc, &ver);
+    if (rc != EFI_SUCCESS)
+    {
+        bs->FreePool(filedata);
+        return EFI_LOAD_ERROR;
+    }
+    if (bs->ExitBootServices(image_handle, mapkey) != EFI_SUCCESS)
+    {
+        bs->FreePool(filedata);
+        return EFI_LOAD_ERROR;
+    }
+
+    uefi_jump_to_elf(img.entry, img.base);
+    say(con, (UINT16 *)u"UCA64: ELF geri dondu (beklenmedik)\r\n");
+    return EFI_LOAD_ERROR;
 }

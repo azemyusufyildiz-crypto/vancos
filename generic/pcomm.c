@@ -210,6 +210,7 @@ int main(int argc, char **argv)
             printf("  x64boot           boot second (x64) kernel via QEMU\n");
             printf("  x64cc <src> [out] compile x64 ELF on ARM (cross compiler)\n");
             printf("  uefi              verify both UEFI images (AArch64 + x64)\n");
+            printf("  bridge            test shared A<->B syscall ABI / frame protocol\n");
             printf("  history           show command history\n");
             printf("  !! / !n           repeat last / event n\n");
             printf("  Ctrl-P/Ctrl-N     previous/next history\n");
@@ -268,6 +269,14 @@ int main(int argc, char **argv)
             if (ret != 0)
             {
                 printf("uefi: goruntu dogrulanamadi\n");
+            }
+        }
+        else if (strcmp(buf, "bridge") == 0)
+        {
+            ret = system("compat/ucabi.sh");
+            if (ret != 0)
+            {
+                printf("bridge: paylasilan ABI testi basarisiz\n");
             }
         }
         else if (strcmp(buf, "history") == 0)

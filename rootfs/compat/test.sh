@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 
 echo "== UEFI (A: AArch64, B: x86_64) =="
 ./uefi.sh
+../../boot/test.sh
 
 echo "== x64 user-mode (QEMU) =="
 ./x64run.sh ../x64-bin/hello64
@@ -18,5 +19,8 @@ python3 ./x64probe.py
 
 echo "== kendi x64 ELF'imiz (PVH -> long mode) =="
 ./x64longboot.sh
+
+echo "== paylasilan A<->B syscall ABI =="
+../../compat/ucabi.sh
 
 echo "Uyumluluk katmani testi tamam."

@@ -17,23 +17,33 @@ if ! command -v "$CC" >/dev/null 2>&1; then
     exit 1
 fi
 
-echo "==> C -> COFF: $SRC"
-rm -f "$OBJ"
+echo "==> C -> COFF: efi_main.c, elf64.c"
+rm -f "$OBJ" "$DIR/elf64.o" "$DIR/elf_jump.o"
 "$CC" --target=aarch64-unknown-windows-msvc \
       -ffreestanding -fno-builtin -fno-stack-protector \
       -fno-pic -fno-pie -O2 -Wall -Wextra -Werror \
       -c "$SRC" -o "$OBJ"
+"$CC" --target=aarch64-unknown-windows-msvc \
+      -ffreestanding -fno-builtin -fno-stack-protector \
+      -fno-pic -fno-pie -O2 -Wall -Wextra -Werror \
+      -c "$DIR/elf64.c" -o "$DIR/elf64.o"
+
+echo "==> AArch64 assembly -> COFF: elf_jump.S"
+"$CC" --target=aarch64-unknown-windows-msvc -c "$DIR/elf_jump.S" \
+      -o "$DIR/elf_jump.o"
+
+OBJS="$OBJ $DIR/elf64.o $DIR/elf_jump.o"
 
 echo "==> PE/COFF baglama: $EFI"
 rm -f "$EFI"
 if command -v "$LLD_LINK" >/dev/null 2>&1; then
-    "$LLD_LINK" "@$RSP" "/out:$EFI" "$OBJ"
+    "$LLD_LINK" "@$RSP" "/out:$EFI" $OBJS
 elif command -v "$LD_LLD" >/dev/null 2>&1; then
     echo "lld-link yok, ld.lld -m arm64pe kullaniliyor"
     "$LD_LLD" -m arm64pe --subsystem=efi_application --entry=efi_main \
-              --image-base=0x400000 -o "$EFI" "$OBJ"
+              --image-base=0x400000 -o "$EFI" $OBJS
 else
-    echo "hata: lld-link ve ld.lld yok; yalnizca $OBJ uretildi" >&2
+    echo "hata: lld-link ve ld.lld yok; yalnizca COFF uretildi" >&2
     exit 1
 fi
 

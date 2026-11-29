@@ -40,6 +40,10 @@ printf 'pcomm\nx64cc -o compat/deneme64 compat/hello64c.c\nx64 compat/deneme64\n
 
 rm -f compat/deneme64
 
+echo "== paylasilan A<->B ABI (pcomm uzerinden) =="
+printf 'pcomm\nbridge\nexit\nexit\n' | timeout 60 ./bios 2>&1 \
+  | grep -E 'ucabi: A<->B protokolu OK'
+
 # cc64 testi bu dosyalari uretir; temiz birak.
 rm -f bcclib.asm con ../sdk/hello.asm
 

@@ -279,11 +279,16 @@ değil** `win[i]` penceresine göre kurmalı; aksi halde boot'ta ilk süreçler
 #PF alır (5/5 test geçti). Entropi PIT ch0 latch okumasından gelir; QEMU'da
 çalıştırmalar arası değişir ama aynı çıkması da olası (kriptografik değil).
 
-Sınır: x64 sanallaştırılmış çalışır; iki çekirdek arasında paylaşılan syscall
-ABI yok (kendi B çekirdeğinin kendi ABI'si var). Süreçler ayrı CR3 ile izole;
-RAM fs, dosya syscall'leri, PIE ASLR, heap/fork/exec/wait ve kasıtlı #PF
-izolasyon testi var. VHD'deki PDOS, daha eksiksiz bir B çekirdeği olarak
-duruyor.
+Sınır: x64 sanallaştırılmış çalışır. A ve B artık **aynı syscall numaralarını**
+(`compat/ucabi.h`) ve 48/24 baytlık CRC'li frame protokolünü paylaşıyor;
+`compat/ucbridge` ARM64 host'ta bu frame'leri gerçek host syscall'lerine
+çeviriyor, `pcomm bridge` komutu testi çalıştırıyor. `fork`/`exec`/`wait`
+köprü üzerinden taşınmaz (-1); B çekirdeği bunları yerel uygular.
+`boot/` tarafında UEFI ELF64 yükleyici var: ESP'den `\bios` okunur, ET_EXEC /
+EM_AARCH64 doğrulanır, PT_LOAD + bss yüklenir, ExitBootServices sonrası
+entry'a dallanır. Host testi `boot/test.sh` gerçek ELF üzerinde çalışır.
+Süreçler ayrı CR3 ile izole; RAM fs, dosya syscall'leri, PIE ASLR,
+heap/fork/exec/wait ve kasıtlı #PF izolasyon testi var.
 
 ## Hâlâ eksik olan (bu ortamda tam yapılamayan)
 
@@ -292,9 +297,10 @@ duruyor.
   `brk` heap, `fork`/`exec`/`wait`, RAM fs'den `open`/`read`/`close`, PIE ASLR
   ve kasıtlı ihlalde #PF var. Ama gerçek disk dosya sistemi yok (RAM fs
   build sırasında gömülü); ARM tarafı hâlâ userspace ELF'ler.
-- **Sürücüler:** UEFI iskeleti dışında disk/USB/görüntü sürücüsü yok.
+- **Sürücüler:** UEFI ELF yükleyici var ama disk/USB/görüntü sürücüsü yok.
 - **ARM64 kod üreten derleyici:** `cc64` x64 asm üretiyor; gerçek self-hosting
   için ARM64 backend gerekir (en büyük uzun vadeli iş).
-- **ARM64 tarafında gerçek donanım önyüklemesi:** UEFI iskeleti ELF yükleyici
-  değil; ARM64 çekirdek hâlâ Termux içinden başlatılıyor. (x64 tarafı QEMU'da
-  boot ediliyor.)
+- **ARM64 tarafında gerçek donanım önyüklemesi:** UEFI ELF yükleyici kod ve
+  host testi düzeyinde doğrulandı; EDK2 firmware / donanım yokluğundan gerçek
+  boot testi yapılamadı. ARM64 çekirdek hâlâ Termux içinden başlatılıyor.
+  (x64 tarafı QEMU'da boot ediliyor.)

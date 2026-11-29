@@ -64,6 +64,7 @@ echo "== 10/12 cift ISA / QEMU uyumluluk katmani =="
 ( cd "$ROOT/kernel/x64-bin" && ./build.sh )
 mkdir -p "$ROOT/rootfs/compat"
 cp -r "$ROOT/kernel/compat/." "$ROOT/rootfs/compat/"
+cp -r "$ROOT/compat/." "$ROOT/rootfs/compat/"
 cp "$ROOT/kernel/x64-bin/hello64" "$ROOT/rootfs/compat/hello64"
 
 echo "== 11/12 ARM uzerinde x64 derleyici + ikinci cekirdek + UEFI(B) =="

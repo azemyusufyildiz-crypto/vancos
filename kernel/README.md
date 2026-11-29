@@ -62,7 +62,13 @@ süreç/dosya düzeyindedir; paylaşılan syscall ABI yoktur.
   Sanal pencereler (`0x400000`–`0x700000`) PIT sayacından alınan boot
   entropisiyle rastgele permute edilir; her süreç farklı pencerede, fiziksel
   bölge ve `CR3` ayrı.
+  8. A↔B paylaşılan ABI: `compat/ucabi.h` aynı syscall numaralarını ve 48/24
+  baytlık CRC'li frame formatını tanımlar. `compat/ucbridge` ARM64 host'ta
+  frame'leri gerçek syscall'lere çevirir; `pcomm bridge` testi çalıştırır.
+  x64 çekirdeği `UC_SYS_*` sabitlerini doğrudan kullanır.
 - UEFI: `kernel/x64/bootx64.efi` → PE32+ x86_64, `Machine=0x8664`, `Subsystem=10`.
+  A tarafı `boot/bootaa64.efi` artık ESP'den `bios` ELF'ini yükleyip
+  çalıştırıyor (`boot/test.sh` host testiyle doğrulanır; donanım testi yok).
 
 ## ARM üzerinde x64 derleyici
 

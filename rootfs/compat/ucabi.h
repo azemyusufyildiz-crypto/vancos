@@ -1,0 +1,80 @@
+#ifndef UCA64_UCABI_H
+#define UCA64_UCABI_H
+
+/* UCA64 paylasilan syscall ABI / A<->B kopru protokolu.
+   A (ARM64 native) ve B (x64 cekirdek) ayni numa ve ayni 48/24 baytlik
+   frame duzenini kullanir. Butun alanlar little-endian.
+
+   Syscall numa:
+     1  write(fd, len)        + payload
+     3  getpid()
+     4  gettick()             -> monotonic ms
+     5  brk(delta)            -> onceki break
+     6  fork()                -> kopru tarafinda desteklenmez (-1)
+     7  exec(name,len)        -> desteklenmez (-1)
+     8  wait(pid)             -> desteklenmez (-1)
+     9  open(name,len,flags)  + payload -> host fd
+     10 read(fd,len)          -> cevap frame'ini takip eden payload
+     11 close(fd)
+     12 lseek(fd,off)
+     60 exit(code)            -> kopru tarafinda desteklenmez (-1)
+     240 ping(token)          -> token ^ 0xA5A5A5A5
+
+   Kopru, istek frame'ini stdin'den; cevap frame'ini stdout'a yazar.
+   Tanilamalar stderr'e gider, boylece binary akis bozulmaz. */
+
+#define UCABI_MAGIC      0x55434142U   /* 'UCAB' */
+#define UCABI_VERSION    1U
+
+#define UC_SYS_WRITE     1U
+#define UC_SYS_GETPID    3U
+#define UC_SYS_GETTICK   4U
+#define UC_SYS_BRK       5U
+#define UC_SYS_FORK      6U
+#define UC_SYS_EXEC      7U
+#define UC_SYS_WAIT      8U
+#define UC_SYS_OPEN      9U
+#define UC_SYS_READ      10U
+#define UC_SYS_CLOSE     11U
+#define UC_SYS_LSEEK     12U
+#define UC_SYS_EXIT      60U
+#define UC_SYS_PING      240U
+
+#define UCABI_REQ_SIZE   48U
+#define UCABI_RESP_SIZE  24U
+
+struct ucabi_req
+{
+    unsigned int magic;           /* 0  */
+    unsigned short version;       /* 4  */
+    unsigned short nr;            /* 6  */
+    unsigned long long a1;        /* 8  */
+    unsigned long long a2;        /* 16 */
+    unsigned long long a3;        /* 24 */
+    unsigned long long a4;        /* 32 */
+    unsigned int seq;             /* 40 */
+    unsigned int crc;             /* 44: ilk 44 baytin CRC32'si */
+} __attribute__((packed));
+
+struct ucabi_resp
+{
+    unsigned int magic;           /* 0  */
+    unsigned short version;       /* 4  */
+    unsigned short nr;            /* 6  */
+    unsigned long long ret;       /* 8  */
+    unsigned int seq;             /* 16 */
+    unsigned int crc;             /* 20: ilk 20 baytin CRC32'si */
+} __attribute__((packed));
+
+_Static_assert(sizeof(struct ucabi_req) == UCABI_REQ_SIZE,
+               "ucabi_req wire boyutu 48 olmali");
+_Static_assert(sizeof(struct ucabi_resp) == UCABI_RESP_SIZE,
+               "ucabi_resp wire boyutu 24 olmali");
+
+unsigned int ucabi_crc32(const void *data, unsigned long len);
+void ucabi_req_encode(unsigned char *buf, const struct ucabi_req *r);
+int ucabi_req_decode(const unsigned char *buf, struct ucabi_req *r);
+void ucabi_resp_encode(unsigned char *buf, const struct ucabi_resp *r);
+int ucabi_resp_decode(const unsigned char *buf, struct ucabi_resp *r);
+
+#endif

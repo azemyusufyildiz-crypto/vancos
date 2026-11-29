@@ -8,6 +8,9 @@ kernel/x64/userbad
 kernel/x64/kernel.elf
 kernel/x64/hello64
 kernel/x64/hello64c
+ucbridge
+test_elf_loader
+compat/ucabi_check.o
 
 # Geçici / günlük dosyalar
 *.log

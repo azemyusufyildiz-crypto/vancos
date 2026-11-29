@@ -2,6 +2,7 @@
    ARM host üzerinden clang --target=x86_64 ile cross-derlenir. */
 
 #include "ramfs.h"
+#include "../../compat/ucabi.h"   /* A ve B ile paylasilan syscall numalari */
 
 extern void enter_user(unsigned long entry, unsigned long rsp);
 extern void syscall_entry(void);
@@ -636,7 +637,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
 
     current->user_rsp = current_user_rsp;
 
-    if (nr == 1)                  /* write(fd, buf, len) */
+    if (nr == UC_SYS_WRITE)                  /* write(fd, buf, len) */
     {
         if (!user_range_ok(current, a2, a3))
         {
@@ -644,15 +645,15 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         }
         return (long)serial_write((const char *)a2, a3);
     }
-    if (nr == 3)                  /* getpid */
+    if (nr == UC_SYS_GETPID)                  /* getpid */
     {
         return (long)me;
     }
-    if (nr == 4)                  /* gettick */
+    if (nr == UC_SYS_GETTICK)                  /* gettick */
     {
         return (long)timer_ticks;
     }
-    if (nr == 5)                  /* brk */
+    if (nr == UC_SYS_BRK)                  /* brk */
     {
         unsigned long old = current->brk;
         unsigned long p;
@@ -674,7 +675,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         current->brk = a1;
         return (long)a1;
     }
-    if (nr == 6)                  /* fork(): regs -> a4 */
+    if (nr == UC_SYS_FORK)                  /* fork(): regs -> a4 */
     {
         unsigned long *regs = (unsigned long *)a4;
         unsigned long saved;
@@ -722,7 +723,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         }
         return (long)ci;
     }
-    if (nr == 7)                  /* exec(name, len) - RAM fs */
+    if (nr == UC_SYS_EXEC)                  /* exec(name, len) - RAM fs */
     {
         unsigned int idx;
         unsigned long saved, entry = 0;
@@ -756,7 +757,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         serial_puts("exec OK\r\n");
         sched_iret(current->frame);
     }
-    if (nr == 8)                  /* wait(pid): regs -> a2 */
+    if (nr == UC_SYS_WAIT)                  /* wait(pid): regs -> a2 */
     {
         unsigned long *regs = (unsigned long *)a2;
         int pid = (int)a1;
@@ -776,7 +777,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         current->state = 2;
         sched_iret(next_frame(0));
     }
-    if (nr == 9)                  /* open(name, len, flags) - RAM fs */
+    if (nr == UC_SYS_OPEN)                  /* open(name, len, flags) - RAM fs */
     {
         unsigned int idx, fd;
 
@@ -799,7 +800,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         }
         return -1;
     }
-    if (nr == 10)                 /* read(fd, buf, len) */
+    if (nr == UC_SYS_READ)                 /* read(fd, buf, len) */
     {
         unsigned long fd = a1, n, size, off;
         const unsigned char *data;
@@ -825,7 +826,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         current->fds[fd].off = off + n;
         return (long)n;
     }
-    if (nr == 11)                 /* close(fd) */
+    if (nr == UC_SYS_CLOSE)                 /* close(fd) */
     {
         unsigned long fd = a1;
 
@@ -837,7 +838,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         current->fds[fd].off = 0;
         return 0;
     }
-    if (nr == 60)                 /* exit(code) */
+    if (nr == UC_SYS_EXIT)                 /* exit(code) */
     {
         int i;
 
