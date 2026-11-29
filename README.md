@@ -30,4 +30,14 @@ ARM64 ana çekirdek, x86_64 yan çekirdek; iki taraf QEMU köprüsüyle konuşur
 ./kernel/compat/test.sh
 ```
 
+## Eksikler
+
+- Gerçek donanım/OVMF UEFI boot testi yok; x64 boot QEMU `-kernel`/PVH ile çalışır.
+- x64 UEFI payload yalnızca COM1'e mesaj yazıp `hlt` olur; gerçek `kernel.elf` UEFI'den açılmaz.
+- USB, görüntü, ses ve ağ sürücüsü yok.
+- FAT16 yalnızca mevcut dosyaya overwrite yapar; yeni dosya/küme, büyüme ve alt dizin yok.
+- A↔B köprüsü host pipe relay'dir; `fork`/`exec`/`wait` tünellenmez, paylaşımlı bellek/IPC yok.
+- `cc64 -exe` kırıktır; ARM64 backend integer altkümedir. Float/SIMD, DLL import ve Win64 callback yok.
+- SMP yok, zamanlayıcı basit round-robin, gerçek `malloc`/heap yöneticisi yok (`brk` var).
+
 Depo: https://github.com/azemyusufyildiz-crypto/vancos
