@@ -53,3 +53,54 @@ isr_common:
     call isr_dispatch           /* sched_iret ile baska cerceveye gecer */
     hlt                         /* buraya gelinmez */
 .size isr_common, . - isr_common
+
+/* AP kesmeleri BSP zamanlayicisina dokunmaz: ayni cerceveye doner. */
+.global ap_isr_0x06, ap_isr_0x0d, ap_isr_0x0e
+.global ap_isr_0x20, ap_isr_0x30, ap_isr_0x31
+ap_isr_0x06:
+    pushq $0
+    pushq $0x06
+    jmp ap_isr_common
+ap_isr_0x0d:                    /* CPU hata kodu birakir */
+    pushq $0x0d
+    jmp ap_isr_common
+ap_isr_0x0e:                    /* #PF: CPU hata kodu birakir */
+    pushq $0x0e
+    jmp ap_isr_common
+ap_isr_0x20:
+    pushq $0
+    pushq $0x20
+    jmp ap_isr_common
+ap_isr_0x30:
+    pushq $0
+    pushq $0x30
+    jmp ap_isr_common
+ap_isr_0x31:
+    pushq $0
+    pushq $0x31
+    jmp ap_isr_common
+
+.global ap_isr_common
+.type ap_isr_common, @function
+ap_isr_common:
+    pushq $0
+    pushq $0
+    pushq %rax
+    pushq %rbx
+    pushq %rcx
+    pushq %rdx
+    pushq %rsi
+    pushq %rdi
+    pushq %rbp
+    pushq %r8
+    pushq %r9
+    pushq %r10
+    pushq %r11
+    pushq %r12
+    pushq %r13
+    pushq %r14
+    pushq %r15
+    movq %rsp, %rdi
+    call ap_isr_dispatch
+    hlt
+.size ap_isr_common, . - ap_isr_common

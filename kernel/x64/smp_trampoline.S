@@ -26,7 +26,7 @@ ap_trampoline_start:
 
 .align 8
 ap_gdtr:
-    .short 0x47                       /* 9 GDT girdisi */
+    .short 0x57                       /* 11 GDT girdisi (BSP+AP TSS) */
     .long gdt
 
 .code32
@@ -44,7 +44,7 @@ ap32_entry:
     orl $0x20, %eax
     movl %eax, %cr4
     movl $0xC0000080, %ecx
-    movl $0x100, %eax                 /* EFER.LME */
+    movl $0x101, %eax                 /* EFER.LME | SCE (syscall) */
     xorl %edx, %edx
     wrmsr
     movl $pml4, %eax

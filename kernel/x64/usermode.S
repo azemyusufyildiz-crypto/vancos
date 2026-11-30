@@ -80,6 +80,54 @@ syscall_entry:
     sysretq
 .size syscall_entry, . - syscall_entry
 
+/* AP'ye ozel syscall girisi: BSP'nin global current/surec durumuna dokunmaz.
+   Yalnizca AP'ye ait yigin ve yazmac yuvaylarini kullanir. */
+.global ap_syscall_entry
+.type ap_syscall_entry, @function
+ap_syscall_entry:
+    movq %rax, ap_sys_nr(%rip)
+    movq %rcx, ap_sys_rip(%rip)
+    movq %r11, ap_sys_rfl(%rip)
+    movq %rdi, ap_sys_a1(%rip)
+    movq %rsi, ap_sys_a2(%rip)
+    movq %rdx, ap_sys_a3(%rip)
+    movq %r10, ap_sys_a4(%rip)
+
+    movq %rsp, ap_user_rsp(%rip)
+    movq ap_kernel_top(%rip), %rsp
+
+    movq ap_sys_nr(%rip), %rax
+    movq ap_sys_rip(%rip), %rcx
+    movq ap_sys_rfl(%rip), %r11
+    movq ap_sys_a1(%rip), %rdi
+    movq ap_sys_a2(%rip), %rsi
+    movq ap_sys_a3(%rip), %rdx
+    movq ap_sys_a4(%rip), %r10
+    pushq %r11
+    pushq %rcx
+    pushq %rax
+
+    mov $0x20, %ax
+    mov %ax, %ds
+    mov %ax, %es
+
+    movq %r10, %rcx
+    movq (%rsp), %r8
+    call ap_sys_dispatch
+
+    addq $8, %rsp
+    popq %rcx
+    popq %r11
+    pushq %rax
+    mov $0x2B, %ax
+    mov %ax, %ds
+    mov %ax, %es
+    popq %rax
+
+    movq ap_user_rsp(%rip), %rsp
+    sysretq
+.size ap_syscall_entry, . - ap_syscall_entry
+
 /* void sched_iret(unsigned long *frame): scheduler'in sectigi cerceveye
    geri doner (C'ye donmez). Cerceve duzeni idt.S ile ayni. */
 .global sched_iret
@@ -139,6 +187,26 @@ sys_a3:
 .global sys_a4
 sys_a4:
     .skip 8
+.global ap_kernel_top
+ap_kernel_top:
+    .skip 8
+.global ap_user_rsp
+ap_user_rsp:
+    .skip 8
+ap_sys_nr:
+    .skip 8
+ap_sys_rip:
+    .skip 8
+ap_sys_rfl:
+    .skip 8
+ap_sys_a1:
+    .skip 8
+ap_sys_a2:
+    .skip 8
+ap_sys_a3:
+    .skip 8
+ap_sys_a4:
+    .skip 8
 .align 4096
 syscall_stack_bottom:
     .skip 16384
@@ -153,3 +221,11 @@ tss:
     .skip 0x68
 .global tss_end
 tss_end:
+
+/* AP'nin kendi TSS'i: ring3 -> ring0 kesme gecisinde kullanilir. */
+.align 16
+.global ap_tss
+ap_tss:
+    .skip 0x68
+.global ap_tss_end
+ap_tss_end:

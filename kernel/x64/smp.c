@@ -1,7 +1,8 @@
-/* VancOs x64 sınırlı SMP desteği. BSP, LAPIC MMIO sayfasını ayrı bir
-   PD/PT zinciriyle eşler, LAPIC'i etkinleştirir ve INIT/SIPI IPI'ları ile
-   AP'yi 0x70000'daki 16-bit -> 32-bit -> 64-bit trampoline'a yönlendirir.
-   AP yalnızca çekirdek modunda çalışır; kullanıcı zamanlayıcısı BSP'de kalır. */
+/* VancOs x64 SMP desteği. BSP, LAPIC MMIO sayfasını ayrı bir PD/PT
+   zinciriyle eşler, LAPIC'i etkinleştirir ve INIT/SIPI IPI'ları ile AP'yi
+   0x70000'daki 16-bit -> 32-bit -> 64-bit trampoline'a yönlendirir.
+   AP kendi GDT/TSS/IDT/syscall yoluyla ring3 programi calistirir; BSP'nin
+   global zamanlayici durumu AP tarafindan kullanilmaz. */
 
 #include "smp.h"
 
@@ -12,9 +13,12 @@ extern unsigned char ap_trampoline_start[];
 extern unsigned char ap_trampoline_end[];
 
 volatile int ap_alive;
+volatile int ap_user_ready;          /* BSP: AP kullanici cercevesi hazir */
 volatile unsigned long ap_ticks;
 
 #define APIC_BASE 0xFEE00000UL
+
+static void ap_puts(const char *s);
 
 static void outb(unsigned short port, unsigned char value)
 {
@@ -125,6 +129,43 @@ int smp_wait_ap(void)
     return ap_alive;
 }
 
+/* AP'nin kendi LAPIC'ini kurar. MMIO eşlemesi AP'nin CR3'ünde de var
+   (ortak pdpt -> pd_apic); timer yerine BSP IPI'leri kullaniliyor. */
+void ap_lapic_init(void)
+{
+    wrmsr64(0x1B, APIC_BASE | 0x800UL);   /* LAPIC enable (rdmsr'siz) */
+    apic_write(0xF0, 0x1FFU);             /* SPIV: etkin, spurious 0xFF */
+    apic_write(0x80, 0U);                 /* TPR: tum vektorler kabul */
+}
+
+void ap_lapic_timer_start(unsigned int vector, unsigned int count)
+{
+    ap_lapic_init();
+    apic_write(0xE0, 0x03U);              /* divider 16 */
+    apic_write(0x320, 0x10000U | vector); /* once maskele */
+    apic_write(0x380, 0U);
+    apic_write(0x380, count);
+    apic_write(0x320, vector);            /* one-shot: ISR yeniden kurar */
+}
+
+void ap_lapic_timer_rearm(unsigned int count)
+{
+    apic_write(0x380, count);
+}
+
+void ap_lapic_eoi(void)
+{
+    apic_write(0xB0, 0U);
+}
+
+/* BSP -> AP IPI: "all excluding self" kisayolu, vektor 0x31.
+   AP'nin kesme yolu boylece gercek LAPIC IPI ile dogrulanir. */
+void apic_send_ipi(unsigned int vector)
+{
+    apic_write(0x310, 0U);
+    apic_write(0x300, 0x000C4000U | vector);
+}
+
 static void ap_puts(const char *s)
 {
     while (*s != '\0')
@@ -138,19 +179,24 @@ static void ap_puts(const char *s)
     }
 }
 
+extern void ap_user_start(void);
+
 void ap_main(void)
 {
-    volatile unsigned long n = 0;
+    volatile unsigned long i;
 
     ap_alive = 1;
     ap_puts("AP alive\r\n");
+    for (i = 0; i < 100000000UL && !ap_user_ready; i++)
+    {
+        (void)inb(0x80);
+    }
+    if (ap_user_ready)
+    {
+        ap_user_start();              /* ring3'e gecer, donmez */
+    }
     for (;;)
     {
-        n++;
-        ap_ticks++;
-        if ((n & 0xFFFFFUL) == 0UL)
-        {
-            ap_puts("AP tick\r\n");
-        }
+        __asm__ volatile("hlt");
     }
 }

@@ -2,6 +2,7 @@
 *.o
 *.elf
 *.bin
+kernel/x64/aphello
 kernel/x64/userprog
 kernel/x64/userprog2
 kernel/x64/userbad

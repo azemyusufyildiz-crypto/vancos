@@ -26,6 +26,13 @@ extern void isr_0x20(void);
 extern void isr_0x21(void);
 extern void isr_0x2c(void);
 extern void isr_0x25(void);
+extern void ap_isr_0x06(void);
+extern void ap_isr_0x0d(void);
+extern void ap_isr_0x0e(void);
+extern void ap_isr_0x20(void);
+extern void ap_isr_0x30(void);
+extern void ap_isr_0x31(void);
+extern void ap_syscall_entry(void);
 extern char syscall_stack_top[];
 
 struct tss64
@@ -38,10 +45,13 @@ struct tss64
 } __attribute__((packed));
 
 extern struct tss64 tss;
+extern struct tss64 ap_tss;
+extern unsigned long ap_kernel_top;   /* usermode.S: AP syscall yigini */
 extern unsigned long gdt[];          /* pvh32.S: 0x38/0x40 TSS girisleri */
 extern unsigned long pt0[512], pt1[512];  /* pvh32.S: 0-4MB kernel PT'leri */
 /* UEFI yolu da pvh32.S'in sayfa tablolarini kullanir; semboller global. */
 extern unsigned long pml4[512], pdpt[512], pd[512];
+extern unsigned long pd_apic[512], pt_apic[512];  /* smp_trampoline.S */
 extern unsigned long pt2[512], pt3[512], pt4[512], pt5[512];
 extern unsigned long uefi_fbinfo_ptr;   /* uefi_entry.S: R8'den kaydedilir */
 
@@ -121,6 +131,10 @@ struct proc
 
 static struct proc procs[MAX_PROCS];
 
+/* AP'nin kullanici cercevesi BSP zamanlayicisinin disinda tutulur; Boylece
+   fork() icin 4. slot bos kalir ve AP kendi CR3'unu kullanir. */
+static struct proc ap_proc;
+
 /* Surec basina sayfa tablolari: PML4 -> PDPT -> PD -> PT(user 4-6MB).
    0-4MB kernel girisleri butun sureclerde ortak (pt0/pt1). */
 static unsigned long __attribute__((aligned(4096))) proc_pml4[MAX_PROCS][512];
@@ -128,6 +142,9 @@ static unsigned long __attribute__((aligned(4096))) proc_pdpt[MAX_PROCS][512];
 static unsigned long __attribute__((aligned(4096))) proc_pd[MAX_PROCS][512];
 static unsigned long __attribute__((aligned(4096))) proc_pt_lo[MAX_PROCS][512];
 static unsigned long __attribute__((aligned(4096))) proc_pt_hi[MAX_PROCS][512];
+static unsigned long __attribute__((aligned(4096))) ap_pml4[512], ap_pdpt[512];
+static unsigned long __attribute__((aligned(4096))) ap_pd[512];
+static unsigned long __attribute__((aligned(4096))) ap_pt_lo[512], ap_pt_hi[512];
 static struct proc *current;
 static unsigned long boot_cr3;
 extern unsigned long current_user_rsp, current_kernel_top;
@@ -158,9 +175,19 @@ static unsigned short boot_entropy(void)
     return v;
 }
 
+static volatile int serial_lock;
+
 static unsigned long serial_write(const char *s, unsigned long n)
 {
-    unsigned long i = 0;
+    unsigned long i = 0, fl;
+
+    /* Kesme icinden de cagrildigi icin kilit surenca yerel kesmeleri kapat. */
+    __asm__ volatile("pushfq; popq %0" : "=r"(fl));
+    __asm__ volatile("cli");
+    while (__sync_lock_test_and_set(&serial_lock, 1))
+    {
+        __asm__ volatile("pause");
+    }
     while (i < n)
     {
         /* LSR bit 5 = THRE. 0x3FD bir I/O portu; onceki kod burayi
@@ -172,6 +199,8 @@ static unsigned long serial_write(const char *s, unsigned long n)
         outb(0x3F8, (unsigned char)s[i]);
         i++;
     }
+    __sync_lock_release(&serial_lock);
+    __asm__ volatile("pushq %0; popfq" : : "r"(fl));
     return n;
 }
 
@@ -285,6 +314,7 @@ static void paging_init(void)
         proc_pd[i][2] = (unsigned long)proc_pt_lo[i] | 7;
         proc_pd[i][3] = (unsigned long)proc_pt_hi[i] | 7;
         proc_pdpt[i][0] = (unsigned long)proc_pd[i] | 7;
+        proc_pdpt[i][3] = (unsigned long)pd_apic | 7;  /* LAPIC MMIO */
         proc_pml4[i][0] = (unsigned long)proc_pdpt[i] | 7;
         if (fb_extra_map)
         {
@@ -314,6 +344,51 @@ static void paging_init(void)
             procs[i].fds[j].disk_dircluster = 0;
             procs[i].fds[j].off = 0;
         }
+    }
+
+    /* AP: BSP'nin 4 slotuna dokunmadan 6-8MB fiziksel bolgeyi kullanir.
+       Sanal pencere 3 (0x700000), ozel PML4/PDPT/PD/PT zinciri. */
+    pt = &ap_pt_hi;
+    base_idx = 256;
+    for (j = 0; j < 256; j++)
+    {
+        (*pt)[base_idx + j] =
+            (USER_REGION_LO + (MAX_PROCS - 1U) * USER_PAGE_SPAN +
+             ((unsigned long)j << 12)) | 7;
+    }
+    ap_pd[0] = (unsigned long)pt0 | 7;
+    ap_pd[1] = (unsigned long)pt1 | 7;
+    ap_pd[2] = (unsigned long)ap_pt_lo | 7;
+    ap_pd[3] = (unsigned long)ap_pt_hi | 7;
+    ap_pdpt[0] = (unsigned long)ap_pd | 7;
+    ap_pdpt[3] = (unsigned long)pd_apic | 7;
+    ap_pml4[0] = (unsigned long)ap_pdpt | 7;
+    if (fb_extra_map)
+    {
+        if (fb_pml4_index == 0U)
+        {
+            ap_pdpt[fb_pdpt_index] = (unsigned long)fb_pd | 7;
+        }
+        else
+        {
+            ap_pml4[fb_pml4_index] = (unsigned long)fb_pdpt | 7;
+        }
+    }
+    ap_proc.cr3 = (unsigned long)ap_pml4;
+    ap_proc.vbase = USER_VBASE(MAX_PROCS - 1U);
+    ap_proc.phys_off = (MAX_PROCS - 1U) * USER_PAGE_SPAN;
+    ap_proc.brk = ap_proc.vbase + HEAP_OFF;
+    ap_proc.parent = -1;
+    ap_proc.wait_pid = -1;
+    for (j = 0; j < MAX_FDS; j++)
+    {
+        ap_proc.fds[j].file = -1;
+        ap_proc.fds[j].disk = 0;
+        ap_proc.fds[j].disk_cluster = 0;
+        ap_proc.fds[j].disk_size = 0;
+        ap_proc.fds[j].disk_dirindex = 0;
+        ap_proc.fds[j].disk_dircluster = 0;
+        ap_proc.fds[j].off = 0;
     }
 }
 
@@ -552,6 +627,10 @@ void isr_dispatch(unsigned long *f)
         if ((timer_ticks % 50) == 0)
         {
             serial_puts("T");        /* ~0.5 saniyede bir */
+        }
+        if ((timer_ticks % 10) == 0)
+        {
+            apic_send_ipi(0x31U);    /* AP'ye ~10 Hz IPI (kesme testi) */
         }
         outb(0x20, 0x20);            /* EOI -> master PIC */
         sched_iret(next_frame(f));   /* preemptive round-robin */
@@ -1170,6 +1249,146 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
     return -1;
 }
 
+/* ------------------------- AP (ikinci CPU) ring3 -------------------------
+   AP kendi GDT/TSS/IDT'sini ve LSTAR/MSR'lerini kurar; BSP'nin global
+   current/scheduler durumuna dokunmaz. Kullanici kodu ap_proc adres
+   uzayinda, BSP'nin 0/1/2 surecleriyle ayni anda calisir. */
+static struct idt_gate ap_idt[256];
+static struct idtr ap_idtr;
+
+static void ap_set_idt_gate(unsigned int n, void (*fn)(void))
+{
+    unsigned long a = (unsigned long)fn;
+
+    ap_idt[n].off_lo = (unsigned short)a;
+    ap_idt[n].sel = 0x18;               /* 64-bit kernel code */
+    ap_idt[n].type = 0x8E00;            /* present, interrupt gate */
+    ap_idt[n].off_mid = (unsigned short)(a >> 16);
+    ap_idt[n].off_hi = (unsigned int)(a >> 32);
+    ap_idt[n].res = 0;
+}
+
+long ap_sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
+                     unsigned long a4, unsigned long nr)
+{
+    (void)a4;
+
+    if (nr == UC_SYS_WRITE)              /* write(fd, buf, len) */
+    {
+        if (a1 > 2U || !user_range_ok(&ap_proc, a2, a3))
+        {
+            return -1;
+        }
+        return (long)serial_write((const char *)a2, a3);
+    }
+    if (nr == UC_SYS_GETPID)
+    {
+        return 3;                        /* AP'nin ozel surec slotsu */
+    }
+    if (nr == UC_SYS_GETTICK)
+    {
+        return (long)ap_ticks;           /* AP'ye gelen IPI sayaci */
+    }
+    if (nr == UC_SYS_EXIT)               /* exit: AP user done */
+    {
+        serial_puts("AP user exit\r\n");
+        for (;;)
+        {
+            __asm__ volatile("hlt");
+        }
+    }
+    return -1;
+}
+
+void ap_isr_dispatch(unsigned long *f)
+{
+    unsigned long vec = f[17];
+
+    if (vec != 0x20U && vec != 0x30U && vec != 0x31U && vec != 0xFFU)
+    {
+        serial_puts("APFAULT vec=");
+        put_hex(vec);
+        serial_puts(" RIP=");
+        put_hex(f[19]);
+        serial_puts(" CS=");
+        put_hex(f[20]);
+        serial_puts(" CR2=");
+        {
+            unsigned long cr2;
+            __asm__ volatile("movq %%cr2, %0" : "=r"(cr2));
+            put_hex(cr2);
+        }
+        serial_puts("\r\n");
+        for (;;)
+        {
+            __asm__ volatile("hlt");
+        }
+    }
+    if (vec == 0x20U || vec == 0x30U || vec == 0x31U || vec == 0xFFU)
+    {
+        ap_ticks++;
+        if (vec == 0x20U)                /* PIT'ten AP'ye dusen IRQ0 */
+        {
+            outb(0x20, 0x20);            /* master PIC EOI */
+        }
+        else
+        {
+            ap_lapic_eoi();              /* LAPIC timer / spurious */
+        }
+        sched_iret(f);                   /* ayni cerceveye, scheduler degil */
+    }
+    for (;;)
+    {
+        __asm__ volatile("hlt");
+    }
+}
+
+void ap_user_start(void)
+{
+    struct idtr gr;
+    unsigned long base, lim;
+
+    /* GDT 0x48: AP TSS (ikinci qword gdt[10]). */
+    base = (unsigned long)&ap_tss;
+    lim = sizeof(ap_tss) - 1UL;
+    gdt[9] = lim | ((base & 0xFFFFFFFFUL) << 16) |
+             ((unsigned long long)0x89 << 40);
+    gdt[10] = base >> 32;
+    ap_tss.rsp0 = ap_proc.kernel_top;
+    gr.limit = (unsigned short)(11UL * 8UL - 1UL);
+    gr.base = (unsigned long)gdt;
+    __asm__ volatile("lgdt %0" : : "m"(gr));
+    __asm__ volatile("ltr %%ax" : : "a"((unsigned short)0x48));
+
+    kmemzero(ap_idt, sizeof(ap_idt));
+    ap_set_idt_gate(0x06, ap_isr_0x06);  /* #UD */
+    ap_set_idt_gate(0x0D, ap_isr_0x0d);  /* #GP */
+    ap_set_idt_gate(0x0E, ap_isr_0x0e);  /* #PF */
+    ap_set_idt_gate(0x20, ap_isr_0x20);  /* PIT */
+    ap_set_idt_gate(0x30, ap_isr_0x30);  /* LAPIC timer */
+    ap_set_idt_gate(0x31, ap_isr_0x31);  /* BSP -> AP IPI */
+    ap_set_idt_gate(0xFF, ap_isr_0x30);  /* spurious */
+    ap_idtr.limit = (unsigned short)(sizeof(ap_idt) - 1);
+    ap_idtr.base = (unsigned long)ap_idt;
+    __asm__ volatile("lidt %0" : : "m"(ap_idtr));
+
+    /* AP syscall: ayni STAR/FMASK, farkli LSTAR. */
+    {
+        unsigned long long star =
+            ((unsigned long long)0x20 << 48) |
+            ((unsigned long long)0x08 << 32);
+        wrmsr64(0xC0000081, star);
+        wrmsr64(0xC0000082, (unsigned long long)(unsigned long)ap_syscall_entry);
+        wrmsr64(0xC0000084, 0x200);
+    }
+
+    load_cr3(ap_proc.cr3);              /* APIC MMIO bu CR3'te de var */
+    ap_lapic_init();                     /* BSP IPI'lerini alabilmek icin */
+    ap_kernel_top = ap_proc.kernel_top;
+    serial_puts("AP ring3: TSS/IDT/syscall/IPI IRQ OK\r\n");
+    sched_iret(ap_proc.frame);          /* ring3'e gecer, donmez */
+}
+
 static void prepare_user_stack(unsigned long argv_base, const char *name,
                                unsigned long phys_off, unsigned long vbase)
 {
@@ -1285,7 +1504,7 @@ void kernel_uefi_go(void)
 void kernel_main(void)
 {
     static const char *names[3] = {"userprog", "userprog2", "userbad"};
-    unsigned long entry = 0;
+    unsigned long entry = 0, ap_entry = 0;
     unsigned int slot;
 
     screen_init();
@@ -1322,7 +1541,9 @@ void kernel_main(void)
                     ? "SMP OK: AP long mode\r\n"
                     : "SMP: AP yok (-smp 2 ile dene)\r\n");
     ramfs_init();
-    serial_puts("RAMFS ready: 5 files\r\n");
+    serial_puts("RAMFS ready: ");
+    put_hex(ramfs_count());
+    serial_puts(" files\r\n");
     if (diskfs_init() == 0)
     {
         serial_puts("DISKFS ready: FAT16 root\r\n");
@@ -1375,6 +1596,19 @@ void kernel_main(void)
         procs[slot].state = 1;
         procs[slot].frame = make_frame(&procs[slot], entry,
                                        procs[slot].user_rsp);
+    }
+
+    /* AP'ye ozel ring3 programi: BSP surec dizisinin disinda, ayri CR3. */
+    if (load_named_elf("aphello", &ap_entry, ap_proc.phys_off,
+                       ap_proc.vbase) == 0)
+    {
+        prepare_user_stack(ARGV_BASE, "aphello", ap_proc.phys_off,
+                           ap_proc.vbase);
+        ap_proc.kernel_top = KSTACK(4);
+        ap_proc.user_rsp = ap_proc.vbase + USTACK_OFF - 32;
+        ap_proc.frame = make_frame(&ap_proc, ap_entry, ap_proc.user_rsp);
+        ap_user_ready = 1;
+        serial_puts("AP user ELF ready\r\n");
     }
 
     current = &procs[0];

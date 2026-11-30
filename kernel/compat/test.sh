@@ -26,6 +26,9 @@ python3 ./x64probe.py
 echo "== kendi x64 ELF'imiz (PVH -> long mode) =="
 ./x64longboot.sh
 
+echo "== x64 SMP AP ring3 + IPI =="
+./x64ap.sh
+
 echo "== x64 QEMU VNC (ekran + klavye + fare) =="
 ./x64vnc.sh
 

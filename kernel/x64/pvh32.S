@@ -174,7 +174,9 @@ gdt:
     .quad 0x00CF92000000FFFF         /* 0x20 64-bit kernel data */
     .quad 0x00CFF2000000FFFF         /* 0x28 user data (DPL=3) */
     .quad 0x00AFFA000000FFFF         /* 0x30 user code (DPL=3, L=1) */
-    /* 0x38: 64-bit TSS (istemci 2 qword). C tarafi gdt[7..8]'i doldurur. */
+    /* 0x38: BSP TSS, 0x48: AP TSS (ikisi de 2 qword). C doldurur. */
+    .quad 0
+    .quad 0
     .quad 0
     .quad 0
 gdtr:
