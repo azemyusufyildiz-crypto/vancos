@@ -6,6 +6,85 @@
 static volatile unsigned short *const vga =
     (volatile unsigned short *)0xB8000UL;
 
+static volatile unsigned int *fb;
+static unsigned long fb_pitch;
+static unsigned int fb_width, fb_height;
+static int fb_active;
+
+/* Renkler 32-bpp BGRX (UEFI PixelFormat=1) duzenindedir. */
+#define FB_RED   0x00FF0000U
+#define FB_GREEN 0x0000FF00U
+#define FB_BLUE  0x000000FFU
+#define FB_WHITE 0x00FFFFFFU
+#define FB_DARK  0x00101010U
+
+void screen_fb_rect(unsigned int x, unsigned int y, unsigned int w,
+                    unsigned int h, unsigned int color)
+{
+    unsigned int yy, xx;
+
+    if (!fb_active || fb == 0 || w == 0 || h == 0 ||
+        x >= fb_width || y >= fb_height)
+    {
+        return;
+    }
+    if (w > fb_width - x)
+    {
+        w = fb_width - x;
+    }
+    if (h > fb_height - y)
+    {
+        h = fb_height - y;
+    }
+    for (yy = 0; yy < h; yy++)
+    {
+        volatile unsigned int *row = (volatile unsigned int *)
+            ((unsigned char *)fb + (unsigned long)(y + yy) * fb_pitch);
+
+        for (xx = 0; xx < w; xx++)
+        {
+            row[x + xx] = color;
+        }
+    }
+}
+
+int screen_fb_active(void)
+{
+    return fb_active;
+}
+
+void screen_fb_init(unsigned long base, unsigned long pitch,
+                    unsigned int width, unsigned int height,
+                    unsigned int bpp)
+{
+    unsigned int x, y;
+
+    if (base == 0 || pitch == 0 || width == 0 || height == 0 || bpp != 32U)
+    {
+        return;
+    }
+    fb = (volatile unsigned int *)base;
+    fb_pitch = pitch;
+    fb_width = width;
+    fb_height = height;
+    fb_active = 1;
+
+    screen_fb_rect(0, 0, width, height, FB_DARK);
+    screen_fb_rect(32, 32, 128, 128, FB_RED);
+    screen_fb_rect(192, 32, 128, 128, FB_GREEN);
+    screen_fb_rect(352, 32, 128, 128, FB_BLUE);
+    for (x = 0; x < width; x++)
+    {
+        screen_fb_rect(x, 0, 1, 4, FB_WHITE);
+        screen_fb_rect(x, height - 4U, 1, 4, FB_WHITE);
+    }
+    for (y = 0; y < height; y++)
+    {
+        screen_fb_rect(0, y, 4, 1, FB_WHITE);
+        screen_fb_rect(width - 4U, y, 4, 1, FB_WHITE);
+    }
+}
+
 static unsigned int scr_row;
 static unsigned int scr_col;
 static unsigned char scr_attr = 0x07U;   /* açık gri / siyah */
@@ -181,6 +260,14 @@ void screen_write(const char *s)
 int screen_selftest(void)
 {
     unsigned short cell;
+    volatile unsigned int *p;
+
+    if (fb_active && fb != 0)
+    {
+        p = (volatile unsigned int *)
+            ((unsigned char *)fb + 40UL * fb_pitch + 40UL * 4UL);
+        return (*p == FB_RED) ? 0 : -1;
+    }
 
     screen_clear();
     screen_set_attr(0x1FU);       /* beyaz / mavi */

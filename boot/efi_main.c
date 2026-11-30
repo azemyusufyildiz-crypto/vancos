@@ -223,7 +223,148 @@ _Static_assert(__builtin_offsetof(EFI_FILE_PROTOCOL, GetInfo) == 0x40,
                "EFI_FILE_PROTOCOL.GetInfo offseti");
 _Static_assert(sizeof(EFI_GUID) == 16, "EFI_GUID 16 bayt olmali");
 
-extern void EFIAPI uefi_jump_to_elf(void *entry, void *base);
+#if UCA_BOOT_FIXED_VADDR != 0
+/* x64 çekirdeği UEFI GOP'dan gelen gerçek framebuffer'ı kullanır.Arm64
+   payload'u bu yolu hiç derlemez. */
+#define UCA_FB_MAGIC 0x55434246U      /* 'UCBF' */
+
+struct uca_fbinfo
+{
+    UINT32 magic;
+    UINT32 version;
+    UINT64 base;
+    UINT64 size;
+    UINT32 pitch;
+    UINT32 width;
+    UINT32 height;
+    UINT32 bpp;
+    UINT32 format;
+    UINT32 reserved;
+};
+
+static struct uca_fbinfo uca_fbinfo;
+
+static void say(EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *con, UINT16 *s);
+
+/* EDK2 MdePkg/Include/Protocol/GraphicsOutput.h:
+   EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID = 9042a9de-23dc-4a38-96fb-7aded080516a. */
+static const EFI_GUID gop_guid = {
+    0x9042a9deU, 0x23dc, 0x4a38,
+    {0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a}
+};
+
+typedef struct {
+    UINT32 Version;
+    UINT32 HorizontalResolution;
+    UINT32 VerticalResolution;
+    UINT32 PixelFormat;
+    UINT32 PixelInformation;
+    UINT32 PixelsPerScanLine;
+} EFI_GRAPHICS_OUTPUT_MODE_INFORMATION;
+
+typedef struct {
+    UINTN MaxMode;
+    UINTN Mode;
+    EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *Info;
+    UINTN SizeOfInfo;
+    UINT64 FrameBufferBase;
+    UINT64 FrameBufferSize;
+} EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE;
+
+typedef struct {
+    EFI_STATUS (EFIAPI *QueryMode)(void *, UINTN, UINTN *,
+                                   EFI_GRAPHICS_OUTPUT_MODE_INFORMATION **);
+    EFI_STATUS (EFIAPI *SetMode)(void *, UINTN);
+    void *Blt;
+    EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *Mode;
+} EFI_GRAPHICS_OUTPUT_PROTOCOL;
+
+_Static_assert(__builtin_offsetof(EFI_GRAPHICS_OUTPUT_PROTOCOL, SetMode) == 8,
+               "GOP SetMode ofseti");
+_Static_assert(__builtin_offsetof(EFI_GRAPHICS_OUTPUT_PROTOCOL, Mode) == 24,
+               "GOP Mode ofseti");
+_Static_assert(__builtin_offsetof(EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE,
+                                  FrameBufferBase) == 32,
+               "GOP FrameBufferBase ofseti");
+
+static void uca_gop_setup(EFI_BOOT_SERVICES *bs,
+                          EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *con)
+{
+    EFI_HANDLE *handles = 0;
+    EFI_GRAPHICS_OUTPUT_PROTOCOL *gop = 0;
+    EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *info = 0;
+    UINTN count = 0, i, sz = 0, want = 0;
+
+    uca_fbinfo.magic = 0;
+    if (bs->LocateHandle(2 /* ByProtocol */, (EFI_GUID *)&gop_guid, 0,
+                         &count, 0) != EFI_BUFFER_TOO_SMALL || count == 0)
+    {
+        say(con, (UINT16 *)u"GOP: handle yok\r\n");
+        return;
+    }
+    if (bs->AllocatePool(1U, count, (void **)&handles) != EFI_SUCCESS)
+    {
+        say(con, (UINT16 *)u"GOP: pool hatasi\r\n");
+        return;
+    }
+    if (bs->LocateHandle(2, (EFI_GUID *)&gop_guid, 0, &count, handles) !=
+            EFI_SUCCESS || bs->HandleProtocol(handles[0],
+                (EFI_GUID *)&gop_guid, (void **)&gop) != EFI_SUCCESS ||
+        gop == 0 || gop->Mode == 0)
+    {
+        say(con, (UINT16 *)u"GOP: protokol hatasi\r\n");
+        bs->FreePool(handles);
+        return;
+    }
+    bs->FreePool(handles);
+
+    for (i = 0; i < gop->Mode->MaxMode; i++)
+    {
+        if (gop->QueryMode(gop, i, &sz, &info) != EFI_SUCCESS || info == 0)
+        {
+            continue;
+        }
+        if (info->HorizontalResolution == 1024U &&
+            info->VerticalResolution == 768U)
+        {
+            want = i;
+            break;
+        }
+        if (info->HorizontalResolution == 800U &&
+            info->VerticalResolution == 600U && want == 0)
+        {
+            want = i;
+        }
+    }
+    if (gop->SetMode(gop, want) != EFI_SUCCESS)
+    {
+        say(con, (UINT16 *)u"GOP: SetMode hatasi\r\n");
+        return;
+    }
+    sz = 0;
+    info = 0;
+    if (gop->QueryMode(gop, want, &sz, &info) != EFI_SUCCESS || info == 0 ||
+        gop->Mode->FrameBufferBase == 0 || gop->Mode->FrameBufferSize == 0)
+    {
+        return;
+    }
+    uca_fbinfo.magic = UCA_FB_MAGIC;
+    uca_fbinfo.version = 1;
+    uca_fbinfo.base = gop->Mode->FrameBufferBase;
+    uca_fbinfo.size = gop->Mode->FrameBufferSize;
+    /* Bazı OVMF/QEMU kombinasyonları PixelsPerScanLine=0 döndürüyor;
+       32-bpp modda satır aralığı genişlik * 4'tür. */
+    uca_fbinfo.pitch = (info->PixelsPerScanLine != 0U
+                        ? info->PixelsPerScanLine : info->HorizontalResolution)
+                       * 4U;
+    uca_fbinfo.width = info->HorizontalResolution;
+    uca_fbinfo.height = info->VerticalResolution;
+    uca_fbinfo.bpp = 32;
+    uca_fbinfo.format = info->PixelFormat;
+}
+#endif
+
+extern void EFIAPI uefi_jump_to_elf(void *entry, void *base, void *fb);
 
 /* --- yardimcilar -------------------------------------------------------- */
 
@@ -304,6 +445,12 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st)
     say(con, (UINT16 *)u"VancOs UEFI ELF loader: start\r\n");
 
     bs = (EFI_BOOT_SERVICES *)st->BootServices;
+#if UCA_BOOT_FIXED_VADDR != 0
+    uca_gop_setup(bs, con);
+    say(con, uca_fbinfo.magic == UCA_FB_MAGIC
+            ? (UINT16 *)u"VancOs: GOP framebuffer hazir\r\n"
+            : (UINT16 *)u"VancOs: GOP framebuffer yok\r\n");
+#endif
     if (bs == 0 || bs->AllocatePool == 0 || bs->FreePool == 0 ||
         bs->LocateHandle == 0 || bs->HandleProtocol == 0 ||
         bs->GetMemoryMap == 0 || bs->ExitBootServices == 0)
@@ -447,7 +594,11 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st)
         return EFI_LOAD_ERROR;
     }
 
-    uefi_jump_to_elf(img.entry, img.base);
+#if UCA_BOOT_FIXED_VADDR != 0
+    uefi_jump_to_elf(img.entry, img.base, &uca_fbinfo);
+#else
+    uefi_jump_to_elf(img.entry, img.base, 0);
+#endif
     say(con, (UINT16 *)u"VancOs: ELF geri dondu (beklenmedik)\r\n");
     return EFI_LOAD_ERROR;
 }

@@ -78,6 +78,11 @@ def main():
     if ret != (0x12345678 ^ 0xA5A5A5A5) & 0xFFFFFFFF or seq != 1:
         die("ping/seq")
 
+    # 1b. Tekrar eden seq reddedilmeli.
+    _, ret, _, _ = bridge.call(req(PING, 1, seq=1))
+    if ret != -1:
+        die("tekrar seq reddedilmedi")
+
     # 2. write: payload inline, stderr'e yazar (binary stdout kirlenmez).
     msg = b"UCABI bridge OK\n"
     _, ret, _, _ = bridge.call(req(WRITE, 2, len(msg), seq=2, payload=msg))

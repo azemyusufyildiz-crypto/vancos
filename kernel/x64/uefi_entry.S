@@ -9,6 +9,7 @@
 uefi_kernel_start:
     cli
     cld
+    movq    %r8, uefi_fbinfo_ptr(%rip)  /* GOP bilgisi (0 olabilir) */
     movabs $uefi_stack_top, %rsp
     call kernel_uefi_init
 
@@ -42,6 +43,11 @@ uefi_cs_ok:
     hlt
     jmp .Luefi_halt
 .size uefi_kernel_start, . - uefi_kernel_start
+
+.section .data
+.global uefi_fbinfo_ptr
+uefi_fbinfo_ptr:
+    .quad 0
 
 .section .bss
 .align 16

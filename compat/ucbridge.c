@@ -96,7 +96,8 @@ int main(void)
 {
     unsigned char wire[UCABI_REQ_SIZE];
     unsigned char payload[MAX_PAYLOAD];
-    unsigned int seq = 0;
+    unsigned int last_seq = 0;
+    int have_seq = 0;
 
     for (;;)
     {
@@ -111,8 +112,11 @@ int main(void)
         }
         if (ucabi_req_decode(wire, &req) != 0)
         {
-            fprintf(stderr, "ucbridge: CRC hatasi, seq=%u\r\n", seq);
-            send_reply(0, seq, -1, NULL, 0);
+            unsigned int raw_seq;
+
+            memcpy(&raw_seq, wire + 40, sizeof(raw_seq));
+            fprintf(stderr, "ucbridge: CRC hatasi, seq=%u\r\n", raw_seq);
+            send_reply(0, raw_seq, -1, NULL, 0);
             continue;
         }
         if (req.magic != UCABI_MAGIC || req.version != UCABI_VERSION)
@@ -121,7 +125,15 @@ int main(void)
             send_reply(req.nr, req.seq, -1, NULL, 0);
             continue;
         }
-        seq = req.seq;
+        /* Cevap eslesmesi icin seq monoton artmali; tekrar/geri seq
+           reddedilir, aksi halde eski bir cevap yenibir istek sanilir. */
+        if (have_seq && req.seq <= last_seq)
+        {
+            send_reply(req.nr, req.seq, -1, NULL, 0);
+            continue;
+        }
+        have_seq = 1;
+        last_seq = req.seq;
 
         /* Buffer gerektiren cagrilar istek frame'ini takip eder. */
         if (req.nr == UC_SYS_WRITE)

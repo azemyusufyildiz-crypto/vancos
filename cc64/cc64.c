@@ -7750,6 +7750,14 @@ L34 :;
         };
     }L29 :;
     ;
+    /* -arm64 yalnizca AArch64 assembly uretir. Bayrak sirasindan bagimsiz
+       olarak -exe/-obj ile birlesmesini burada kesin reddediyoruz. */
+    if (!!((u64)(cc_farm64))) {
+        if ((cc_cc_mode != (i64)2)) {
+            cc_support_loaderror((byte*)"-arm64 desteklenmeyen cikti modu: -s kullanin",(byte*)"");
+        };
+        cc_linkoption = (byte*)"s";
+    };
     if ((cc_cc_mode == (i64)0)) {
         cc_cc_mode = (i64)3;
     };

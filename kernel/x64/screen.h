@@ -6,6 +6,14 @@
 #define SCREEN_COLS 80U
 #define SCREEN_ROWS 25U
 
+/* UEFI GOP 32-bpp framebuffer. PVH/VGA text yolunda fb_active=0 kalır. */
+void screen_fb_init(unsigned long base, unsigned long pitch,
+                    unsigned int width, unsigned int height,
+                    unsigned int bpp);
+int screen_fb_active(void);
+void screen_fb_rect(unsigned int x, unsigned int y, unsigned int w,
+                    unsigned int h, unsigned int color);
+
 void screen_init(void);
 void screen_clear(void);
 void screen_set_attr(unsigned char attr);

@@ -40,6 +40,22 @@ extern unsigned long pt0[512], pt1[512];  /* pvh32.S: 0-4MB kernel PT'leri */
 /* UEFI yolu da pvh32.S'in sayfa tablolarini kullanir; semboller global. */
 extern unsigned long pml4[512], pdpt[512], pd[512];
 extern unsigned long pt2[512], pt3[512], pt4[512], pt5[512];
+extern unsigned long uefi_fbinfo_ptr;   /* uefi_entry.S: R8'den kaydedilir */
+
+struct uca_fbinfo
+{
+    unsigned int magic, version;
+    unsigned long base, size;
+    unsigned int pitch, width, height, bpp, format, reserved;
+};
+
+#define UCA_FB_MAGIC 0x55434246UL
+static struct uca_fbinfo fb_copy;
+static struct uca_fbinfo *fb_info;
+static unsigned int fb_pml4_index, fb_pdpt_index;
+static int fb_extra_map;   /* 12MB ustu FB icin ek sayfa tablosu kuruldu */
+static unsigned long __attribute__((aligned(4096))) fb_pdpt[512];
+static unsigned long __attribute__((aligned(4096))) fb_pd[512];
 
 struct idt_gate
 {
@@ -267,6 +283,17 @@ static void paging_init(void)
         proc_pd[i][3] = (unsigned long)proc_pt_hi[i] | 7;
         proc_pdpt[i][0] = (unsigned long)proc_pd[i] | 7;
         proc_pml4[i][0] = (unsigned long)proc_pdpt[i] | 7;
+        if (fb_extra_map)
+        {
+            if (fb_pml4_index == 0U)
+            {
+                proc_pdpt[i][fb_pdpt_index] = (unsigned long)fb_pd | 7;
+            }
+            else
+            {
+                proc_pml4[i][fb_pml4_index] = (unsigned long)fb_pdpt | 7;
+            }
+        }
 
         procs[i].cr3 = (unsigned long)proc_pml4[i];
         procs[i].vbase = USER_VBASE(win[i]);
@@ -1176,7 +1203,62 @@ void kernel_uefi_init(void)
         pt4[i] = ((0x800000UL + (i << 12)) | 3);         /* 8-10MB kopya */
         pt5[i] = ((0xA00000UL + (i << 12)) | 3);         /* 10-12MB */
     }
+
+    /* UEFI GOP framebuffer'ını 2MB'lık sayfalarla hem boot CR3'üne hem
+       (paging_init sonrası) her sürecin CR3'üne eşliyoruz. */
+    if (uefi_fbinfo_ptr != 0UL)
+    {
+        struct uca_fbinfo *fb = (struct uca_fbinfo *)uefi_fbinfo_ptr;
+
+        if (fb->magic == UCA_FB_MAGIC && fb->version == 1U &&
+            fb->base != 0UL && fb->size != 0UL && fb->bpp == 32U)
+        {
+            unsigned long base = fb->base & ~0x1FFFFFUL;
+            unsigned long p4 = (base >> 39UL) & 0x1FFUL;
+            unsigned long p3 = (base >> 30UL) & 0x1FFUL;
+            unsigned long p2 = (base >> 21UL) & 0x1FFUL;
+
+            /* UEFI belleği ExitBootServices sonrası kernal adres uzayında
+               eşli olmayabilir; yapıyı kendi .data'mıza kopyalıyoruz. */
+            kmemcpy(&fb_copy, fb, sizeof(fb_copy));
+            fb_info = &fb_copy;
+            fb_pml4_index = (unsigned int)p4;
+            fb_pdpt_index = (unsigned int)p3;
+            /* 0-12MB zaten pt0..pt5 ile kimlik eşlemeli. OVMF/VGA
+               framebuffer'u 0x300000 gibi dusuk bir adreste olabilir;
+               pdpt[0]'i ezmek kimlik eşlemesini bozar. */
+            if (base >= 0xC00000UL)
+            {
+                if (p4 == 0UL)
+                {
+                    pdpt[p3] = (unsigned long)fb_pd | 7UL;
+                }
+                else
+                {
+                    pml4[p4] = (unsigned long)fb_pdpt | 7UL;
+                    fb_pdpt[p3] = (unsigned long)fb_pd | 7UL;
+                }
+                for (i = 0; i < 4UL; i++)
+                {
+                    fb_pd[p2 + i] = (base + i * 0x200000UL) | 0x83UL;
+                }
+                fb_extra_map = 1;
+            }
+        }
+    }
     load_cr3((unsigned long)pml4);
+    if (fb_info != 0)
+    {
+        volatile unsigned int *p;
+
+        screen_fb_init(fb_info->base, fb_info->pitch, fb_info->width,
+                       fb_info->height, fb_info->bpp);
+        p = (volatile unsigned int *)
+            (fb_info->base + 40UL * fb_info->pitch + 40UL * 4UL);
+        serial_puts(screen_fb_active() && *p == 0x00FF0000UL
+                        ? "FB OK: GOP framebuffer aktif, pixel readback\r\n"
+                        : "FB BAD: GOP framebuffer readback failed\r\n");
+    }
 
     gr.limit = (unsigned short)(9UL * 8UL - 1UL);
     gr.base = (unsigned long)gdt;

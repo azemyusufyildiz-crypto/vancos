@@ -1,5 +1,6 @@
-/* x64 UEFI -> ELF64 girdi noktasi. Win64 ABI: RCX=entry, RDX=image base.
-   ExitBootServices sonrasi cagrilir; geri donus yoktur. COFF uyumlu. */
+/* x64 UEFI -> ELF64 girdi noktasi. Win64 ABI: RCX=entry, RDX=image base,
+   R8=GOP framebuffer bilgisi. R8 SysV'de de korunur; cekirdek girisi
+   uefi_kernel_start bu isareciye gore framebuffer'ı eşler. Geri donus yok. */
 
 .text
 .globl uefi_jump_to_elf
