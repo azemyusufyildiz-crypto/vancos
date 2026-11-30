@@ -21,9 +21,15 @@ if ! printf '%s\n' "$out" | grep -q 'isolated CR3'; then
     echo "HATA: surec bazli CR3 izolasyonu bulunamadi" >&2
     exit 1
 fi
-if ! printf '%s\n' "$out" | grep -q 'RAMFS ready: 5 files'; then
+if ! printf '%s\n' "$out" | grep -q 'RAMFS ready:'; then
     printf '%s\n' "$out"
     echo "HATA: RAM fs kurulmadi" >&2
+    exit 1
+fi
+nramfs=$(printf '%s\n' "$out" | grep -o 'RAMFS ready: [0-9a-f]*' | head -1 | awk '{print $3}')
+if [ -z "$nramfs" ] || [ "$((16#$nramfs))" -lt 6 ]; then
+    printf '%s\n' "$out"
+    echo "HATA: RAM fs dosya sayisi yetersiz ($nramfs)" >&2
     exit 1
 fi
 if ! printf '%s\n' "$out" | grep -q 'PIE ASLR'; then
@@ -140,18 +146,7 @@ if [ "$ncr3" -lt 2 ]; then
     exit 1
 fi
 
-# Ikinci CPU LAPIC INIT/SIPI ile long mode'a girmeli ve tick uretmeli.
-smpout=$(timeout 10 qemu-system-x86_64 -kernel ../x64/kernel.elf -m 128 -smp 2 \
-         -nographic -no-reboot 2>&1 || true)
-if ! printf '%s\n' "$smpout" | grep -q 'SMP OK: AP long mode'; then
-    printf '%s\n' "$smpout"
-    echo "HATA: AP long mode'a giremedi" >&2
-    exit 1
-fi
-if ! printf '%s\n' "$smpout" | grep -q 'AP tick'; then
-    printf '%s\n' "$smpout"
-    echo "HATA: AP calismiyor (tick yok)" >&2
-    exit 1
-fi
+# Ikinci CPU kendi ring3 programini syscall + IPI kesmesiyle calistirmali.
+./x64ap.sh
 
 echo "x64: heap -> SMP(AP) -> RAM fs -> PIE ASLR -> exec/wait -> fork -> user #PF izolasyonu OK"

@@ -62,5 +62,5 @@ if ! grep -aq 'VancOs x64 kernel: boot OK' "$TMP/serial.log"; then
     tr -d '\033' < "$TMP/serial.log" | tail -30 >&2
     exit 1
 fi
-grep -a 'VancOs' "$TMP/serial.log" | tr -d '\r\033' | head -12
+grep -aE 'VancOs|GOP' "$TMP/serial.log" | tr -d '\r\033' | head -20
 echo "ovmf: gercek firmware UEFI -> ELF -> gercek cekirdek OK"

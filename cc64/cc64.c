@@ -26322,7 +26322,9 @@ static void cc_blockmcl_loadviaptr(struct cc_libmcl_opndrec * w,struct cc_libmcl
    AArch64 (ARM64) backend. MCL listesi aynen korunur; yalnizca son metin
    uretimi AArch64 GNU-as sozdizimine cevrilir. Desteklenen alt kume: tamsayi
    aritmetigi, yerel degiskenler, kosullu dallar, dogrudan/indirect call,
-   8.3-cikis kodu, kisa string tablosu. Float/SIMD/DLL importlari henuz yok.
+   8.3-cikis kodu, kisa string tablosu ve scalar FP/SIMD (fmov/fadd/fsub/
+   fmul/fdiv/fcmp/fneg/fabs/fsqrt/fmin/fmax + convert/isimm). DLL import
+   ve SIMD vektor islemleri henuz yok.
    ========================================================================= */
 
 static byte arm64_lastlabel[256];
@@ -26344,7 +26346,9 @@ static void arm64_num(i64 v,byte * buf) {
 
 static byte * arm64_cond(i64 cond) {
     byte *  s;
-    if ((cond < (i64)0) || (cond > (i64)15)) {
+    /* MCL kosullari 1..15 (int) ve 17..22 (float/unsigned kopyalari)
+       kullanir; 16 da "g" olabilir. */
+    if ((cond < (i64)1) || (cond > (i64)22)) {
         return (byte*)"eq";
     };
     s = cc_libmcl_asmcondnames[(cond)];
@@ -26623,6 +26627,91 @@ static void arm64_store(struct cc_libmcl_opndrec * m,i64 reg,i64 sz) {
     mlib_gs_line(cc_libmcl_dest);
 }
 
+/* XMM/dx yazmaci: dN (double) veya sN (float). MCL 1'den baslar. */
+static byte * arm64_freg(i64 reg,i64 sz) {
+    static byte fstr[8][12];
+    static i64 fidx = (i64)0;
+    byte * out = fstr[(fidx) & (i64)7];
+    ++fidx;
+    if ((reg < (i64)1) || (reg > (i64)31)) reg = (i64)17;
+    msysnewc_m_print_startstr(out);
+    msysnewc_m_print_str(((sz==(i64)4))?(byte*)"s":(byte*)"d",NULL);
+    msysnewc_m_print_nogap();
+    msysnewc_m_print_i64((reg - (i64)1),NULL);
+    msysnewc_m_print_end();
+    return out;
+}
+
+static void arm64_loadfp(struct cc_libmcl_opndrec * m,i64 reg,i64 sz) {
+    arm64_str((byte*)"\tldr ");
+    arm64_str(arm64_freg(reg,sz));
+    arm64_str((byte*)", ");
+    arm64_emit_mem(m);
+    mlib_gs_line(cc_libmcl_dest);
+}
+
+static void arm64_storefp(struct cc_libmcl_opndrec * m,i64 reg,i64 sz) {
+    arm64_str((byte*)"\tstr ");
+    arm64_str(arm64_freg(reg,sz));
+    arm64_str((byte*)", ");
+    arm64_emit_mem(m);
+    mlib_gs_line(cc_libmcl_dest);
+}
+
+/* Gercecik sabitini R.n/SR.n tablosundan yukler. */
+static void arm64_loadreal(struct cc_libmcl_opndrec * b,i64 reg,i64 sz) {
+    arm64_str((byte*)"\tadr x17, ");
+    if (!!((u64)((*b).isfloat))) arm64_str(cc_genasm_getsrealname((i64)((*b).index)));
+    else arm64_str(cc_genasm_getrealname((i64)((*b).index)));
+    mlib_gs_line(cc_libmcl_dest);
+    arm64_str((byte*)"\tldr ");
+    arm64_str(arm64_freg(reg,((sz==(i64)4))?(i64)4:(i64)8));
+    arm64_ln((byte*)", [x17]");
+}
+
+/* FP kaynak operandini hazirlar; bellek/sabit ise d17/s17 scratch kullanir. */
+static byte * arm64_fsrc(struct cc_libmcl_opndrec * b,i64 sz) {
+    if ((i64)((*b).mode)==(i64)6) {
+        return arm64_freg((i64)((*b).reg),((i64)((*b).size)==(i64)4)?(i64)4:(i64)8);
+    };
+    if ((i64)((*b).mode)==(i64)4) {
+        if ((i64)((*b).valtype)==(i64)10) arm64_loadreal(b,(i64)17,sz);
+        else arm64_loadfp(b,(i64)17,sz);
+        return arm64_freg((i64)17,sz);
+    };
+    if ((i64)((*b).mode)==(i64)2) {
+        if ((i64)((*b).valtype)==(i64)2) cc_genasm_convertimm(b,(i64)1);
+        if ((i64)((*b).valtype)==(i64)10) {
+            arm64_loadreal(b,(i64)17,sz);
+            return arm64_freg((i64)17,sz);
+        };
+    };
+    {
+        byte mstr[32];
+        arm64_str((byte*)"\t// a64: desteklenmeyen FP kaynak, mod=");
+        arm64_num((i64)((*b).mode),mstr);
+        arm64_str(mstr);
+        mlib_gs_line(cc_libmcl_dest);
+    };
+    return arm64_freg((i64)17,sz);
+}
+
+/* Tamsayi kaynak operandini hazirlar (w17/x17 scratch kullanabilir). */
+static byte * arm64_intsrc(struct cc_libmcl_opndrec * b,i64 sz) {
+    if ((i64)((*b).mode)==(i64)1) {
+        return arm64_reg((i64)((*b).reg),((sz==(i64)4))?(i64)1:(i64)0);
+    };
+    if ((i64)((*b).mode)==(i64)4) {
+        arm64_load(b,(i64)17);
+        return ((sz==(i64)4))?(byte*)"w17":(byte*)"x17";
+    };
+    if ((i64)((*b).mode)==(i64)2) {
+        arm64_loadimm((i64)17,(*b).value);
+        return ((sz==(i64)4))?(byte*)"w17":(byte*)"x17";
+    };
+    return ((sz==(i64)4))?(byte*)"w17":(byte*)"x17";
+}
+
 /* Kaynak operandini x17'ye yukler; donen register adini verir. */
 static byte * arm64_src(struct cc_libmcl_opndrec * b) {
     if ((i64)((*b).mode)==(i64)4) {
@@ -26728,6 +26817,36 @@ static void arm64_stringtable(void) {
             mlib_gs_line(cc_libmcl_dest);
         };
         arm64_ln((byte*)"\t.byte 0");
+    };
+}
+
+/* x64 tarafindaki genrealtable muadili: sabitleri .rodata'ya koyar. */
+static void arm64_realtables(void) {
+    struct cc_genasm_genrealtable_fprec fp;
+    byte str[64];
+    i64 i;
+    if (!(!!(cc_genasm_nreals))) {
+        return;
+    };
+    arm64_ln((byte*)"// ARM64 real constants");
+    arm64_ln((byte*)"\t.section .rodata");
+    arm64_ln((byte*)"\t.balign 8");
+    for (i=(i64)1;i<=cc_genasm_nreals;i+=(i64)1) {
+        fp.x64 = (*cc_genasm_realtable)[(i)-(i64)1];
+        arm64_str(cc_genasm_getrealname(i));
+        arm64_str((byte*)":\t.quad ");
+        arm64_num(fp.ix64,str);
+        arm64_str(str);
+        mlib_gs_line(cc_libmcl_dest);
+    };
+    arm64_ln((byte*)"\t.balign 4");
+    for (i=(i64)1;i<=cc_genasm_nreals;i+=(i64)1) {
+        fp.x32 = (float)((*cc_genasm_realtable)[(i)-(i64)1]);
+        arm64_str(cc_genasm_getsrealname(i));
+        arm64_str((byte*)":\t.word ");
+        arm64_num((i64)(fp.ix32),str);
+        arm64_str(str);
+        mlib_gs_line(cc_libmcl_dest);
     };
 }
 
@@ -27048,6 +27167,142 @@ static void arm64_mcl(struct cc_libmcl_mclrec * m) {
         };
         return;
     };
+    if (op == (i64)10) {                      // fmov
+        i64 fsz = ((i64)((*a).size)==(i64)4)?(i64)4:(i64)8;
+        i64 bsz = ((i64)((*b).size)==(i64)4)?(i64)4:(i64)8;
+        byte * fa;
+        byte * fb;
+        if ((i64)((*b).mode)==(i64)2 && (i64)((*b).valtype)==(i64)2) {
+            cc_genasm_convertimm(b,(i64)1);
+        };
+        if ((i64)((*a).mode)==(i64)6 && (i64)((*b).mode)==(i64)4 &&
+            (i64)((*b).valtype)==(i64)10) {
+            arm64_loadreal(b,(i64)((*a).reg),fsz);
+            return;
+        };
+        if ((i64)((*a).mode)==(i64)6 && (i64)((*b).mode)==(i64)4) {
+            arm64_loadfp(b,(i64)((*a).reg),fsz);
+            return;
+        };
+        if ((i64)((*a).mode)==(i64)6 && (i64)((*b).mode)==(i64)6) {
+            fa = arm64_freg((i64)((*a).reg),fsz);
+            fb = arm64_freg((i64)((*b).reg),bsz);
+            arm64_str((byte*)"\tfmov ");
+            arm64_str(fa);
+            arm64_str((byte*)", ");
+            arm64_ln(fb);
+            return;
+        };
+        if ((i64)((*a).mode)==(i64)4 && (i64)((*b).mode)==(i64)6) {
+            arm64_storefp(a,(i64)((*b).reg),fsz);
+            return;
+        };
+        if ((i64)((*a).mode)==(i64)1 && (i64)((*b).mode)==(i64)6) {
+            arm64_str((byte*)"\tfmov ");
+            arm64_str(arm64_reg((i64)((*a).reg),((fsz==(i64)4))?(i64)1:(i64)0));
+            arm64_str((byte*)", ");
+            arm64_ln(arm64_freg((i64)((*b).reg),fsz));
+            return;
+        };
+        if ((i64)((*a).mode)==(i64)6 && (i64)((*b).mode)==(i64)1) {
+            arm64_str((byte*)"\tfmov ");
+            arm64_str(arm64_freg((i64)((*a).reg),fsz));
+            arm64_str((byte*)", ");
+            arm64_ln(arm64_reg((i64)((*b).reg),((bsz==(i64)4))?(i64)1:(i64)0));
+            return;
+        };
+        return;
+    };
+    if ((op == (i64)41) || (op == (i64)42) || (op == (i64)43)) {
+        byte * mn = (op==(i64)41)?(byte*)"fneg":((op==(i64)42)?(byte*)"fabs":(byte*)"fsqrt");
+        i64 fsz = ((i64)((*a).size)==(i64)4)?(i64)4:(i64)8;
+        byte * fd = ((i64)((*a).mode)==(i64)6)?arm64_freg((i64)((*a).reg),fsz):arm64_freg((i64)18,fsz);
+        byte * fs = ((i64)((*a).mode)==(i64)6)?fd:arm64_fsrc(a,fsz);
+        arm64_str((byte*)"\t");
+        arm64_str(mn);
+        arm64_str((byte*)" ");
+        arm64_str(fd);
+        arm64_str((byte*)", ");
+        arm64_ln(fs);
+        if ((i64)((*a).mode)==(i64)4) arm64_storefp(a,(i64)18,fsz);
+        return;
+    };
+    if ((op >= (i64)44 && op <= (i64)47) || op == (i64)55 || op == (i64)56) {
+        byte * mn;
+        i64 fsz;
+        byte * fd;
+        byte * fs;
+        if (op == (i64)44) mn = (byte*)"fadd";
+        else if (op == (i64)45) mn = (byte*)"fsub";
+        else if (op == (i64)46) mn = (byte*)"fmul";
+        else if (op == (i64)47) mn = (byte*)"fdiv";
+        else if (op == (i64)55) mn = (byte*)"fmin";
+        else mn = (byte*)"fmax";
+        fsz = ((i64)((*a).size)==(i64)4)?(i64)4:(i64)8;
+        fd = ((i64)((*a).mode)==(i64)6)?arm64_freg((i64)((*a).reg),fsz):arm64_freg((i64)18,fsz);
+        fs = arm64_fsrc(b,fsz);
+        arm64_str((byte*)"\t");
+        arm64_str(mn);
+        arm64_str((byte*)" ");
+        arm64_str(fd);
+        arm64_str((byte*)", ");
+        arm64_str(fd);
+        arm64_str((byte*)", ");
+        arm64_ln(fs);
+        if ((i64)((*a).mode)==(i64)4) arm64_storefp(a,(i64)18,fsz);
+        return;
+    };
+    if (op == (i64)48) {                      // fcmp
+        i64 asz = ((i64)((*a).size)==(i64)4)?(i64)4:(i64)8;
+        i64 bsz = ((i64)((*b).size)==(i64)4)?(i64)4:(i64)8;
+        byte * fa = ((i64)((*a).mode)==(i64)6)?arm64_freg((i64)((*a).reg),asz):arm64_freg((i64)16,asz);
+        byte * fb = ((i64)((*b).mode)==(i64)6)?arm64_freg((i64)((*b).reg),bsz):arm64_freg((i64)17,bsz);
+        if ((i64)((*a).mode)==(i64)4) arm64_loadfp(a,(i64)16,asz);
+        if ((i64)((*b).mode)==(i64)4) arm64_loadfp(b,(i64)17,bsz);
+        arm64_str((byte*)"\tfcmp ");
+        arm64_str(fa);
+        arm64_str((byte*)", ");
+        arm64_ln(fb);
+        return;
+    };
+    if ((op == (i64)49) || (op == (i64)50)) { // ufix / ifix
+        i64 isz = ((i64)((*a).size)==(i64)4)?(i64)4:(i64)8;
+        i64 fsz = ((i64)((*b).size)==(i64)4)?(i64)4:(i64)8;
+        byte * dst = ((i64)((*a).mode)==(i64)1)?
+                     arm64_reg((i64)((*a).reg),((isz==(i64)4))?(i64)1:(i64)0):
+                     ((isz==(i64)4))?(byte*)"w18":(byte*)"x18";
+        byte * fs = arm64_fsrc(b,fsz);
+        arm64_str((op==(i64)49)?(byte*)"\tfcvtzu ":(byte*)"\tfcvtzs ");
+        arm64_str(dst);
+        arm64_str((byte*)", ");
+        arm64_ln(fs);
+        if ((i64)((*a).mode)==(i64)4) arm64_store(a,(i64)18,isz);
+        return;
+    };
+    if ((op == (i64)51) || (op == (i64)52)) { // ufloat / ifloat
+        i64 fsz = ((i64)((*a).size)==(i64)4)?(i64)4:(i64)8;
+        i64 isz = ((i64)((*b).size)==(i64)4)?(i64)4:(i64)8;
+        byte * fd = ((i64)((*a).mode)==(i64)6)?arm64_freg((i64)((*a).reg),fsz):arm64_freg((i64)18,fsz);
+        byte * xs = arm64_intsrc(b,isz);
+        arm64_str((op==(i64)51)?(byte*)"\tucvtf ":(byte*)"\tscvtf ");
+        arm64_str(fd);
+        arm64_str((byte*)", ");
+        arm64_ln(xs);
+        if ((i64)((*a).mode)==(i64)4) arm64_storefp(a,(i64)18,fsz);
+        return;
+    };
+    if ((op == (i64)53) || (op == (i64)54)) { // fwiden / fnarrow
+        i64 fsz = ((i64)((*a).size)==(i64)4)?(i64)4:(i64)8;
+        i64 ssz = ((i64)((*b).size)==(i64)4)?(i64)4:(i64)8;
+        byte * fd = ((i64)((*a).mode)==(i64)6)?arm64_freg((i64)((*a).reg),fsz):arm64_freg((i64)18,fsz);
+        byte * fs = arm64_fsrc(b,ssz);
+        arm64_str((byte*)"\tfcvt ");
+        arm64_str(fd);
+        arm64_str((byte*)", ");
+        arm64_ln(fs);
+        if ((i64)((*a).mode)==(i64)4) arm64_storefp(a,(i64)18,fsz);
+        return;
+    };
     /* Desteklenmeyen MCL opcode'lari sessizce atlanir; uretilen kod
        kismi calisabilir ama ilgili C ozellikleri henuz AArch64'de yok. */
 }
@@ -27082,6 +27337,7 @@ static i64 cc_genasm_codegen_writearm64(i64 moduleno,byte * outfile) {
         d = (*d).nextdef;
     };
     arm64_stringtable();
+    arm64_realtables();
     if (!!(cc_decls_fverbose)) {
         msysnewc_m_print_startcon();
         msysnewc_m_print_str((byte*)"Writing ",NULL);

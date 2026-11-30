@@ -41,6 +41,14 @@ check 'userdiskw: restore OK' 'orijinal içerik geri yazılamadı'
 check 'userdiskw: create NEW.TXT OK' 'yeni FAT16 dosyası oluşturulamadı'
 check 'userdiskw: grow 2560 bytes OK' 'küme ayırarak dosya büyütme başarısız'
 check 'userdiskw: new file verify OK' 'yeni dosya diskten geri okunamadı'
+check 'userdiskw: mkdir OK' 'alt dizin oluşturulamadı'
+check 'userdiskw: nested create OK' 'alt dizinde dosya oluşturulamadı'
+check 'userdiskw: nested read OK' 'alt dizindeki dosya okunamadı'
+check 'userdiskw: unlink OK' 'dosya silinemedi'
+check 'userdiskw: rmdir OK' 'boş dizin silinemedi'
+check 'userdiskw: LFN create OK' 'uzun dosya adı oluşturulamadı'
+check 'userdiskw: LFN read OK' 'uzun dosya adlı dosya okunamadı'
+check 'userdiskw: defrag OK' 'FAT16 parça birleştirme başarısız'
 check 'userprog2: disk write wait OK' 'yazma child cikis kodu alınamadı'
 
 # Test imajını mtools ile doğrula: DISK.TXT eski halinde, NEW.TXT ise
@@ -54,5 +62,13 @@ if ! printf '%s\n' "$expected" | cmp -s - <(mtype -i ../x64/disk.img ::NEW.TXT);
     echo "HATA: NEW.TXT beklenen 2560 bayt içerikte değil" >&2
     exit 1
 fi
+if ! printf 'LFN OK\n' | cmp -s - <(mtype -i ../x64/disk.img ::uzunad.txt); then
+    echo "HATA: VFAT LFN dosyası mtools tarafından görülemiyor" >&2
+    exit 1
+fi
+if mdir -i ../x64/disk.img :: | grep -q 'TESTDIR'; then
+    echo "HATA: silinen TESTDIR hâlâ dizinde" >&2
+    exit 1
+fi
 
-echo "x64 ATA PIO + FAT16 okuma/yazma/büyüme/yeni dosya testi OK"
+echo "x64 ATA PIO + FAT16 okuma/yazma/büyüme/yeni dosya/alt dizin/LFN/silme/defrag testi OK"

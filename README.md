@@ -15,7 +15,7 @@ ARM64 ana çekirdek, x86_64 yan çekirdek; iki taraf QEMU köprüsüyle konuşur
 
 ## OS'te neler var?
 
-- **ARM64:** `bios`, `pcomm`, `uemacs`, `cc64` (`-arm64` ile gerçek AArch64 assembly), SDK `hello`, `pdas`, `pdld`.
+- **ARM64:** `bios`, `pcomm`, `uemacs`, `cc64` (`-arm64` ile gerçek AArch64 assembly; scalar FP/SIMD operandları, sabit tablosu ve int↔float dönüşümleri dahil), SDK `hello`, `pdas`, `pdld`.
 - **x86_64:** ELF64 yükleyici, ring3, IDT, PIT zamanlayıcı, süreç başına `CR3`, `brk`, `fork`/`exec`/`wait`, PIE ASLR, `#PF` izolasyon testi.
 - **Çekirdek heap'i:** 64 KiB sabit `.bss` alanında 16 bayt hizalı `kmalloc`/`kfree` (boundary-tag, first-fit, birleştirme); self-test serial'de `HEAP OK`.
 - **SMP:** LAPIC INIT/SIPI ile ikinci CPU 16-bit → 32-bit → 64-bit trampoline üzerinden ayağa kalkar; kendine ait GDT/TSS/IDT, syscall MSR'leri ve CR3'ü vardır. AP, BSP zamanlayıcısına dokunmadan ring3 `aphello` programını çalıştırır; `write`/`getpid`/`gettick`/`exit` syscall'ları ve BSP'den gelen LAPIC IPI kesmesi doğrulandı (`kernel/compat/x64ap.sh`).
@@ -50,7 +50,7 @@ ARM64 ana çekirdek, x86_64 yan çekirdek; iki taraf QEMU köprüsüyle konuşur
 - USB sürücüsü yok. Grafik mod UEFI GOP ile çalışır; pixel font/pencere yöneticisi yok ve metin hâlâ VGA text API'sini kullanır. Ses: PC speaker `beep` ve SB16 16-bit PCM/DMA5 var; DSP efektleri, stereo, ses kaydı ve kullanıcı ses API'si yok. Bu sürücüler x86 I/O portlarına bağlıdır ve ARM64 tarafında bulunmaz.
 - Ağ yığını ARP/IPv4/UDP + tek oturumluk TCP istemcisi ve tek NE2000 ISA kartıyla sınırlı; DHCP, DNS, TCP sunucusu, yeniden iletim/pencereleme, çoklu soket ve kendi VNC sunucusu yok; VNC QEMU tarafında çalışır. Tarayıcı VNC'nin gönderdiği Unicode keysym'ler özel keymap ile eşlenir; büyük Türkçe harfler istemcinin gönderdiği Shift tuşuna bağlıdır.
 - A↔B köprüsü host pipe relay'dir; `fork`/`exec`/`wait` gerçek süreç/context switch değil, sanal kayıtlar; paylaşımlı bellek/IPC host taklididir.
-- `cc64 -exe` Win64/PE yolunda DLL import stub'ları eksik; `-arm64 -exe` artık bayrak sırasından bağımsız olarak açıkça reddediliyor (`-s` gerekir). Float/SIMD ve Win64 callback yok.
+- `cc64 -exe` PE32+ DLL import tablosu ve stub kataloğu çalışıyor (`msvcrt.dll!printf` doğrulandı); `-arm64 -exe` bayrak sırasından bağımsız olarak açıkça reddediliyor (`-s` gerekir). x64 float/SIMD ve Win64 callback kodu (`#pragma $callback`, `$callback`, `-callback`, `qsort`) assembly düzeyinde doğrulandı. Gerçek Windows'ta DLL/callback çalıştırması bu ortamda yok; ARM64'te scalar FP var, NEON vektör işlemleri ve SIMD intrinsic'leri yok.
 - SMP sınırlı: AP tek bir ring3 programını kendi sabit CR3'ünde çalıştırır; AP'de zamanlayıcı, `fork`/`exec`, disk/FAT16 ve ağ/ses syscall'leri yok. LAPIC timer bu QEMU'da ateşlenmediği için AP tick'leri BSP IPI'leriyle gelir. Heap sabit 64 KiB, first-fit ve spinlock'lu; `brk` ayrı bir mekanizma. AP boot yalnızca QEMU'da doğrulandı.
 
 Depo: https://github.com/azemyusufyildiz-crypto/vancos

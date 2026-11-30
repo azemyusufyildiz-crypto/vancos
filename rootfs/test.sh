@@ -47,6 +47,9 @@ printf 'pcomm\nbridge\nexit\nexit\n' | timeout 60 ./bios 2>&1 \
 echo "== cc64 ARM64 backend (native) =="
 ./arm64test.sh
 
+echo "== cc64 PE import / callback / x64 float =="
+./cc64test.sh
+
 # cc64 testleri bu dosyalari uretir; temiz birak.
 rm -f bcclib.asm con ../sdk/hello.asm arm64tiny.asm arm64call.asm arm64more.asm
 
