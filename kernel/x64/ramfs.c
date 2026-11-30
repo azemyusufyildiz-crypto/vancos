@@ -6,6 +6,7 @@
 #include "ramfs.h"
 
 extern unsigned char _binary_aphello_start[], _binary_aphello_end[];
+extern unsigned char _binary_usertcp_start[], _binary_usertcp_end[];
 extern unsigned char _binary_userprog_start[], _binary_userprog_end[];
 extern unsigned char _binary_userprog2_start[], _binary_userprog2_end[];
 extern unsigned char _binary_userbad_start[], _binary_userbad_end[];
@@ -38,6 +39,7 @@ static void add(const char *name, const unsigned char *start,
 void ramfs_init(void)
 {
     add("aphello", _binary_aphello_start, _binary_aphello_end);
+    add("usertcp", _binary_usertcp_start, _binary_usertcp_end);
     add("userprog", _binary_userprog_start, _binary_userprog_end);
     add("userprog2", _binary_userprog2_start, _binary_userprog2_end);
     add("userbad", _binary_userbad_start, _binary_userbad_end);

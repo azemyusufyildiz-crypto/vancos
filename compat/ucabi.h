@@ -29,6 +29,10 @@
      26 shm_destroy(h)
      27 ipc_send(to,len)      + payload -> 0
      28 ipc_recv(from,len)    -> cevap payload'i
+     29 socket(domain,type,protocol) -> fd (x64 B: AF_INET/SOCK_STREAM)
+     30 connect(fd,sockaddr,len)     -> 0 (x64 B: TCP istemcisi)
+     31 send(fd,buf,len,flags)       -> yazilan bayt (x64 B)
+     32 recv(fd,buf,len,flags)       -> okunan bayt (x64 B)
      60 exit(code)            -> bekleyen cocugun cikis kodunu kaydeder
 
    Kopru uzerinde fork/exec/wait "sanal surec" olarak modellenir: fork()
@@ -70,6 +74,10 @@
 #define UC_SYS_SHM_DESTROY 26U
 #define UC_SYS_IPC_SEND  27U
 #define UC_SYS_IPC_RECV  28U
+#define UC_SYS_SOCKET    29U
+#define UC_SYS_CONNECT   30U
+#define UC_SYS_SEND      31U
+#define UC_SYS_RECV      32U
 #define UC_SYS_EXIT      60U
 #define UC_SYS_PING      240U
 

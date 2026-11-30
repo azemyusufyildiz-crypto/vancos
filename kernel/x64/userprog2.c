@@ -23,6 +23,8 @@ void _start(void)
 {
     static const char msg[] = "userprog2: round-robin scheduler OK\n";
     static const char heapmsg[] = "userprog2: brk heap OK\n";
+    static const char sockok[] = "userprog2: socket wait OK\n";
+    static const char sockbad[] = "userprog2: socket wait BAD\n";
     volatile unsigned long i;
     unsigned long base, expect, pid;
     long code, n;
@@ -82,6 +84,17 @@ void _start(void)
     u_write(1, code == 0 ? "userprog2: disk write wait OK\n"
                          : "userprog2: disk write wait BAD\n",
             code == 0 ? 30 : 31);
+
+    /* Ucuncu cocuk: socket ABI'sini kullanici tarafindan calistirir. */
+    pid = u_fork();
+    if (pid == 0)
+    {
+        u_exec("usertcp", 7);
+        u_exit(9);
+    }
+    code = u_wait(pid);
+    u_write(1, code == 0 ? sockok : sockbad,
+            code == 0 ? sizeof(sockok) - 1 : sizeof(sockbad) - 1);
 
     /* Kisa bir sure daha calisip PIT tick'inin gectigini dogrular. */
     i = u_gettick();

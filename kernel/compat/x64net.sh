@@ -23,7 +23,7 @@ echo "== PCI + NE2000 ISA + ARP/IPv4/UDP =="
 python3 "$ROOT/compat/x64net.py" 9997 > "$TMP/udp.log" 2>&1 &
 PYPID=$!
 
-timeout 20 qemu-system-x86_64 -kernel "$KERNEL" -m 128 \
+timeout 30 qemu-system-x86_64 -kernel "$KERNEL" -m 128 \
     -display none -serial "file:$TMP/serial.log" -monitor none \
     -no-reboot \
     -netdev socket,id=n1,listen=127.0.0.1:9997 \
@@ -31,7 +31,7 @@ timeout 20 qemu-system-x86_64 -kernel "$KERNEL" -m 128 \
     || true
 
 cat "$TMP/udp.log"
-grep -aE 'PCI OK|NET OK|NET BAD|NET: NIC|NETDBG' "$TMP/serial.log" \
+grep -aE 'PCI OK|NET OK|NET BAD|NET: NIC|TCP OK|TCP BAD|NETDBG' "$TMP/serial.log" \
     | tr -d '\r\033' | head -10
 
 if [ ! -f "$TMP/serial.log" ]; then
@@ -44,9 +44,14 @@ if ! grep -aq 'NET OK: NE2000 ISA' "$TMP/serial.log"; then
     cat "$TMP/qemu.log" >&2
     exit 1
 fi
-if ! grep -aq 'NET OK: UDP ping/pong' "$TMP/serial.log"; then
-    echo "x64net: UDP ping/pong dogrulanmadi" >&2
+if ! grep -aq 'NET OK: UDP ping/pong + TCP connect/echo' "$TMP/serial.log"; then
+    echo "x64net: UDP/TCP ping-pong dogrulanmadi" >&2
     tr -d '\r\033' < "$TMP/qemu.log" | tail -20 >&2
     exit 1
 fi
-echo "x64net: PCI/NE2000/ARP/IPv4/UDP OK"
+if ! grep -aq 'USER TCP OK' "$TMP/serial.log"; then
+    echo "x64net: socket ABI user testi dogrulanmadi" >&2
+    tr -d '\r\033' < "$TMP/serial.log" | tail -25 >&2
+    exit 1
+fi
+echo "x64net: PCI/NE2000/ARP/IPv4/UDP/TCP + socket ABI OK"

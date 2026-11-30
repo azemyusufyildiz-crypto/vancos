@@ -102,10 +102,22 @@ struct idtr
 
 #define MAX_FDS 4
 
+/* Soket adresi: AF_INET=2, port 2 bayt buyuk-endian, IP 4 bayt.
+   Toplam 16 bayt; libc kullanilmadigi icin standart sockaddr_in ile
+   ayni alan duzenini kullanan sabit bir yapidir. */
+struct sockaddr_in
+{
+    unsigned short family;
+    unsigned char port[2];
+    unsigned char ip[4];
+    unsigned char pad[8];
+} __attribute__((packed));
+
 struct fdent
 {
     int file;                    /* RAM fs dizin indeksi, -1 = kapali */
     int disk;                    /* 1 = FAT16 disk dosyasi */
+    int sock;                    /* 1 = TCP socket fd */
     unsigned long disk_cluster;  /* disk dosyasinin ilk kumesi */
     unsigned long disk_size;     /* disk dosyasinin bayt uzunlugu */
     unsigned long disk_dirindex; /* 8.3 girdi indeksi (buyume icin) */
@@ -819,7 +831,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         }
         /* 0/1/2 geleneksel konsol, ama open() bu yuvalari dosyaya ayirmis
            olabilir: disk bayragi varsa yazma dosyaya gider. */
-        if (!current->fds[fd].disk)
+        if (!current->fds[fd].disk && !current->fds[fd].sock)
         {
             if (fd <= 2U)
             {
@@ -994,6 +1006,78 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         current->state = 2;
         sched_iret(next_frame(0));
     }
+    /* Socket ABI: AF_INET(2) + SOCK_STREAM(1) + tek TCP oturumu.
+       off alani socket icin "connected" bayragi olarak kullanilir. */
+    if (nr == UC_SYS_SOCKET)         /* socket(domain, type, protocol) */
+    {
+        unsigned long fd;
+
+        if (a1 != 2U || a2 != 1U || a3 != 0U)
+        {
+            return -1;
+        }
+        for (fd = 0; fd < MAX_FDS; fd++)
+        {
+            if (current->fds[fd].file < 0 && !current->fds[fd].disk &&
+                !current->fds[fd].sock)
+            {
+                break;
+            }
+        }
+        if (fd == MAX_FDS)
+        {
+            return -1;
+        }
+        current->fds[fd].file = -1;
+        current->fds[fd].disk = 0;
+        current->fds[fd].sock = 1;
+        current->fds[fd].off = 0;
+        return (long)fd;
+    }
+    if (nr == UC_SYS_CONNECT)        /* connect(fd, sockaddr, len) */
+    {
+        struct sockaddr_in *sa;
+        unsigned short port;
+
+        if (a1 >= MAX_FDS || !current->fds[a1].sock ||
+            !user_range_ok(current, a2, a3) || a3 < sizeof(*sa))
+        {
+            return -1;
+        }
+        sa = (struct sockaddr_in *)a2;
+        if (sa->family != 2U)
+        {
+            return -1;
+        }
+        port = (unsigned short)(((unsigned int)sa->port[0] << 8) |
+                                sa->port[1]);
+        if (net_tcp_connect(sa->ip, port) != 0)
+        {
+            return -1;
+        }
+        current->fds[a1].off = 1;
+        return 0;
+    }
+    if (nr == UC_SYS_SEND)           /* send(fd, buf, len, flags) */
+    {
+        if (a1 >= MAX_FDS || !current->fds[a1].sock ||
+            current->fds[a1].off != 1U || a4 != 0U ||
+            !user_range_ok(current, a2, a3))
+        {
+            return -1;
+        }
+        return net_tcp_send((const char *)a2, a3);
+    }
+    if (nr == UC_SYS_RECV)           /* recv(fd, buf, len, flags) */
+    {
+        if (a1 >= MAX_FDS || !current->fds[a1].sock ||
+            current->fds[a1].off != 1U || a4 != 0U ||
+            !user_range_ok(current, a2, a3))
+        {
+            return -1;
+        }
+        return net_tcp_recv((char *)a2, a3);
+    }
     if (nr == UC_SYS_CREATE)         /* create(name, len) - yeni FAT16 dosyasi */
     {
         unsigned long fd;
@@ -1006,7 +1090,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         }
         for (fd = 0; fd < MAX_FDS; fd++)
         {
-            if (current->fds[fd].file < 0 && !current->fds[fd].disk)
+            if (current->fds[fd].file < 0 && !current->fds[fd].disk && !current->fds[fd].sock)
             {
                 break;
             }
@@ -1035,7 +1119,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         }
         for (fd = 0; fd < MAX_FDS; fd++)
         {
-            if (current->fds[fd].file < 0 && !current->fds[fd].disk)
+            if (current->fds[fd].file < 0 && !current->fds[fd].disk && !current->fds[fd].sock)
             {
                 break;
             }
@@ -1083,7 +1167,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         {
             return (long)keyboard_read((char *)a2, a3);
         }
-        if (current->fds[fd].file < 0 && !current->fds[fd].disk)
+        if (current->fds[fd].file < 0 && !current->fds[fd].disk && !current->fds[fd].sock)
         {
             return -1;
         }
@@ -1134,12 +1218,17 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         unsigned long fd = a1;
 
         if (fd >= MAX_FDS ||
-            (current->fds[fd].file < 0 && !current->fds[fd].disk))
+            (current->fds[fd].file < 0 && !current->fds[fd].disk && !current->fds[fd].sock))
         {
             return -1;
         }
+        if (current->fds[fd].sock)
+        {
+            net_tcp_close();
+        }
         current->fds[fd].file = -1;
         current->fds[fd].disk = 0;
+        current->fds[fd].sock = 0;
         current->fds[fd].disk_cluster = 0;
         current->fds[fd].disk_size = 0;
         current->fds[fd].disk_dirindex = 0;
@@ -1152,7 +1241,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         unsigned long fd = a1, size;
 
         if (fd >= MAX_FDS || a3 != 0 ||
-            (current->fds[fd].file < 0 && !current->fds[fd].disk))
+            (current->fds[fd].file < 0 && !current->fds[fd].disk && !current->fds[fd].sock))
         {
             return -1;
         }
@@ -1564,8 +1653,8 @@ void kernel_main(void)
         if (nrc == 0)
         {
             serial_puts(net_selftest() == 0
-                            ? "NET OK: UDP ping/pong 10.0.2.2:9999\r\n"
-                            : "NET BAD: UDP yanit gelmedi\r\n");
+                            ? "NET OK: UDP ping/pong + TCP connect/echo 10.0.2.2:9999\r\n"
+                            : "NET BAD: UDP/TCP yanit gelmedi\r\n");
         }
     }
     serial_puts("ASLR vbase:\r\n");

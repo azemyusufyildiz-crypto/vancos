@@ -39,9 +39,10 @@ $CC -c usermode.S -o usermode.o
 echo "== idt.o (istisna + PIT stub'lari) =="
 $CC -c idt.S -o idt.o
 
-echo "== userprog / userprog2 / userbad / userdisk / aphello (x64 user ELF) =="
+echo "== userprog / userprog2 / userbad / userdisk / aphello / usertcp (x64 user ELF) =="
 $CC -c usercalls.S -o usercalls.o
 $CC -Os -fPIE -c aphello.c -o aphello.o
+$CC -Os -fPIE -c usertcp.c -o usertcp.o
 $CC -Os -fPIE -c userprog.c -o userprog.o
 $CC -Os -fPIE -c userprog2.c -o userprog2.o
 $CC -Os -fPIE -c userbad.c -o userbad.o
@@ -49,6 +50,8 @@ $CC -Os -fPIE -c userdisk.c -o userdisk.o
 $CC -Os -fPIE -c userdiskw.c -o userdiskw.o
 ld -m elf_x86_64 -pie -e _start -nostdlib -T userprog.ld -o aphello \
    aphello.o usercalls.o
+ld -m elf_x86_64 -pie -e _start -nostdlib -T userprog.ld -o usertcp \
+   usertcp.o usercalls.o
 ld -m elf_x86_64 -pie -e _start -nostdlib -T userprog.ld -o userprog \
    userprog.o usercalls.o
 ld -m elf_x86_64 -pie -e _start -nostdlib -T userprog2.ld -o userprog2 \
@@ -56,6 +59,7 @@ ld -m elf_x86_64 -pie -e _start -nostdlib -T userprog2.ld -o userprog2 \
 ld -m elf_x86_64 -pie -e _start -nostdlib -T userbad.ld -o userbad \
    userbad.o usercalls.o
 ld -m elf_x86_64 -r -b binary -o aphello_bin.o aphello
+ld -m elf_x86_64 -r -b binary -o usertcp_bin.o usertcp
 ld -m elf_x86_64 -r -b binary -o userprog_bin.o userprog
 ld -m elf_x86_64 -r -b binary -o userprog2_bin.o userprog2
 ld -m elf_x86_64 -r -b binary -o userbad_bin.o userbad
@@ -74,8 +78,8 @@ ld -m elf_x86_64 -T linker.ld -nostdlib -o kernel.elf \
    boot.o uefi_entry.o pvh32.o usermode.o idt.o kernel.o ramfs.o diskfs.o \
    kmalloc.o smp.o smp_trampoline.o \
    i8042.o screen.o keyboard.o mouse.o speaker.o drivers.o net.o audio.o \
-   aphello_bin.o userprog_bin.o userprog2_bin.o userbad_bin.o userdisk_bin.o \
-   banner_bin.o
+   aphello_bin.o usertcp_bin.o userprog_bin.o userprog2_bin.o userbad_bin.o \
+   userdisk_bin.o banner_bin.o
 
 echo "== dogrulama =="
 readelf -h kernel.elf | grep -E 'Class:|Machine:|Entry point'

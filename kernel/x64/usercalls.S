@@ -232,3 +232,40 @@ u_defrag:
     syscall
     ret
 .size u_defrag, . - u_defrag
+
+.global u_socket
+.type u_socket, @function
+u_socket:
+    /* RDI=domain(2), RSI=type(1), RDX=protocol(0) */
+    movl $29, %eax
+    syscall
+    ret
+.size u_socket, . - u_socket
+
+.global u_connect
+.type u_connect, @function
+u_connect:
+    /* RDI=fd, RSI=sockaddr, RDX=len */
+    movl $30, %eax
+    syscall
+    ret
+.size u_connect, . - u_connect
+
+.global u_send
+.type u_send, @function
+u_send:
+    /* RDI=fd, RSI=buf, RDX=len, RCX=flags -> syscall 4. arg R10 */
+    movq %rcx, %r10
+    movl $31, %eax
+    syscall
+    ret
+.size u_send, . - u_send
+
+.global u_recv
+.type u_recv, @function
+u_recv:
+    movq %rcx, %r10
+    movl $32, %eax
+    syscall
+    ret
+.size u_recv, . - u_recv
