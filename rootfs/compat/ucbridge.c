@@ -192,6 +192,16 @@ int main(void)
         }
         if (want > MAX_PAYLOAD)
         {
+            unsigned long drain = want;
+            while (drain > 0)
+            {
+                unsigned long chunk = drain > MAX_PAYLOAD ? MAX_PAYLOAD : drain;
+                if (read_full(payload, chunk) != 0)
+                {
+                    return 0;
+                }
+                drain -= chunk;
+            }
             send_reply(req.nr, req.seq, -1, NULL, 0);
             continue;
         }
@@ -237,7 +247,12 @@ int main(void)
         }
         case UC_SYS_READ:
         {
-            ssize_t n = read((int)req.a1, payload, (size_t)req.a2);
+            size_t want_len = (size_t)req.a2;
+            if (want_len > MAX_PAYLOAD)
+            {
+                want_len = MAX_PAYLOAD;
+            }
+            ssize_t n = read((int)req.a1, payload, want_len);
             ret = (n < 0) ? -1 : (long long)n;
             send_reply(req.nr, req.seq, ret, payload,
                        ret > 0 ? (unsigned long)ret : 0);

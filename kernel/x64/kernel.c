@@ -90,8 +90,8 @@ struct idtr
 #define USTACK_OFF    0x7F000UL       /* vbase + USTACK_OFF */
 #define ARGV_BASE     0x408000UL      /* argv dizgesinin fiziksel ofseti */
 #define HEAP_OFF      0x10000UL       /* brk baslangic ofseti */
-#define KSTACK0_TOP   0x180000UL   /* .bss/page-table sonrasi, 0-2MB supervisor */
-#define KSTACK1_TOP   0x184000UL
+#define KSTACK0_TOP   0x1D0000UL   /* BSS/sector_buf disinda, 0-2MB identity icinde */
+#define KSTACK1_TOP   0x1D4000UL
 #define KSTACK(n)     (KSTACK0_TOP + (unsigned long)(n) * KSTACK_STRIDE)
 #define MAX_PROCS     4
 #define KSTACK_STRIDE 0x4000UL

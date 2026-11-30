@@ -7094,6 +7094,7 @@ static i64 ax_writeexe_filesize;
 static i64 (*ax_writeexe_thunktable)[];
 static i64 ax_writeexe_fileiatoffset;
 static i64 ax_writeexe_fileiatsize;
+static i64 ax_writeexe_importdirsize;
 static struct ax_decls_strec *  ax_writeexe_stentrypoint;
 static struct ax_decls_strec *  ax_writeexe_stentrypoint2;
 static struct ax_decls_strec *  ax_writeexe_stentrypoint3;
@@ -7825,14 +7826,17 @@ static void cc_do_option(i64 sw,byte * value) {
     if ((sw==(i64)4)) {
         cc_linkoption = (byte*)"obj";
         cc_cc_mode = (i64)3;
+        if (!!((u64)(cc_farm64))) cc_support_loaderror((byte*)"-arm64 desteklenmeyen cikti modu: -s kullanin",(byte*)"");
     }else if ((sw==(i64)5)) {
         cc_linkoption = (byte*)"exe";
         cc_cc_mode = (i64)3;
+        if (!!((u64)(cc_farm64))) cc_support_loaderror((byte*)"-arm64 desteklenmeyen cikti modu: -s kullanin",(byte*)"");
     }else if ((sw==(i64)1)) {
         cc_cc_mode = (i64)1;
     }else if ((sw==(i64)2)) {
         cc_linkoption = (byte*)"obj";
         cc_cc_mode = (i64)3;
+        if (!!((u64)(cc_farm64))) cc_support_loaderror((byte*)"-arm64 desteklenmeyen cikti modu: -s kullanin",(byte*)"");
     }else if ((sw==(i64)3)) {
         cc_cc_mode = (i64)2;
     }else if ((sw==(i64)6)) {
@@ -7898,6 +7902,9 @@ static void cc_do_option(i64 sw,byte * value) {
         cc_entrypointname = mlib_pcm_copyheapstring(value);
     }else if ((sw==(i64)32)) {
         /* AArch64 hedefi: -s (assembly) moduna zorla, linker/DLL yok. */
+        if ((cc_cc_mode == (i64)3) || (cc_cc_mode == (i64)4)) {
+            cc_support_loaderror((byte*)"-arm64 desteklenmeyen cikti modu: -s kullanin",(byte*)"");
+        }
         cc_farm64 = (u64)((i64)1);
         cc_linkoption = (byte*)"s";
         cc_cc_mode = (i64)2;
@@ -34701,13 +34708,15 @@ L1269 :;
 L1270 :;
     }
     {
+        /* Bilinmeyen import: hata vermek yerine kernel32.dll'e ekle.
+           PE import tablosu olusur; gercek Windows'ta DLL'de varsa calisir. */
         msysnewc_m_print_startcon();
+        msysnewc_m_print_str((byte*)"uyari: bilinmeyen import kernel32.dll'e eklendi: ",NULL);
         msysnewc_m_print_str(name,NULL);
-        msysnewc_m_print_str(ax_decls_moduletable[(moduleno)-1].name,NULL);
         msysnewc_m_print_newline();
         msysnewc_m_print_end();
-        ;
-        ax_lib_gerror((byte*)"Can't find external function");
+        n = ax_decls_nsearchlibs;       /* kernel32.dll varsayilan */
+        goto L1271 ;
     }L1271 :;
     ;
     if (!!(((*libno) = ax_writeexe_libnotable[(n)-1]))) {
@@ -35025,7 +35034,7 @@ static void ax_writeexe_writeoptheader(void) {
     header.heapcommit = (u64)((i64)4096);
     header.rvadims = (u64)((i64)16);
     header.importtable.virtualaddr = (u64)(ax_writeexe_sectiontable[((i64)4)-1].virtoffset);
-    header.importtable.size = (u64)((i64)128);
+    header.importtable.size = (u64)(ax_writeexe_importdirsize);
     header.iat.virtualaddr = (u64)(ax_writeexe_fileiatoffset);
     header.iat.size = (u64)(ax_writeexe_fileiatsize);
     ax_writeexe_writerecordx((void *)(&header),(i64)240);
@@ -35183,6 +35192,9 @@ L1300 :;
     ax_writeexe_sectiontable[(impdirno)-1].rawsize = ax_writeexe_roundtoblock(offset,(i64)512);
     ax_writeexe_filesize = ax_writeexe_roundtoblock((fileoffset + offset),(i64)512);
     ax_writeexe_imagesize = ax_writeexe_roundtoblock((imageoffset + (diroffset - dirstartoffset)),(i64)4096);
+    /* header.importtable.size burada header scope disinda; asagida
+       writeoptheader yeniden hesaplanir veya writeexe dosyaya yazar. */
+    ax_writeexe_importdirsize = offset;
     pimpdir = (ax_writeexe_sectiontable[(impdirno)-1].bytedata = (byte *)(mlib_pcm_allocz(offset)));
     pdir = (struct ax_objdecls_importdirrec *)(pimpdir);
     L1302 :;
