@@ -22,19 +22,23 @@ case "${1:-}" in
     "" )
         ;;
     -h|--help)
-        echo "Kullanim: ./build.sh [--target arm|hybrid]"
+        echo "Kullanim: ./build.sh [--target arm]"
         echo "  arm    : ARM64 yerel araclar + bootaa64.efi (varsayilan)"
-        echo "  hybrid : arm + x86_64 cekirdek/UEFI/compat (gecici duraklatildi; deneysel)"
+        echo "  hybrid : ayri repoda: ../vancos-x64"
         exit 0
         ;;
     *)
         echo "Bilinmeyen arguman: $1" >&2
-        echo "Kullanim: ./build.sh [--target arm|hybrid]" >&2
+        echo "Kullanim: ./build.sh [--target arm]" >&2
         exit 1
         ;;
 esac
-if [ "$TARGET" != "arm" ] && [ "$TARGET" != "hybrid" ]; then
-    echo "Gecersiz hedef: $TARGET (arm|hybrid)" >&2
+if [ "$TARGET" = "hybrid" ]; then
+    echo "Hybrid/x64 bu depodan ayrildi. Ayri dizin: ../vancos-x64" >&2
+    exit 1
+fi
+if [ "$TARGET" != "arm" ]; then
+    echo "Gecersiz hedef: $TARGET (arm)" >&2
     exit 1
 fi
 echo "==> hedef: $TARGET"
@@ -95,32 +99,12 @@ done
 [ -f "$ROOT/boot/bootaa64.efi" ] && cp "$ROOT/boot/bootaa64.efi" "$ROOT/rootfs/bootaa64.efi"
 
 if [ "$TARGET" = "hybrid" ]; then
-    echo "== UYARI: hybrid hedef gecici olarak duraklatildi (deneysel/arsiv). =="
-    echo "== 10/12 cift ISA / QEMU uyumluluk katmani =="
-    ( cd "$ROOT/kernel/x64-bin" && ./build.sh )
-    mkdir -p "$ROOT/rootfs/compat"
-    cp -r "$ROOT/kernel/compat/." "$ROOT/rootfs/compat/"
-    cp -r "$ROOT/compat/." "$ROOT/rootfs/compat/"
-    cp "$ROOT/kernel/x64-bin/hello64" "$ROOT/rootfs/compat/hello64"
-
-    echo "== 11/12 ARM uzerinde x64 derleyici + ikinci cekirdek + UEFI(B) =="
-    ( cd "$ROOT/kernel/x64-compiler" && ./build.sh )
-    ( cd "$ROOT/kernel/x64" && ./build.sh && ./efi_build.sh )
-    mkdir -p "$ROOT/rootfs/compat" "$ROOT/rootfs/efi"
-    cp "$ROOT/kernel/x64-compiler/x64cc" "$ROOT/rootfs/compat/x64cc"
-    cp "$ROOT/kernel/x64-compiler/hello64c.c" "$ROOT/rootfs/compat/hello64c.c"
-    cp "$ROOT/kernel/x64-compiler/hello64c" "$ROOT/rootfs/compat/hello64c"
-    cp "$ROOT/boot/bootaa64.efi" "$ROOT/rootfs/efi/bootaa64.efi"
-    cp "$ROOT/kernel/x64/bootx64.efi" "$ROOT/rootfs/efi/bootx64.efi"
-    # B UEFI'si ESP'de uzantisiz \kernel ELF'ini arar: artik gercek cekirdek.
-    cp "$ROOT/kernel/x64/kernel.elf" "$ROOT/rootfs/efi/kernel"
-
-    echo "== 12/12 ikiz cekirdek dogrulama =="
-    "$ROOT/kernel/compat/uefi.sh"
-
-    echo "Bitti: hybrid (deneysel/arsiv) derlendi; aktif odak ARM."
+    echo "== HATA: hybrid kodu bu depodan ayrildi. =="
+    echo "Hybrid/x64 icin ayri dizin: ../vancos-x64"
+    echo "Bu depo artik sadece VancOs ARM hedefini icerir."
+    exit 1
 else
-    echo "== 10/12 ARM hedef: x64/compat atlandi =="
+    echo "== 10/12 ARM hedef: rootfs/efi hazirligi =="
     mkdir -p "$ROOT/rootfs/efi"
     cp "$ROOT/boot/bootaa64.efi" "$ROOT/rootfs/efi/bootaa64.efi"
     echo "Bitti: ARM hedef (ARM64 araclar + bootaa64.efi), rootfs"
