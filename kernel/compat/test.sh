@@ -32,6 +32,9 @@ echo "== x64 QEMU VNC (ekran + klavye + fare) =="
 echo "== x64 ATA PIO + FAT16 disk =="
 ./x64diskboot.sh
 
+echo "== x64 PCI + NE2000 + ARP/IPv4/UDP =="
+./x64net.sh
+
 echo "== paylasilan A<->B syscall ABI =="
 ../../compat/ucabi.sh
 

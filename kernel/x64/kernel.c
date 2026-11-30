@@ -10,6 +10,7 @@
 #include "keyboard.h"
 #include "mouse.h"
 #include "speaker.h"
+#include "net.h"
 #include "../../compat/ucabi.h"   /* A ve B ile paylasilan syscall numalari */
 
 void kernel_main(void);
@@ -1307,6 +1308,22 @@ void kernel_main(void)
     else
     {
         serial_puts("DISKFS: no disk\r\n");
+    }
+    {
+        int nrc = net_init();
+
+        serial_puts("PCI OK: devices=");
+        put_hex((unsigned long)pci_device_count());
+        serial_puts("\r\n");
+        serial_puts(nrc == 0
+                        ? "NET OK: NE2000 ISA 0x300\r\n"
+                        : "NET: NIC yok\r\n");
+        if (nrc == 0)
+        {
+            serial_puts(net_selftest() == 0
+                            ? "NET OK: UDP ping/pong 10.0.2.2:9999\r\n"
+                            : "NET BAD: UDP yanit gelmedi\r\n");
+        }
     }
     serial_puts("ASLR vbase:\r\n");
     for (slot = 0; slot < MAX_PROCS; slot++)
