@@ -1,0 +1,75 @@
+#include "uart.h"
+#include "lib.h"
+
+void cmd_mmio(void);
+void cmd_irq(void);
+void cmd_timer(void);
+
+static void cmd_help(void)
+{
+    kprintf("Commands:\n");
+    kprintf("  help     - show this help\n");
+    kprintf("  ver      - version info\n");
+    kprintf("  uname    - kernel/arch info\n");
+    kprintf("  echo ... - print text\n");
+    kprintf("  clear    - clear screen\n");
+    kprintf("  ticks    - timer counter/frequency\n");
+    kprintf("  meminfo  - basic memory info\n");
+    kprintf("  mmio     - show key MMIO addresses\n");
+    kprintf("  irq      - show IRQ controller status\n");
+    kprintf("  timer    - timer status\n");
+    kprintf("  panic    - trigger exception test\n");
+    kprintf("  halt     - stop CPU (WFE loop)\n");
+}
+
+extern char __bss_start[], __bss_end[], __stack_top[], __end[];
+
+static void cmd_meminfo(void)
+{
+    kprintf("Memory (linker symbols):\n");
+    kprintf("  bss_start: %lx\n", (unsigned long)__bss_start);
+    kprintf("  bss_end:   %lx\n", (unsigned long)__bss_end);
+    kprintf("  end:       %lx\n", (unsigned long)__end);
+    kprintf("  stack_top: %lx\n", (unsigned long)__stack_top);
+}
+
+static void cmd_ticks(void)
+{
+    unsigned long f,p;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(f));
+    __asm__ volatile("mrs %0, cntpct_el0" : "=r"(p));
+    kprintf("cntfrq: %lu (%lx)\n", f, f);
+    kprintf("cntpct: %lu (%lx)\n", p, p);
+}
+
+static void run_cmd(char *line)
+{
+    while(*line==' ') line++;
+    if(*line==0) return;
+    if(kstrcmp(line,"help")==0) { cmd_help(); return; }
+    if(kstrcmp(line,"ver")==0) { kprintf("VancOs ARM64 kernel 0.2-arm64-dev\n"); return; }
+    if(kstrcmp(line,"uname")==0) { kprintf("VancOs arm64 aarch64 qemu-virt\n"); return; }
+    if(kstrcmp(line,"clear")==0) { uart_puts("\033[2J\033[H"); return; }
+    if(kstrcmp(line,"ticks")==0) { cmd_ticks(); return; }
+    if(kstrcmp(line,"meminfo")==0) { cmd_meminfo(); return; }
+    if(kstrcmp(line,"mmio")==0) { cmd_mmio(); return; }
+    if(kstrcmp(line,"irq")==0) { cmd_irq(); return; }
+    if(kstrcmp(line,"timer")==0) { cmd_timer(); return; }
+    if(kstrcmp(line,"halt")==0) { kprintf("Halting.\n"); for(;;) __asm__ volatile("wfe"); }
+    if(kstrcmp(line,"panic")==0) { kprintf("Triggering exception...\n"); __asm__ volatile("brk #1"); return; }
+    if(kstarts(line,"echo ")) { kprintf("%s\n", line+5); return; }
+    kprintf("unknown command: %s (try help)\n", line);
+}
+
+void shell_run(void)
+{
+    char line[160];
+    unsigned int n=0;
+    kprintf("vancos-arm64# ");
+    for(;;){
+        char c = uart_getc();
+        if(c=='\r'||c=='\n'){ uart_puts("\n"); line[n]=0; run_cmd(line); n=0; kprintf("vancos-arm64# "); }
+        else if(c==0x7f||c==0x08){ if(n>0){ n--; uart_puts("\b \b"); } }
+        else if(c>=32 && c<127 && n<sizeof(line)-1){ line[n++]=c; uart_putc(c); }
+    }
+}

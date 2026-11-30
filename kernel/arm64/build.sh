@@ -9,19 +9,25 @@ LD=${LD:-ld.lld}
 CFLAGS="--target=aarch64-unknown-none -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fno-common -Wall -Wextra -O2 -I$D"
 LDFLAGS="-nostdlib -static -T $D/linker.ld"
 
-echo "== arm64 kernel: boot.S =="
-$CC --target=aarch64-unknown-none -ffreestanding -c "$D/boot.S" -o "$D/boot.o"
-echo "== arm64 kernel: vectors.S =="
-$CC --target=aarch64-unknown-none -ffreestanding -c "$D/vectors.S" -o "$D/vectors.o"
-echo "== arm64 kernel: uart.c =="
-$CC $CFLAGS -c "$D/uart.c" -o "$D/uart.o"
-echo "== arm64 kernel: exception.c =="
-$CC $CFLAGS -c "$D/exception.c" -o "$D/exception.o"
-echo "== arm64 kernel: kernel.c =="
-$CC $CFLAGS -c "$D/kernel.c" -o "$D/kernel.o"
+OBJS=""
+build_c() { echo "== arm64 kernel: $1 =="; $CC $CFLAGS -c "$D/$1" -o "$D/${1%.c}.o"; OBJS="$OBJS $D/${1%.c}.o"; }
+build_s() { echo "== arm64 kernel: $1 =="; $CC --target=aarch64-unknown-none -ffreestanding -c "$D/$1" -o "$D/${1%.S}.o"; OBJS="$OBJS $D/${1%.S}.o"; }
+
+build_s boot.S
+build_s vectors.S
+build_c uart.c
+build_c lib.c
+build_c mmio.c
+build_c gic.c
+build_c timer.c
+build_c irq.c
+build_c exception.c
+build_c shell.c
+build_c kernel.c
+
 echo "== arm64 kernel: link =="
-$LD $LDFLAGS -o "$OUT" "$D/boot.o" "$D/vectors.o" "$D/uart.o" "$D/exception.o" "$D/kernel.o"
+$LD $LDFLAGS -o "$OUT" $OBJS
 echo "== arm64 kernel: verify =="
-llvm-readelf -h "$OUT" | grep -E 'Machine:|Class:|Type:|Entry point address:'
+llvm-readelf -h "$OUT" | grep -E 'Machine:|Entry point address:|Type:'
 ls -lh "$OUT"
 echo "OK: $OUT"
