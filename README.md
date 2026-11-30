@@ -43,6 +43,14 @@ VancOs, PDOS kaynak ağacından türetilmiş **hibrit bir işletim sistemi dene�
   <img src="docs/assets/vancos-architecture.png" alt="VancOs mimarisi" width="100%">
 </p>
 
+## Ekran Görüntüsü (QEMU x64)
+
+<p align="center">
+  <img src="docs/assets/vancos-x64-screen.png" alt="VancOs x64 QEMU ekran goruntusu" width="100%">
+</p>
+
+> Bu görsel, `qemu-system-x86_64 -kernel kernel/x64/kernel.elf -vnc ...` ile alınan gerçek RFB/VNC framebuffer çıktısından üretilmiştir (QEMU ortamı; gerçek donanım değil).
+
 ## PDOS’tan farkı
 
 - PDOS tek hedefli klasik dağıtımdır; VancOs **iki hedef** sunar: ARM ve Hybrid.
