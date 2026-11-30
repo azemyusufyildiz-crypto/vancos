@@ -32,3 +32,10 @@ compat/ucabi_check.o
 # Geçici / günlük dosyalar
 *.log
 *.tmp
+
+# Kök legacy/artifact ikilileri (yeniden uretilir veya arsivdir)
+/bios.exe
+/bios.efi
+/samp.vhd
+/ozpd.zip
+/*.vhd
