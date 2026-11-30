@@ -4,105 +4,106 @@
   <img src="docs/assets/vancos-banner.png" alt="VancOs banner" width="100%">
 </p>
 
-VancOs, **PDOS kaynak ağacından türetilmiş hibrit bir işletim sistemi deneği ve öğrenme platformu**dur.
+VancOs is a **hybrid operating system experiment and learning platform** derived from the PDOS source tree.
 
-Bu depo “bitmiş bir işletim sistemi” iddiası taşımaz. Amaç; ARM64 ve x86_64 taraflarını aynı ağaçta tutmak, boot akışını, çekirdek temelini, sürücüleri, syscall ABI’sini ve araç zincirini **küçük, test edilebilir adımlarla** geliştirmektir.
+This repository does **not** claim to be a finished operating system. The goal is to keep ARM64 and x86_64 work in the same tree and improve the boot flow, kernel fundamentals, drivers, syscall ABI, and toolchain in **small, testable steps**.
 
-> **Dürüst durum özeti**
-> - Çalışan parçalar var: ARM64 araç zinciri, x64 çekirdeği, UEFI yükleyiciler, FAT16/disk, temel ağ/ses, SMP başlangıcı, ucabi köprüsü.
-> - Üretim/günlük kullanım OS’i değil.
-> - Çoğu doğrulama QEMU/OVMF üzerinde; gerçek donanım kapsamı sınırlı.
-> - Eksikler bilerek gizlenmez; [Bilinen Eksikler](#bilinen-eksikler) bölümünde yazılıdır.
-
----
-
-## İçindekiler
-
-- [VancOs Nedir?](#vancos-nedir)
-- [Sürümler](#sürümler)
-- [Ekran Görüntüsü](#ekran-görüntüsü-qemu-x64)
-- [Mimari](#mimari)
-- [Bellek Modeli ve PDOS Mirası](#bellek-modeli-ve-pdos-mirası)
-- [Hızlı Başlangıç](#hızlı-başlangıç)
-- [Build Hedefleri](#build-hedefleri)
-- [Depo Düzeni](#depo-düzeni)
-- [ARM64 Tarafı](#arm64-tarafı)
-- [x86_64 Tarafı](#x86_64-tarafı)
-- [Sürücüler ve Donanım Desteği](#sürücüler-ve-donanım-desteği)
-- [SMP (Çok Çekirdek)](#smp-çok-çekirdek)
-- [Ağ](#ağ)
-- [A↔B Köprüsü / UCABI](#ab-köprüsü--ucabi)
-- [cc64 Derleyicisi](#cc64-derleyicisi)
-- [Test ve Doğrulama](#test-ve-doğrulama)
-- [Bilinen Eksikler ve Sınırlar](#bilinen-eksikler-ve-sınırlar)
-- [Güvenlik/Lisans Notu](#güvenliklisans-notu)
-- [Lisans](#lisans)
+> **Honest status summary**
+> - Working pieces exist: ARM64 toolchain, x64 kernel, UEFI loaders, FAT16/disk, basic networking/audio, initial SMP, and the ucabi bridge.
+> - It is not a production/daily-use OS.
+> - Most validation runs under QEMU/OVMF; real hardware coverage is limited.
+> - Gaps are not hidden; see [Known Limitations & Gaps](#known-limitations--gaps).
 
 ---
 
-## VancOs Nedir?
+## Table of Contents
 
-VancOs, PDOS’tan esinlenmiş ama farklı hedeflerle ilerleyen bir deneysel OS deposudur:
+- [What Is VancOs?](#what-is-vancos)
+- [Releases](#releases)
+- [Screenshot](#screenshot-qemu-x64)
+- [Architecture](#architecture)
+- [Memory Model and PDOS Heritage](#memory-model-and-pdos-heritage)
+- [Quick Start](#quick-start)
+- [Build Targets](#build-targets)
+- [Repository Layout](#repository-layout)
+- [ARM64 Side](#arm64-side)
+- [x86_64 Side](#x86_64-side)
+- [Drivers & Hardware Support](#drivers--hardware-support)
+- [SMP (Multicore)](#smp-multicore)
+- [Networking](#networking)
+- [A<->B Bridge / UCABI](#ab-bridge--ucabi)
+- [cc64 Compiler](#cc64-compiler)
+- [Testing & Validation](#testing--validation)
+- [Known Limitations & Gaps](#known-limitations--gaps)
+- [Suggested Focus](#suggested-focus)
+- [Security / License Note](#security--license-note)
+- [License](#license)
 
-- **Hibrit yapı:** ARM64 araçları + x86_64 çekirdeği aynı depoda.
-- **İki yayın hedefi:** Sadece ARM veya ARM+x64 Hybrid.
-- **Uzantısız ELF64:** VancOs çalıştırılabilirleri uzantısız ELF64 olarak ele alınır; Windows PE üretimi cc64’ün ayrı `-exe` hedefidir.
-- **Öğrenme odaklı:** Büyük iddialar yerine, çalışan küçük parçalar ve test scriptleri.
-- **Dürüst belgeleme:** “Var” denilen şeyin hangi ortamda doğrulandığı belirtilir.
+---
 
-### PDOS’tan Farkı
+## What Is VancOs?
 
-| Konu | PDOS | VancOs |
+VancOs is inspired by PDOS but moves in a different direction:
+
+- **Hybrid structure:** ARM64 tools + x86_64 kernel in the same repository.
+- **Two release targets:** ARM-only or ARM+x64 Hybrid.
+- **Extensionless ELF64:** VancOs executables are treated as extensionless ELF64; Windows PE output is a separate `cc64 -exe` target.
+- **Learning-focused:** Small working pieces and test scripts instead of big claims.
+- **Honest documentation:** When something is said to work, the environment where it was validated is stated.
+
+### Differences from PDOS
+
+| Area | PDOS | VancOs |
 |---|---|---|
-| Hedef | Tek hedefli klasik dağıtım yaklaşımı | ARM ve Hybrid olmak üzere iki hedef |
-| Çalıştırılabilir biçimi | Klasik `.exe` odaklı kullanım | Uzantısız ELF64; cc64 ayrı PE hedefi |
-| ARM64 tarafı | - | Termux/aarch64 üzerinde yerel `clang`/`ld` ile derleme |
-| x64 tarafı | - | PVH/QEMU ve gerçek OVMF UEFI boot yolu |
-| A↔B iletişimi | - | `ucabi.h` wire ABI + `ucbridge` host shim + `pcomm bridge` |
-| Disk/FS | - | FAT16 okuma/yazma/büyüme/LFN/dizin/silme/defrag test akışları |
-| Kapsam | Genel amaçlı dağıtım mirası | Öğrenme/doğrulama platformu |
+| Target | Classic single-target distribution approach | Two targets: ARM and Hybrid |
+| Executable format | Classic `.exe`-focused usage | Extensionless ELF64; cc64 has a separate PE target |
+| ARM64 side | - | Built natively on Termux/aarch64 with `clang`/`ld` |
+| x64 side | - | PVH/QEMU path and real OVMF UEFI boot path |
+| A<->B communication | - | `ucabi.h` wire ABI + `ucbridge` host shim + `pcomm bridge` |
+| Disk/FS | - | FAT16 read/write/grow/LFN/dir/delete/defrag test flows |
+| Scope | General-purpose distribution heritage | Learning/validation platform |
 
 ---
 
-## Sürümler
+## Releases
 
-VancOs iki hedefle derlenir. Varsayılan hedef **Hybrid**’dir.
+VancOs can be built for two targets. The default target is **Hybrid**.
 
-| Sürüm | Komut | İçerik | Ne zaman seçilmeli? |
+| Release | Command | Contents | When to use |
 |---|---|---|---|
-| **VancOs ARM** | `./build.sh --target arm`<br>`./build-arm.sh` | `bios`, `pcomm`, `uemacs`, `cc64`, `pdas`, `pdld`, SDK `hello`, `bootaa64.efi`, rootfs | ARM64 araç zinciri, AArch64 UEFI denemesi, daha hızlı/odaklı derleme |
-| **VancOs Hybrid** | `./build.sh --target hybrid`<br>`./build-hybrid.sh` | ARM hedefi + x64 `kernel.elf`, `bootx64.efi`, x64-bin, x64-compiler, QEMU/OVMF uyumluluk, ucabi | x64 çekirdek, sürücü, SMP, disk, ağ, ses, OVMF, ABI testleri |
+| **VancOs ARM** | `./build.sh --target arm`<br>`./build-arm.sh` | `bios`, `pcomm`, `uemacs`, `cc64`, `pdas`, `pdld`, SDK `hello`, `bootaa64.efi`, rootfs | ARM64 toolchain, AArch64 UEFI experiments, faster/focused builds |
+| **VancOs Hybrid** | `./build.sh --target hybrid`<br>`./build-hybrid.sh` | ARM target + x64 `kernel.elf`, `bootx64.efi`, x64-bin, x64-compiler, QEMU/OVMF compat, ucabi | x64 kernel, drivers, SMP, disk, networking, audio, OVMF, ABI tests |
 
-### Sürüm Seçim Rehberi
+### Release Selection Guide
 
-- **Sadece araçları/ARM tarafını geliştireceksen:** `arm`.
-- **x64 çekirdeği, sürücü, syscall, SMP, ağ, disk, OVMF testleri yapacaksan:** `hybrid`.
-- **README/test akışlarının tamamını doğrulayacaksan:** `hybrid` + `kernel/compat/test.sh`.
-
----
-
-## Ekran Görüntüsü (QEMU x64)
-
-<p align="center">
-  <img src="docs/assets/vancos-x64-screen.png" alt="VancOs x64 QEMU ekran goruntusu" width="100%">
-</p>
-
-Bu görsel, `qemu-system-x86_64 -kernel kernel/x64/kernel.elf ...` çalıştırması sırasında QEMU monitor `screendump` ile alınmıştır.
-
-- **Ortam:** QEMU x86_64
-- **Çekirdek:** `kernel/x64/kernel.elf`
-- **Anlamı:** Çekirdeğin QEMU’da görsel çıktı üretebildiğini gösterir
-- **Anlamadığı:** Gerçek donanımda aynı davranışın garanti olduğunu göstermez
+- **Only working on ARM tools/side:** `arm`.
+- **Working on x64 kernel, drivers, syscalls, SMP, networking, disk, OVMF:** `hybrid`.
+- **Validating the full README/test flow:** `hybrid` + `kernel/compat/test.sh`.
 
 ---
 
-## Mimari
+## Screenshot (QEMU x64)
 
 <p align="center">
-  <img src="docs/assets/vancos-architecture.png" alt="VancOs mimarisi" width="100%">
+  <img src="docs/assets/vancos-x64-screen.png" alt="VancOs x64 QEMU screenshot" width="100%">
 </p>
 
-### Yüksek Seviye Akış
+This image was captured with QEMU monitor `screendump` during a `qemu-system-x86_64 -kernel kernel/x64/kernel.elf ...` run.
+
+- **Environment:** QEMU x86_64
+- **Kernel:** `kernel/x64/kernel.elf`
+- **What it means:** The kernel can produce visual output in QEMU
+- **What it does not mean:** The same behavior is guaranteed on real hardware
+
+---
+
+## Architecture
+
+<p align="center">
+  <img src="docs/assets/vancos-architecture.png" alt="VancOs architecture" width="100%">
+</p>
+
+### High-Level Flow
 
 ```text
                         +---------------------------+
@@ -112,12 +113,12 @@ Bu görsel, `qemu-system-x86_64 -kernel kernel/x64/kernel.elf ...` çalıştırm
                  +--------------------+--------------------+
                  |                                         |
         +--------v---------+                      +--------v---------+
-        |    ARM64 Tarafı  |                      |   x86_64 Tarafı  |
-        |  (A / araçlar)   |                      |  (B / çekirdek)  |
+        |    ARM64 Side    |                      |   x86_64 Side    |
+        |  (A / tools)     |                      |  (B / kernel)    |
         +--------+---------+                      +--------+---------+
                  |                                         |
       bios/pcomm/uemacs/cc64                    kernel.elf + bootx64.efi
-      pdas/pdld/sdk/bootaa64.efi                 user ELF + sürücüler
+      pdas/pdld/sdk/bootaa64.efi                 user ELF + drivers
                  |                                         |
                  +--------------------+--------------------+
                                       |
@@ -127,58 +128,58 @@ Bu görsel, `qemu-system-x86_64 -kernel kernel/x64/kernel.elf ...` çalıştırm
                              +------------------+
 ```
 
-### Tasarım Prensipleri
+### Design Principles
 
-1. **Küçük doğrulanabilir adımlar:** Büyük refactor yerine hedefli değişiklik + test.
-2. **Ayrık hedefler:** ARM-only derleme, hibrit yükü taşımadan çalışabilsin.
-3. **Ortak ABI:** A ve B aynı syscall numaralarını/wire formatını konuşsun.
-4. **Dürüst sınırlar:** Host shim, gerçek kernel transportu değildir; sürücüler kapsamlı ama tam değil.
+1. **Small, verifiable steps:** Targeted change + test instead of large refactors.
+2. **Separate targets:** ARM-only build should work without carrying hybrid load.
+3. **Shared ABI:** A and B speak the same syscall numbers/wire format.
+4. **Honest boundaries:** The host shim is not real kernel transport; drivers are capable but not complete.
 
 ---
 
-## Bellek Modeli ve PDOS Mirası
+## Memory Model and PDOS Heritage
 
-Bu bölüm, PDOS geçmişinden gelen “küçük bellek modeli” terimini VancOs bağlamında netleştirir.
+This section clarifies the “small memory model” term inherited from PDOS in the VancOs context.
 
-### PDOS/16-bit mirası (küçük bellek modeli)
+### PDOS/16-bit heritage (small memory model)
 
-PDOS ve PDPCLIB, 16-bit x86 dünyasından miras aldığı **memory model** kavramını taşır: `tiny`, `small`, `medium`, `compact`, `large`, `huge` vb. Bu modellerde kod ve veri pointerlarının 16/32-bit far-near davranışı değişir.
+PDOS and PDPCLIB carry the 16-bit x86 **memory model** concept: `tiny`, `small`, `medium`, `compact`, `large`, `huge`, etc. In these models, code/data pointer behavior (16/32-bit far/near) changes.
 
-- **Small memory model (16-bit):** Tipik olarak kod ve veri ayrı segmentlerde tutulur; her biri tek segment içinde 16-bit offset ile erişilir (yaklaşık 64K kod + 64K veri varsayımı). PDOS/PDPCLIB kaynaklarında `tiny/small/medium` ayrımı için segment/pointer varsayımları açıkça görülür.
-- **Tiny/COM benzeri:** Kod+veri+stack aynı segmentte daha sıkı yerleşir.
-- **Large/Huge:** Daha büyük veri/kod için far pointer/segment hesapları gerekir; `exeload.c`, DOS start-up ve bazı makefile’larda bu miras görünür.
+- **Small memory model (16-bit):** Typically code and data are in separate segments; each is accessed with 16-bit offsets within a segment (roughly 64K code + 64K data assumption). PDOS/PDPCLIB sources explicitly show segment/pointer assumptions for `tiny/small/medium`.
+- **Tiny/COM-like:** Code+data+stack are placed more tightly in the same segment.
+- **Large/Huge:** Far pointers/segment calculations are needed for larger code/data; this heritage appears in `exeload.c`, DOS startup, and some makefiles.
 
-Bu miras, VancOs’un kökünde bulunan eski PDPCLIB/BIOS/generic dosyalarında hâlâ görülebilir; **VancOs’un modern x64 çekirdek bellek modeli değildir**.
+This heritage is still visible in old PDPCLIB/BIOS/generic files in the repo root; it is **not the modern VancOs x64 kernel memory model**.
 
-### VancOs x64 çekirdek bellek modeli (güncel)
+### Current VancOs x64 kernel memory model
 
-VancOs x86_64 çekirdeği 16-bit segment memory model kullanmaz; **64-bit long mode + sanal adresleme** kullanır.
+The VancOs x86_64 kernel does not use 16-bit segment memory models; it uses **64-bit long mode + virtual addressing**.
 
-| Katman | Model | Not |
+| Layer | Model | Notes |
 |---|---|---|
-| **x64 kullanıcı süreci** | Süreç başına sanal pencere + ayrı `CR3` | 4 süreç slotu, her biri `0x200000` fiziksel pencere; `vbase` 1MB aralığı |
-| **User stack** | Sabit offset | `USTACK_OFF = 0x7F000` |
-| **User heap (`brk`)** | Basit büyüyen sınır | `HEAP_OFF = 0x10000` başlangıç; gelişmiş VMA yok |
-| **Kernel stack** | Sabit fiziksel top + stride | `KSTACK0_TOP = 0x1D0000`; BSP süreçleri ve AP için ayrık yuvalar |
-| **Kernel heap** | 64 KiB statik `.bss` | `kmalloc/kfree`, 16B hizalama, boundary-tag, first-fit, coalescing, spinlock |
-| **Fiziksel/haritalama** | Basit pencere eşlemesi | Tam VMM/paging yöneticisi değil; mevcut tasarım test odaklı |
+| **x64 user process** | Per-process virtual window + separate `CR3` | 4 process slots, each with a `0x200000` physical window; `vbase` 1MB range |
+| **User stack** | Fixed offset | `USTACK_OFF = 0x7F000` |
+| **User heap (`brk`)** | Simple growing boundary | `HEAP_OFF = 0x10000` start; no advanced VMA |
+| **Kernel stack** | Fixed physical top + stride | `KSTACK0_TOP = 0x1D0000`; separate slots for BSP processes and AP |
+| **Kernel heap** | 64 KiB static `.bss` | `kmalloc/kfree`, 16B alignment, boundary-tag, first-fit, coalescing, spinlock |
+| **Physical/mapping** | Simple window mapping | Not a full VMM/paging manager; current design is test-oriented |
 
-### Neden “küçük bellek modeli” ifadesi kafa karıştırabilir?
+### Why “small memory model” can be confusing
 
-Aynı depoda iki farklı anlam bir arada bulunur:
+The same repository contains two different meanings:
 
-1. **PDOS/16-bit small memory model** — eski x86 segment/pointer modeli (miras).
-2. **VancOs’un küçük/sabit bellek alanları** — 64 KiB kernel heap, 4 süreç slotu, 1MB sanal pencere gibi kasıtlı olarak küçük/sınırlı düzenler.
+1. **PDOS/16-bit small memory model** — old x86 segment/pointer model (heritage).
+2. **VancOs small/fixed memory layout** — intentionally small/fixed layouts like 64 KiB kernel heap, 4 process slots, 1MB virtual window.
 
-VancOs dokümanlarında “küçük bellek modeli” denince, 16-bit far/near segment modeli kastedilmiyorsa bunun **“küçük/sabit bellek düzeni”** olarak okunması gerekir.
+In VancOs docs, if “small memory model” does not mean the 16-bit far/near segment model, it should be read as **“small/fixed memory layout”**.
 
 ---
 
-## Hızlı Başlangıç
+## Quick Start
 
-### 1) Gereksinimler
+### 1) Requirements
 
-Tipik Termux/aarch64 geliştirme ortamında:
+Typical Termux/aarch64 development environment:
 
 - `clang`
 - `ld.lld` / `lld`
@@ -186,55 +187,55 @@ Tipik Termux/aarch64 geliştirme ortamında:
 - `python3`
 - `git`
 
-Hibrit/x64 testleri için:
+For hybrid/x64 tests:
 
 - `qemu-system-x86_64`
-- OVMF firmware dosyaları (scriptler bilinen konumlarda arar)
-- `mtools` (FAT16 imaj/disk testleri için faydalı)
-- `llvm-readelf` / `readelf` / `objdump` gibi araçlar (debug/inceleme)
+- OVMF firmware files (scripts look in known locations)
+- `mtools` (useful for FAT16 image/disk tests)
+- `llvm-readelf` / `readelf` / `objdump` (debug/inspection)
 
-> Not: `qemu-system-aarch64` bu cihazda yoksa AArch64 OVMF testleri atlanır/çalıştırılamaz.
+> Note: If `qemu-system-aarch64` is missing on this device, AArch64 OVMF tests cannot be run.
 
-### 2) Derleme
+### 2) Build
 
 ```sh
-# Varsayılan: Hybrid
+# Default: Hybrid
 ./build.sh
 
-# Sadece ARM
+# ARM only
 ./build.sh --target arm
 
-# Sadece Hybrid
+# Hybrid only
 ./build.sh --target hybrid
 
-# Yardım
+# Help
 ./build.sh --help
 ```
 
-Kısa wrapper’lar:
+Short wrappers:
 
 ```sh
 ./build-arm.sh
 ./build-hybrid.sh
 ```
 
-### 3) Temel Testler
+### 3) Basic Tests
 
 ```sh
-# UEFI dosya/boot bileşenleri
+# UEFI image/boot components
 ./boot/test.sh
 
-# Rootfs araçları, cc64, pdas/pdld, ucabi, ARM64 testleri
+# Rootfs tools, cc64, pdas/pdld, ucabi, ARM64 tests
 ./rootfs/test.sh
 
-# x64 çekirdek + OVMF + sürücüler + SMP + ağ + ses + ucabi
+# x64 kernel + OVMF + drivers + SMP + networking + audio + ucabi
 ./kernel/compat/test.sh
 ```
 
-### 4) Yararlı Tekil Testler
+### 4) Useful Individual Tests
 
 ```sh
-# Gerçek OVMF boot
+# Real OVMF boot
 ./kernel/compat/ovmf.sh
 
 # OVMF GOP/VNC
@@ -258,265 +259,265 @@ Kısa wrapper’lar:
 
 ---
 
-## Build Hedefleri
+## Build Targets
 
-### `arm` hedefi ne yapar?
+### What does the `arm` target do?
 
-`build.sh --target arm` ARM tarafını derler ve rootfs’e koyar:
+`build.sh --target arm` builds the ARM side and puts outputs into rootfs:
 
-- `pdpclib` derlenir
-- `pcomm`, `bios`, `uemacs`, `cc64` derlenir
-- `pdas`, `pdld` (varsa `makefile.native`) derlenir
-- SDK `hello` derlenir
-- `boot/build.sh` ile `bootaa64.efi` üretilir
-- rootfs içine `bios`, `pcomm`, `hello`, `uefi/bootaa64.efi` kopyalanır
+- builds `pdpclib`
+- builds `pcomm`, `bios`, `uemacs`, `cc64`
+- builds `pdas`, `pdld` (if `makefile.native` exists)
+- builds SDK `hello`
+- produces `bootaa64.efi` via `boot/build.sh`
+- copies `bios`, `pcomm`, `hello`, `uefi/bootaa64.efi` into rootfs
 
-**Atlananlar:** `kernel/x64-bin`, `kernel/x64-compiler`, `kernel/x64`, x64 uyumluluk test akışları.
+**Skipped:** `kernel/x64-bin`, `kernel/x64-compiler`, `kernel/x64`, x64 compatibility test flow.
 
-### `hybrid` hedefi ne yapar?
+### What does the `hybrid` target do?
 
-`arm` adımlarına ek olarak:
+In addition to `arm` steps:
 
 - `kernel/x64-bin/build.sh`
-- `compat/` + `kernel/compat/` dosyalarını `rootfs/compat` altına hazırlar
+- prepares `compat/` + `kernel/compat/` under `rootfs/compat`
 - `kernel/x64-compiler/build.sh`
-- `kernel/x64/build.sh` ve `kernel/x64/efi_build.sh`
-- `bootaa64.efi`, `bootx64.efi`, `kernel.elf` rootfs/efi içine yerleştirilir
-- `kernel/compat/uefi.sh` ile ikiz UEFI/çekirdek doğrulaması yapılır
+- `kernel/x64/build.sh` and `kernel/x64/efi_build.sh`
+- places `bootaa64.efi`, `bootx64.efi`, `kernel.elf` into rootfs/efi
+- runs `kernel/compat/uefi.sh` for twin UEFI/kernel validation
 
-### Build Çıktıları (önemli)
+### Important Build Outputs
 
-| Çıktı | Konum | Açıklama |
+| Output | Location | Description |
 |---|---|---|
-| `bootaa64.efi` | `boot/` | AArch64 UEFI uygulaması |
-| `bootx64.efi` | `kernel/x64/` | x86_64 UEFI uygulaması |
-| `kernel.elf` | `kernel/x64/` | x64 çekirdeği (ELF64) |
-| `bios` | `generic/` / `rootfs/` | ARM64 BIOS bileşeni |
-| `pcomm` | `generic/` / `rootfs/` | Komut işleyici |
-| `cc64` | `cc64/` | C derleyicisi |
-| `rootfs/` | repo kökü | Derleme çıktılarının çalışma alanı |
+| `bootaa64.efi` | `boot/` | AArch64 UEFI application |
+| `bootx64.efi` | `kernel/x64/` | x86_64 UEFI application |
+| `kernel.elf` | `kernel/x64/` | x64 kernel (ELF64) |
+| `bios` | `generic/` / `rootfs/` | ARM64 BIOS component |
+| `pcomm` | `generic/` / `rootfs/` | Command processor |
+| `cc64` | `cc64/` | C compiler |
+| `rootfs/` | repo root | Build output / test working area |
 
 ---
 
-## Depo Düzeni
+## Repository Layout
 
-| Yol | Ne var? |
+| Path | What’s inside |
 |---|---|
 | `boot/` | AArch64 UEFI loader (`efi_main.c`, `elf64.c`, `elf_jump.S`) |
-| `kernel/x64/` | x64 çekirdek, sürücüler, user programları, linker script, disk araçları |
-| `kernel/x64-bin/` | Basit x64 binary/örnekleri |
-| `kernel/x64-compiler/` | ARM üzerinde x64 derleyici aracı/demosu |
-| `kernel/compat/` | QEMU/OVMF/VNC/SMP/disk/net/audio test scriptleri |
-| `compat/` | UCABI wire formatı, bridge, testler |
-| `cc64/` | cc64 derleyicisi ve backend kodu |
-| `generic/` | `bios`, `pcomm` gibi temel araçlar |
+| `kernel/x64/` | x64 kernel, drivers, user programs, linker script, disk tools |
+| `kernel/x64-bin/` | Simple x64 binaries/examples |
+| `kernel/x64-compiler/` | x64 compiler tool/demo running on ARM |
+| `kernel/compat/` | QEMU/OVMF/VNC/SMP/disk/net/audio test scripts |
+| `compat/` | UCABI wire format, bridge, tests |
+| `cc64/` | cc64 compiler and backend code |
+| `generic/` | Core tools like `bios`, `pcomm` |
 | `memacs/` | `uemacs` |
-| `pdas/` | assembler |
-| `pdld/` | linker |
-| `pdpclib/` | C runtime/kütüphane |
-| `sdk/` | örnek uygulama/SDK |
-| `rootfs/` | build çıktıları ve test kökü |
-| `docs/assets/` | README görselleri |
+| `pdas/` | Assembler |
+| `pdld/` | Linker |
+| `pdpclib/` | C runtime/library |
+| `sdk/` | Example app/SDK |
+| `rootfs/` | Build outputs and test root |
+| `docs/assets/` | README images |
 
 ---
 
-## ARM64 Tarafı
+## ARM64 Side
 
-ARM64 tarafı, VancOs’un yerel araç zinciri ve AArch64 UEFI giriş noktasıdır.
+The ARM64 side is VancOs’s native toolchain and AArch64 UEFI entry point.
 
-### Ana Bileşenler
+### Main Components
 
-| Bileşen | Rolü | Durum |
+| Component | Role | Status |
 |---|---|---|
-| `bios` | Temel BIOS/çalışma ortamı bileşeni | Build/test akışında mevcut |
-| `pcomm` | Komut işleyici; `bridge` komutu ile ucabi | Build/test akışında mevcut |
-| `uemacs` | Metin editörü | Build/test akışında mevcut |
-| `cc64` | C derleyicisi (`-arm64` dahil) | Build/test akışında mevcut; bazı backend sınırları var |
-| `pdas` | Assembler | Build akışında mevcut |
-| `pdld` | Linker | Build akışında mevcut |
-| SDK `hello` | Örnek uygulama | Build akışında mevcut |
+| `bios` | Basic BIOS/runtime environment component | Present in build/test flow |
+| `pcomm` | Command processor; can run ucabi via `bridge` | Present in build/test flow |
+| `uemacs` | Text editor | Present in build/test flow |
+| `cc64` | C compiler (including `-arm64`) | Present in build/test flow; some backend limits |
+| `pdas` | Assembler | Present in build flow |
+| `pdld` | Linker | Present in build flow |
+| SDK `hello` | Example application | Present in build flow |
 
 ### AArch64 UEFI Boot
 
-`boot/bootaa64.efi` bir PE/COFF AArch64 UEFI uygulamasıdır.
+`boot/bootaa64.efi` is a PE/COFF AArch64 UEFI application.
 
-- Ortak kaynak: `boot/efi_main.c`
-- Makine: AArch64/UEFI akışı
-- Amaç: ESP/FAT içinden `\bios` (uzantısız ELF) yüklemek
-- Hedef dosya adı `UCA_BOOT_FILE` ile seçilir
+- Shared source: `boot/efi_main.c`
+- Machine: AArch64/UEFI flow
+- Purpose: Load `\bios` (extensionless ELF) from ESP/FAT
+- Target filename is selected by `UCA_BOOT_FILE`
 
-`kernel/x64/efi_main.c` aynı ortak loader’ı `\kernel` ve x86_64 makinesi için kullanır.
+`kernel/x64/efi_main.c` uses the same shared loader for `\kernel` and x86_64 machine.
 
-### ARM-only Hedefin Sınırı
+### Limitation of ARM-only Target
 
-ARM-only hedef, x64 çekirdek/sürücü/OVMF/ucabi testlerini bilerek dışarıda bırakır. Bu bir eksik değil, hedef ayrımıdır. Hibrit özelliklere ihtiyaç varsa `hybrid` seçilmelidir.
+The ARM-only target intentionally skips x64 kernel/driver/OVMF/ucabi test flows. This is not a bug; it is target separation. Use `hybrid` if you need hybrid features.
 
 ---
 
-## x86_64 Tarafı
+## x86_64 Side
 
-x86_64 tarafı, VancOs’un “B” çekirdeği ve deneysel OS çekirdeğidir. Çekirdek kaynakları `kernel/x64/` altındadır.
+The x86_64 side is VancOs’s “B” kernel and experimental OS kernel. Kernel sources are under `kernel/x64/`.
 
-### Boot Yolları
+### Boot Paths
 
-| Yol | Nasıl? | Nerede doğrulandı? |
+| Path | How | Where validated |
 |---|---|---|
-| **PVH / Direct kernel** | `qemu-system-x86_64 -kernel kernel/x64/kernel.elf ...` | `kernel/compat/x64*` testleri |
-| **UEFI / OVMF** | `bootx64.efi` ESP’ten `\kernel` ELF’ini yükler, GOP bilgisi aktarır | `kernel/compat/ovmf.sh`, `ovmfvnc.sh` |
+| **PVH / Direct kernel** | `qemu-system-x86_64 -kernel kernel/x64/kernel.elf ...` | `kernel/compat/x64*` tests |
+| **UEFI / OVMF** | `bootx64.efi` loads `\kernel` ELF from ESP, passes GOP info | `kernel/compat/ovmf.sh`, `ovmfvnc.sh` |
 
-### Bellek ve Çalışma Modeli (özet)
+### Memory and Runtime Model (summary)
 
-`kernel/x64/kernel.c` içindeki temel sabitler:
+Key constants from `kernel/x64/kernel.c`:
 
-| Alan | Değer/Anlam |
+| Area | Value/Meaning |
 |---|---|
 | User region | `0x400000 .. 0x800000` |
-| Process slot | 4 user süreç |
-| User page span | süreç başına `0x200000` fiziksel pencere |
+| Process slots | 4 user processes |
+| User page span | `0x200000` physical window per process |
 | User stack offset | `USTACK_OFF = 0x7F000` |
-| Heap başlangıcı (`brk`) | `HEAP_OFF = 0x10000` |
-| Kernel stack base | `KSTACK0_TOP = 0x1D0000` (BSS çakışmasından kaçınmak için düzenlenmiş) |
+| Heap start (`brk`) | `HEAP_OFF = 0x10000` |
+| Kernel stack base | `KSTACK0_TOP = 0x1D0000` (arranged to avoid BSS collision) |
 
 ### Kernel Heap
 
-- 64 KiB sabit `.bss` alanı
-- 16 bayt hizalı `kmalloc/kfree`
+- 64 KiB fixed `.bss` area
+- 16-byte aligned `kmalloc/kfree`
 - Boundary-tag + first-fit + coalescing
-- Basit spinlock
+- Simple spinlock
 - Boot self-test: `HEAP OK: kmalloc/kfree reuse`
 
-Bu, gelişmiş bir sanal bellek yöneticisi değildir; küçük çekirdek içi tahsisler için tasarlanmıştır.
+This is not an advanced virtual memory manager; it is designed for small in-kernel allocations.
 
-### Süreç ve İzolasyon
+### Process and Isolation
 
-- ELF64 user program yükleme
-- Süreç başına `CR3`/sanal pencere
+- ELF64 user program loading
+- Per-process `CR3`/virtual window
 - `fork`, `exec`, `wait`, `brk`
-- PIE ASLR (sanal taban slotları)
-- Kullanıcı `#PF` hatasında süreç sonlandırma (çekirdek panik yerine izolasyon)
-- `exit` yolunda fd/sock temizliği ve wait eden süreci uyandırma
+- PIE ASLR (virtual base slots)
+- User `#PF` causes process termination (isolation instead of kernel panic)
+- `exit` path closes fd/sock and wakes waiters
 
-> Bellek notu: user penceresi exit sırasında agresif `kmemzero` ile temizlenmez; bu yol CR3/map hassasiyeti nedeniyle güvenli minimuma çekildi. Temizlik/yeniden kullanım sonraki exec/load akışına bırakılır.
+> Memory note: the user window is not aggressively `kmemzero`’d during exit because that path was sensitive to CR3/mapping. Cleanup/reuse is left to the next exec/load flow.
 
-### Syscall Tablosu (x64 çekirdeği)
+### Syscall Table (x64 kernel)
 
-Numaralar `compat/ucabi.h` ile paylaşılır. Tüm numaralar her CPU bağlamında aynı kapsamda değildir.
+Numbers are shared with `compat/ucabi.h`. Not every number has the same scope in every CPU context.
 
-| No | Syscall | BSP x64 çekirdek | AP | Not |
+| No | Syscall | BSP x64 kernel | AP | Notes |
 |---:|---|---:|---:|---|
-| 1 | `write` | Var | Var | stdout/stderr serial+ekran; fd/socket yazımı |
-| 3 | `getpid` | Var | Var | AP özel slot kimliği döner |
-| 4 | `gettick` | Var | Var | BSP tick / AP IPI tick |
-| 5 | `brk` | Var | Sınırlı/Red | Basit heap büyütme |
-| 6 | `fork` | Var | Red | User süreç fork |
-| 7 | `exec` | Var | Red | RAM fs veya FAT16’dan ELF |
-| 8 | `wait` | Var | Red | Çocuk çıkış kodu |
-| 9 | `open` | Var | Red | RAM fs/disk |
-| 10 | `read` | Var | Red | Dosya/socket |
-| 11 | `close` | Var | Red | fd/socket |
-| 12 | `lseek` | Var | Red | Basit seek |
-| 13 | `create` | Var | Red | FAT16 yeni dosya |
-| 14 | `screen_write` | Var | Var | VGA text |
-| 15 | `screen_clear` | Var | Var | VGA clear |
-| 16 | `screen_color` | Var | Var | VGA attr |
-| 17 | `beep` | Var | Var | PC speaker |
-| 18 | `mouse_read` | Var | Red | PS/2 mouse |
-| 19 | `mkdir` | Var | Red | FAT16 dizin |
-| 20 | `unlink` | Var | Red | FAT16 sil |
-| 21 | `rmdir` | Var | Red | FAT16 boş dizin sil |
-| 22 | `defrag` | Var | Red | Basit FAT16 defrag |
-| 23-28 | `shm/ipc` | Çekirdekte yok | Red | ucabi/bridge host shim tarafında modellenir |
-| 29 | `socket` | Var | Red | AF_INET/SOCK_STREAM |
-| 30 | `connect` | Var | Red | TCP connect |
-| 31 | `send` | Var | Red | TCP send |
-| 32 | `recv` | Var | Red | TCP recv |
-| 60 | `exit` | Var | Var | Süreç/AP çıkışı |
-| 240 | `ping` | Bridge/ABI | - | ucabi test/bridge semantiği |
+| 1 | `write` | Yes | Yes | stdout/stderr serial+screen; fd/socket writes |
+| 3 | `getpid` | Yes | Yes | AP returns its special slot identity |
+| 4 | `gettick` | Yes | Yes | BSP tick / AP IPI tick |
+| 5 | `brk` | Yes | Limited/No | Simple heap growth |
+| 6 | `fork` | Yes | No | User process fork |
+| 7 | `exec` | Yes | No | ELF from RAM fs or FAT16 |
+| 8 | `wait` | Yes | No | Child exit code |
+| 9 | `open` | Yes | No | RAM fs/disk |
+| 10 | `read` | Yes | No | File/socket |
+| 11 | `close` | Yes | No | fd/socket |
+| 12 | `lseek` | Yes | No | Simple seek |
+| 13 | `create` | Yes | No | New FAT16 file |
+| 14 | `screen_write` | Yes | Yes | VGA text |
+| 15 | `screen_clear` | Yes | Yes | VGA clear |
+| 16 | `screen_color` | Yes | Yes | VGA attr |
+| 17 | `beep` | Yes | Yes | PC speaker |
+| 18 | `mouse_read` | Yes | No | PS/2 mouse |
+| 19 | `mkdir` | Yes | No | FAT16 dir |
+| 20 | `unlink` | Yes | No | FAT16 delete |
+| 21 | `rmdir` | Yes | No | FAT16 empty dir delete |
+| 22 | `defrag` | Yes | No | Simple FAT16 defrag |
+| 23-28 | `shm/ipc` | Not in kernel | No | Modeled in ucabi/bridge host shim |
+| 29 | `socket` | Yes | No | AF_INET/SOCK_STREAM |
+| 30 | `connect` | Yes | No | TCP connect |
+| 31 | `send` | Yes | No | TCP send |
+| 32 | `recv` | Yes | No | TCP recv |
+| 60 | `exit` | Yes | Yes | Process/AP exit |
+| 240 | `ping` | Bridge/ABI | - | ucabi test/bridge semantics |
 
-> “Var” satırları, ilgili testlerin geçtiği kapsam için geçerlidir; genel amaçlı tam POSIX/Windows semantiği anlamına gelmez.
+> “Yes” rows apply to the scenarios covered by passing tests; they do not imply full POSIX/Windows semantics.
 
 ---
 
-## Sürücüler ve Donanım Desteği
+## Drivers & Hardware Support
 
-| Bileşen | Durum | Kapsam | Sınır |
+| Component | Status | Scope | Limit |
 |---|---|---|---|
-| **VGA text** | Çalışıyor | 80x25, kaydırma, imleç, renk attr | Grafik UI değil |
-| **UEFI GOP framebuffer** | Kısmi | 1024x768x32, 8x16 bitmap metin çizimi, pixel readback | Tam font atlası, pencere yöneticisi, compositing yok |
-| **PS/2 klavye** | Çalışıyor | TR-Q, UTF-8 Türkçe karakterler, VNC keysym uyumu | Tüm klavye düzenleri yok |
-| **PS/2 fare** | Çalışıyor | Paket okuma, ters video imleç | Gelişmiş gesture/scroll protokolleri yok |
-| **PC speaker** | Çalışıyor | `beep(freq,ms)` | Basit ton |
-| **SB16** | Kısmi | DSP, ISA DMA5, 16-bit PCM, IRQ5 ack | Kayıt, mixer, stereo, DSP efektleri yok |
-| **ATA PIO + FAT16** | Çalışıyor | open/create/read/write/close/lseek, büyüme, LFN, mkdir/unlink/rmdir/defrag | Modern FS/journaling değil |
-| **PCI + NE2000** | Kısmi | PCI tarama, NE2000 ISA, ARP/IPv4/UDP, tek TCP client | Tek kart/tek akış varsayımları |
-| **USB** | Yok | - | Sürücü yok |
+| **VGA text** | Working | 80x25, scrolling, cursor, color attr | Not a graphical UI |
+| **UEFI GOP framebuffer** | Partial | 1024x768x32, 8x16 bitmap text drawing, pixel readback | No full font atlas, window manager, compositing |
+| **PS/2 keyboard** | Working | TR-Q, UTF-8 Turkish chars, VNC keysym compatibility | Not all layouts |
+| **PS/2 mouse** | Working | Packet read, reverse-video cursor | No advanced gesture/scroll protocols |
+| **PC speaker** | Working | `beep(freq,ms)` | Simple tone |
+| **SB16** | Partial | DSP, ISA DMA5, 16-bit PCM, IRQ5 ack | No recording, mixer, stereo, DSP effects |
+| **ATA PIO + FAT16** | Working | open/create/read/write/close/lseek, grow, LFN, mkdir/unlink/rmdir/defrag | Not a modern FS/journaling |
+| **PCI + NE2000** | Partial | PCI scan, NE2000 ISA, ARP/IPv4/UDP, single TCP client | Single card/single flow assumptions |
+| **USB** | Missing | - | No driver |
 
 ---
 
-## SMP (Çok Çekirdek)
+## SMP (Multicore)
 
-SMP desteği “deneysel ama doğrulanmış başlangıç” seviyesindedir.
+SMP support is at an “experimental but validated start” level.
 
-### Ne çalışıyor?
+### What works
 
-- BSP, LAPIC INIT/SIPI ile AP’yi başlatır.
-- AP: 16-bit → 32-bit → 64-bit trampoline.
-- AP’nin kendi GDT/TSS/IDT/syscall MSR/CR3 yapısı var.
-- AP ring3’te `aphello` çalıştırır.
-- AP syscall kapsamı: `write/getpid/gettick/exit` + `screen_write/screen_clear/screen_color/beep`.
-- BSP IPI tick sayacı ve AP kullanıcı çıkışı `kernel/compat/x64ap.sh` ile doğrulanır.
+- BSP starts AP with LAPIC INIT/SIPI.
+- AP: 16-bit -> 32-bit -> 64-bit trampoline.
+- AP has its own GDT/TSS/IDT/syscall MSR/CR3 structure.
+- AP runs `aphello` in ring3.
+- AP syscall scope: `write/getpid/gettick/exit` + `screen_write/screen_clear/screen_color/beep`.
+- BSP IPI tick counter and AP user exit are validated by `kernel/compat/x64ap.sh`.
 
-### Bilinçli Sınırlar
+### Intentional limits
 
-- AP’de disk/FAT16, ağ, fork/exec/wait/brk yok.
-- AP, BSP zamanlayıcısına tam entegre genel amaçlı scheduler değil.
-- LAPIC timer bu QEMU ortamında güvenilir ateşlenmediği için tick BSP IPI ile gelir.
-- Bu, “tam SMP OS” iddiası değildir.
+- No disk/FAT16, networking, fork/exec/wait/brk on AP.
+- AP is not a fully integrated general-purpose scheduler like BSP.
+- LAPIC timer did not reliably fire in this QEMU environment, so ticks come from BSP IPI.
+- This is not a “full SMP OS” claim.
 
 ---
 
-## Ağ
+## Networking
 
-x64 ağ yığını küçük ve test odaklıdır.
+The x64 network stack is small and test-oriented.
 
-### Desteklenenler
+### Supported
 
-- PCI config taraması
+- PCI config scan
 - NE2000 ISA (`0x300`)
 - ARP
 - IPv4
 - UDP
-- Tek oturumluk TCP istemcisi
+- Single-session TCP client
 - Socket syscall ABI: `socket`, `connect`, `send`, `recv`, `close`
 
-### Test Edilen Senaryo
+### Validated scenario
 
 `kernel/compat/x64net.sh`:
 
 - QEMU socket netdev
-- ARP isteği/yanıtı
+- ARP request/response
 - UDP ping/pong
 - TCP connect/echo
 
-### Eksikler
+### Missing
 
 - DHCP
 - DNS
-- TCP sunucusu
+- TCP server
 - Retransmit/windowing
-- Çoklu soket/eşzamanlı bağlantı yönetimi
-- Gerçek NIC çeşitliliği
-- VNC’nin OS içinden sunulması (mevcut VNC QEMU tarafındadır)
+- Multiple sockets/concurrent connection management
+- Real NIC variety
+- OS-internal VNC server (current VNC is on the QEMU side)
 
 ---
 
-## A↔B Köprüsü / UCABI
+## A<->B Bridge / UCABI
 
-`compat/ucabi.h` ve `compat/ucbridge.c`, ARM64 araçları ile x64 tarafı arasında ortak syscall/wire sözleşmesi sağlar.
+`compat/ucabi.h` and `compat/ucbridge.c` provide a shared syscall/wire contract between ARM64 tools and the x64 side.
 
-### Wire Formatı
+### Wire Format
 
-| Yapı | Boyut | Alanlar |
+| Structure | Size | Fields |
 |---|---:|---|
 | `ucabi_req` | 48 B | `magic`, `version`, `op`, `flags`, `seq`, `arg1..arg4`, `len`, `crc32`, `reserved` |
 | `ucabi_resp` | 24 B | `magic`, `version`, `op`, `flags`, `seq`, `status`, `len`, `crc32`, `reserved` |
@@ -524,155 +525,173 @@ x64 ağ yığını küçük ve test odaklıdır.
 - Little-endian
 - `magic = 'UCAB'`
 - `version = 2`
-- CRC32 kontrolü
-- Monoton `seq` kontrolü
+- CRC32 check
+- Monotonic `seq` check
 
-### Köprü Ne Yapıyor?
+### What the bridge does
 
-`ucbridge` bir **host shim**’dir:
+`ucbridge` is a **host shim**:
 
-- stdin/stdout: 48/24 baytlık frame + payload
-- stderr: tanılama
-- `pcomm bridge` içinden kullanılabilir
+- stdin/stdout: 48/24-byte frames + payload
+- stderr: diagnostics
+- can be used from `pcomm bridge`
 
-Modellenenler:
+Modeled:
 
-- Sanal `fork` / `exec(name,len,pid)` / `wait(pid)` / `exit(code,pid)`
-- Bridge fd tablosu (0/1/2 host geçişi; dosya fd’leri bridge’a ait)
+- Virtual `fork` / `exec(name,len,pid)` / `wait(pid)` / `exit(code,pid)`
+- Bridge fd table (0/1/2 host passthrough; file fds owned by bridge)
 - SHM: `shm_create/write/read/destroy`
-- IPC: `ipc_send/recv` + `to/from` filtreleri
-- Dosya işlemleri: host dosya sistemi üzerinden
+- IPC: `ipc_send/recv` + `to/from` filters
+- File operations: through host filesystem
 
-### Köprü Ne Değil?
+### What the bridge is not
 
-- Gerçek B-kernel transportu değil
-- Gerçek context switch/scheduler değil
-- Gerçek kernel fd/pid ad alanı değil
-- Gerçek paylaşımlı bellek/IPC çekirdek nesnesi değil
+- Not real B-kernel transport
+- Not real context switch/scheduler
+- Not real kernel fd/pid namespace
+- Not real shared-memory/IPC kernel objects
 
-Bu ayrım önemlidir: ucabi, protokol/araç entegrasyonu içindir; “iki çekirdek aynı anda tam entegre koşuyor” kanıtı değildir.
-
----
-
-## cc64 Derleyicisi
-
-`cc64/`, VancOs içinde kullanılan C derleyicisidir. Bazı parçaları generated C olduğundan büyük kalıcı değişiklikler dikkatle yapılmalıdır.
-
-### Desteklenen/Doğrulanan Yönler
-
-- Yerel derleme ve rootfs test akışı
-- `-arm64 -s`: AArch64 assembly üretimi
-- Scalar FP, sabit tablosu, int↔float dönüşümleri (ARM64 backend kapsamında)
-- PE32+ import tablosu ve hesaplanan import directory size
-- Bilinmeyen import: fatal yerine uyarı + `kernel32.dll` fallback
-- `-arm64` ile `-exe/-obj/-c/-run` bayrak sırasından bağımsız reddedilir
-- Win64 callback/x64 float kod üretimi assembly/import düzeyinde test edilir
-
-### Sınırlar
-
-- `cc64.c` generated: büyük yapı değişiklikleri upstream kaynak gerektirebilir.
-- Win64 callback ABI tam değil: XMM6-15, rbp korunumu, global stack/taşma, thread-safety eksikleri.
-- ARM64: sabit frame varsayımları, NaN float koşulları, NEON/SIMD yok.
-- Gerçek Windows’ta PE/DLL/callback çalıştırma bu Termux/QEMU ortamında doğrulanmadı.
+This distinction matters: ucabi is for protocol/tool integration; it is not proof that “two kernels are fully integrated and running together”.
 
 ---
 
-## Test ve Doğrulama
+## cc64 Compiler
 
-### Ana Test Komutları
+`cc64/` is the C compiler used in VancOs. Some parts are generated C, so large permanent changes should be made carefully.
 
-| Komut | Kapsam | Bağımlılık |
+### Supported/Validated Areas
+
+- Native build and rootfs test flow
+- `-arm64 -s`: AArch64 assembly generation
+- Scalar FP, constant tables, int<->float conversions (within ARM64 backend scope)
+- PE32+ import table and calculated import directory size
+- Unknown import: warning + `kernel32.dll` fallback instead of fatal
+- `-arm64` with `-exe/-obj/-run/-c` is rejected independently of flag order
+- Win64 callback/x64 float code generation is tested at assembly/import level
+
+### Limits
+
+- `cc64.c` is generated: large structural fixes may require upstream source.
+- Win64 callback ABI is incomplete: XMM6-15, rbp preservation, global stack/overflow, thread-safety limits.
+- ARM64: fixed frame assumptions, NaN float conditions, no NEON/SIMD.
+- PE/DLL/callback execution on real Windows was not validated in this Termux/QEMU environment.
+
+---
+
+## Testing & Validation
+
+### Main Test Commands
+
+| Command | Scope | Dependency |
 |---|---|---|
-| `./build.sh --target arm` | ARM-only derleme | clang/make/binutils |
-| `./build.sh --target hybrid` | Tam hibrit derleme | + x64/QEMU araçları |
-| `./boot/test.sh` | UEFI imaj/bileşen testi | build çıktıları |
-| `./rootfs/test.sh` | rootfs araçları, cc64, ARM64 backend, ucabi | build çıktıları |
-| `./kernel/compat/test.sh` | x64 kernel, OVMF, GOP, SMP, VNC, disk, net, ses, ucabi | QEMU/OVMF |
+| `./build.sh --target arm` | ARM-only build | clang/make/binutils |
+| `./build.sh --target hybrid` | Full hybrid build | + x64/QEMU tools |
+| `./boot/test.sh` | UEFI image/component test | build outputs |
+| `./rootfs/test.sh` | rootfs tools, cc64, ARM64 backend, ucabi | build outputs |
+| `./kernel/compat/test.sh` | x64 kernel, OVMF, GOP, SMP, VNC, disk, net, audio, ucabi | QEMU/OVMF |
 
-### Compat Test Matrisi
+### Compat Test Matrix
 
-| Script | Odak |
+| Script | Focus |
 |---|---|
-| `kernel/compat/uefi.sh` | A/B UEFI/çekirdek ikiz doğrulama |
-| `kernel/compat/ovmf.sh` | Gerçek OVMF UEFI boot |
+| `kernel/compat/uefi.sh` | A/B UEFI/kernel twin validation |
+| `kernel/compat/ovmf.sh` | Real OVMF UEFI boot |
 | `kernel/compat/ovmfvnc.sh` | GOP framebuffer/VNC readback |
-| `kernel/compat/x64run.sh` | x64 user-mode çalıştırma |
+| `kernel/compat/x64run.sh` | x64 user-mode execution |
 | `kernel/compat/x64longboot.sh` | PVH -> long mode ELF boot |
 | `kernel/compat/x64ap.sh` | SMP AP ring3 + IPI |
-| `kernel/compat/x64vnc.sh` | QEMU VNC ekran/klavye/fare |
+| `kernel/compat/x64vnc.sh` | QEMU VNC screen/keyboard/mouse |
 | `kernel/compat/x64diskboot.sh` | ATA PIO + FAT16 |
 | `kernel/compat/x64net.sh` | PCI/NE2000 + ARP/IPv4/UDP/TCP socket |
 | `kernel/compat/x64audio.sh` | SB16 DSP + DMA5 + IRQ5 |
-| `compat/ucabi.sh` | UCABI wire/protokol/bridge/numara uyumu |
+| `compat/ucabi.sh` | UCABI wire/protocol/bridge/numbering compatibility |
 
-### Doğrulama Yorumu
+### Validation Interpretation
 
-- “Test geçti” = o scriptin kapsadığı senaryo geçti.
-- “Gerçek donanımda çalışır” anlamına gelmez.
-- “Tam sürücü desteği var” anlamına gelmez.
-- VancOs README’si bu ayrımı özellikle korur.
+- “Test passed” = the scenario covered by that script passed.
+- It does not mean “works on real hardware”.
+- It does not mean “full driver support exists”.
+- VancOs README intentionally keeps this distinction.
 
 ---
 
-## Bilinen Eksikler ve Sınırlar
+## Known Limitations & Gaps
 
-Bu liste bilerek ayrıntılıdır.
+This list is intentionally detailed.
 
-### Donanım/Boot
+### Hardware / Boot
 
-- Gerçek donanım testi yok. x64 OVMF QEMU’da doğrulandı; AArch64 OVMF bu cihazda `qemu-system-aarch64` yokluğu nedeniyle çalıştırılamadı.
-- AArch64 `bootaa64.efi` tam bir ARM64 çekirdeği boot etmiyor; `\bios` ELF yolunu hedefleyen daha küçük bir akış var.
-- UEFI GOP temel metin var; tam grafik yığını yok.
+- **No real hardware testing.** x64 OVMF was validated in QEMU; AArch64 OVMF could not be run on this device because `qemu-system-aarch64` is missing.
+- **AArch64 UEFI kernel boot is incomplete.** `bootaa64.efi` targets a small BIOS/ELF payload flow; full ARM64 kernel boot via UEFI is not present.
+- **Graphics are basic.** GOP has 8x16 bitmap text; no full font atlas, window manager, or compositing.
 
-### Çekirdek/Bellek/SMP
+### Kernel / Memory / SMP
 
-- AP syscall kapsamı sınırlı; disk/net/fork/exec/wait/brk AP’de yok.
-- AP zamanlayıcısı BSP’nin genel scheduler’ı gibi tam entegre değil.
-- LAPIC timer yerine BSP IPI tick’i kullanılıyor (QEMU gözlemi).
-- Kernel heap 64 KiB sabit; gelişmiş VMM/VMA/ayrı user heap yönetimi yok.
-- Exit temizliği güvenli minimumda; tam kaynak ömrü yönetimi değil.
+- **AP syscall scope is limited.** No disk/FAT16, networking, fork/exec/wait/brk on AP.
+- **AP scheduler is not fully integrated.** AP is not a general-purpose BSP-equivalent scheduler.
+- **Timer model is QEMU-specific in practice.** LAPIC timer did not reliably fire in this QEMU environment; BSP IPI ticks are used.
+- **Kernel heap is fixed at 64 KiB.** No advanced VMM/VMA/separate user heap manager.
+- **Exit cleanup is minimum-safe.** Not full resource lifetime management.
 
-### Sürücüler
+### Drivers
 
-- USB yok.
-- SB16: PCM çalma var; kayıt/mixer/stereo/efekt yok.
-- Ağ: NE2000 + ARP/IPv4/UDP + tek TCP istemci; DHCP/DNS/TCP server/retransmit/windowing/çoklu soket yok.
-- Disk: FAT16 odaklı; journaling/modern FS yok.
+- **USB:** missing.
+- **SB16:** PCM playback exists; recording/mixer/stereo/effects missing.
+- **Networking:** NE2000 + ARP/IPv4/UDP + single TCP client; DHCP/DNS/TCP server/retransmit/windowing/multiple sockets missing.
+- **Disk:** FAT16-focused; no journaling/modern FS.
 
-### A↔B / ABI
+### A<->B / ABI
 
-- `ucbridge` host shim’dir; gerçek B-kernel transport/context switch değildir.
-- Bridge fd/pid/SHM/IPC gerçek kernel nesneleri değildir; protokol modeli olarak çalışır.
+- **`ucbridge` is a host shim.** Not real B-kernel transport/context switch.
+- **Bridge fd/pid/SHM/IPC are not real kernel objects.** They are protocol models.
 
 ### cc64
 
-- Win64 callback ABI tam değil.
-- ARM64 NEON/SIMD yok; frame/NaN koşullarında sınırlar var.
-- Gerçek Windows’ta PE/DLL/callback çalıştırması bu ortamda doğrulanmadı.
-- `cc64.c` generated C; büyük kalıcı düzeltmeler upstream kaynak ister.
+- **Win64 callback ABI incomplete.**
+- **ARM64 NEON/SIMD missing;** frame/NaN condition limits exist.
+- **Real Windows PE/DLL/callback execution not validated** in this environment.
+- **`cc64.c` is generated C;** large permanent fixes may require upstream source.
 
 ---
 
-## Güvenlik/Lisans Notu
+## Suggested Focus
 
-VancOs kaynak kodu görülebilir olabilir; bu, her kullanımın otomatik serbest olduğu anlamına gelmez.
+If the goal is to make VancOs meaningfully stronger (not just bigger), focus in this order:
 
-- **Gerçek kişiler:** VOKL-1.0 kapsamında geniş kullanım hakkına sahiptir.
-- **Şirketler/kurumlar:** değiştirilmemiş kullanım dışında yazılı izin gerekir.
-- VOKL-1.0, OSI onaylı açık kaynak lisansı değildir.
-- Bu bölüm hukuki tavsiye değildir; bağlayıcı metin `LICENSE` dosyasıdır.
+| Priority | Focus | Why | Expected payoff |
+|---:|---|---|---|
+| **1** | **SMP/process model hardening** | SMP currently works in a narrow demo scope; AP syscalls/scheduler/resource lifecycle are limited. | Makes the kernel more real: safer process lifecycle, clearer CPU roles, fewer hidden traps. |
+| **2** | **Memory management basics (VMA/brk/guard/user heap)** | Fixed 64 KiB kernel heap + simple brk + process windows are enough for tests but fragile for growth. | Enables richer user programs and safer isolation. |
+| **3** | **Filesystem/disk robustness** | FAT16 already works; next value is robustness, error handling, and clearer VFS-like boundaries. | Better persistence and less corruption/debug pain. |
+| **4** | **Networking realism** | Current stack proves TCP socket ABI, but lacks DHCP/DNS/retransmit/multi-socket. | Moves from demo networking to usable networking. |
+| **5** | **A<->B real transport design (careful, staged)** | ucbridge is useful but explicitly a host shim; replacing it is large. | Real hybrid-kernel story, but only after kernel/process basics are solid. |
+| **6** | **cc64 backend improvements (targeted)** | Useful, but generated code and ABI complexity make it expensive. | Better compiler capability; best done in narrow, testable slices. |
+| **7** | **Graphics/USB/audio expansion** | Visible, but can consume lots of effort before core OS reliability improves. | Better demos; lower core-OS leverage than 1-4. |
+
+**Recommendation:** Focus on **#1 SMP/process lifecycle + #2 memory management basics** first. They improve kernel correctness and unlock other work. Avoid jumping straight into “real A<->B kernel transport” or big cc64 rewrites before process/memory boundaries are solid.
 
 ---
 
-## Lisans
+## Security / License Note
 
-Bu depo [`LICENSE`](LICENSE) dosyasındaki **VancOs Özel Kullanım Lisansı (VOKL-1.0)** ile lisanslıdır.
+VancOs source code may be visible; that does not automatically mean every use is permitted.
 
-Kısa özet:
+- **Individuals:** Have broad usage rights under VOKL-1.0.
+- **Companies/organizations:** Written permission is required outside unmodified use.
+- VOKL-1.0 is not an OSI-approved open source license.
+- This section is not legal advice; the binding text is the `LICENSE` file.
 
-- Gerçek kişiler yazılımı kullanabilir, değiştirebilir, dağıtabilir ve satabilir.
-- Şirketler yazılımı yalnızca değiştirilmemiş haliyle kullanabilir.
-- Şirketlerin kodu/değişiklikleri/türev ürünleri için yazılı izin gerekir.
-- Kaynak görünürlüğü, şirketlere ek lisans hakkı vermez.
+---
 
-Depo: <https://github.com/azemyusufyildiz-crypto/vancos>
+## License
+
+This repository is licensed under the **VancOs Special Use License (VOKL-1.0)** in [`LICENSE`](LICENSE).
+
+Short summary:
+
+- Individuals may use, modify, distribute, and sell the software.
+- Companies may use the software only in unmodified form.
+- Companies need written permission for code/changes/derivative products.
+- Source visibility does not grant companies additional license rights.
+
+Repository: <https://github.com/azemyusufyildiz-crypto/vancos>
