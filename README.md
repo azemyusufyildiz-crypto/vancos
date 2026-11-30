@@ -6,11 +6,22 @@
 
 VancOs is an **ARM-first operating system experiment** derived from the PDOS source tree.
 
-This repository now contains the **VancOs ARM** target only. The previous x86_64/hybrid kernel, QEMU/OVMF compat, and ucabi bridge code were split out to a separate local directory: `../vancos-x64` (and backed up before the split). Nothing was deleted without backup.
+This GitHub repository is the **VancOs ARM** repo (active/default). The x64 and hybrid trees are kept as separate local trees/workspaces.
+
+## VancOs Variants (3 OS trees)
+
+| Variant | Path (local workspace) | Status | Purpose |
+|---|---|---|---|
+| **VancOs ARM** | `vancos-dev` | **Active** | ARM64 toolchain/userland + `bootaa64.efi`. This is the main development repo. |
+| **VancOs x64** | `../vancos-x64` | Split/experimental | x86_64 kernel, QEMU/OVMF compat, ucabi/bridge work, kept separate from ARM. |
+| **VancOs Hybrid** | `../vancos-hybrid` | Restored/experimental | Combined ARM+x64 tree (pre-split backup restored) for intentional hybrid work. |
+
+> Nothing was deleted without backup. Pre-split backup: `/data/data/com.termux/files/usr/tmp/opencode/vancos-dev-backup-before-x64-split-20261201-013008.tar.gz`.
 
 > **Honest status summary**
 > - **Active:** VancOs ARM (`bios`, `pcomm`, `uemacs`, `cc64`, `pdas`, `pdld`, SDK, `bootaa64.efi`).
-> - **Split out:** x64/hybrid kernel, QEMU/OVMF compat, ucabi bridge -> `../vancos-x64`.
+> - **Split out:** x64 kernel/compat/ucabi -> `../vancos-x64`.
+> - **Restored:** hybrid combined tree -> `../vancos-hybrid`.
 > - It is not a production/daily-use OS.
 > - Real ARM hardware validation is limited; most checks are build/static/host tests.
 > - Gaps are not hidden; see [Known Limitations & Gaps](#known-limitations--gaps).
