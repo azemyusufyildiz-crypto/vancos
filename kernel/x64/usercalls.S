@@ -151,3 +151,47 @@ u_create:
     syscall
     ret
 .size u_create, . - u_create
+
+.global u_screen_write
+.type u_screen_write, @function
+u_screen_write:
+    /* RDI=buf, RSI=len */
+    movl $14, %eax
+    syscall
+    ret
+.size u_screen_write, . - u_screen_write
+
+.global u_screen_clear
+.type u_screen_clear, @function
+u_screen_clear:
+    movl $15, %eax
+    syscall
+    ret
+.size u_screen_clear, . - u_screen_clear
+
+.global u_screen_color
+.type u_screen_color, @function
+u_screen_color:
+    /* RDI=VGA attr, örn. 0x1F */
+    movl $16, %eax
+    syscall
+    ret
+.size u_screen_color, . - u_screen_color
+
+.global u_beep
+.type u_beep, @function
+u_beep:
+    /* RDI=freq Hz, RSI=ms */
+    movl $17, %eax
+    syscall
+    ret
+.size u_beep, . - u_beep
+
+.global u_mouse_read
+.type u_mouse_read, @function
+u_mouse_read:
+    /* RDI=4 baytlik buffer (buttons,x,y,valid) */
+    movl $18, %eax
+    syscall
+    ret
+.size u_mouse_read, . - u_mouse_read

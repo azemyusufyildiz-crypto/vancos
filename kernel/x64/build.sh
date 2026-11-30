@@ -12,6 +12,12 @@ $CC -c ramfs.c -o ramfs.o
 $CC -c diskfs.c -o diskfs.o
 $CC -c kmalloc.c -o kmalloc.o
 $CC -c smp.c -o smp.o
+$CC -c i8042.c -o i8042.o
+$CC -c screen.c -o screen.o
+$CC -c keyboard.c -o keyboard.o
+$CC -c mouse.c -o mouse.o
+$CC -c speaker.c -o speaker.o
+$CC -c drivers.c -o drivers.o
 
 echo "== smp_trampoline.o (AP: real mode -> long mode) =="
 $CC -c smp_trampoline.S -o smp_trampoline.o
@@ -61,6 +67,7 @@ echo "== kernel.elf =="
 ld -m elf_x86_64 -T linker.ld -nostdlib -o kernel.elf \
    boot.o uefi_entry.o pvh32.o usermode.o idt.o kernel.o ramfs.o diskfs.o \
    kmalloc.o smp.o smp_trampoline.o \
+   i8042.o screen.o keyboard.o mouse.o speaker.o drivers.o \
    userprog_bin.o userprog2_bin.o userbad_bin.o userdisk_bin.o banner_bin.o
 
 echo "== dogrulama =="

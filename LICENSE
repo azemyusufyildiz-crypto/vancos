@@ -1,0 +1,76 @@
+VancOs Özel Kullanım Lisansı (VOKL-1.0)
+Sürüm 1.0 — 30 Kasım 2026
+
+Kısa özet:
+  • Gerçek kişiler: Yazılımı istedikleri gibi kullanabilir, değiştirebilir,
+    dağıtabilir, satabilir; izin gerekmez.
+  • Şirketler: Yazılımı yalnızca olduğu gibi kullanabilir. Kod, özellik,
+    türev ürün veya hizmet için Yazar'dan yazılı izin şarttır.
+
+Bu lisans, VancOs deposundaki tüm kaynak kod, derlenmiş ikili dosyalar,
+disk/UEFI imajları, testler, dokümanlar ve bunların herhangi bir parçası
+("Yazılım") için geçerlidir.
+
+1. Tanımlar
+
+"Yazar": VancOs'un hak sahibi geliştiricisi, UCA64
+         (GitHub: azemyusufyildiz-crypto).
+"Gerçek Kullanıcı": Hak ehliyetine sahip gerçek kişi.
+"Şirket": Tüzel kişi; şirket, ortaklık, vakıf, dernek, kamu kurumu,
+          bunların iştirakleri ve bir şirket adına hareket eden kişi.
+"Özellik": Herhangi bir modül, sürücü, syscall, ABI numarası, algoritma,
+           veri yapısı, dosya formatı, boot akışı, test veya doküman ve
+           bunlardan türetilen her şey.
+
+2. Gerçek kullanıcılar için haklar
+
+Gerçek Kullanıcılar Yazılımı hiçbir kısıtlama olmadan kullanabilir,
+inceleyebilir, değiştirebilir, derleyebilir, yeniden dağıtabilir, satabilir,
+ticari olarak kullanabilir ve içinde bulundukları herhangi bir işte
+uygulayabilir. Atıf zorunlu değildir, bildirim gerekmez, ücret ödenmez.
+Yazılımın kaynak kodunun herkese açık olması bu hakları doğrular.
+
+3. Şirketler için kısıtlama
+
+Şirketler Yazılımı yalnızca değiştirilmemiş hâliyle, kendi iç kullanımları
+amacıyla kullanabilir. Yazar'ın önceden açık yazılı izni olmadan Şirket:
+
+  a) Yazılımın kaynak kodunun tamamını veya herhangi bir parçasını
+     kopyalayamaz, çekout edip ürününe dahil edemez, türev oluşturamaz;
+  b) Yazılımdaki hiçbir Özelliği kendi ürün, hizmet, firmware, sürücü,
+     eğitim materyali veya dahili aracında kullanamaz;
+  c) Yazılımı satamaz, yeniden lisanslayamaz, dağıtamaz, barındıramaz,
+     bulut/hizmet olarak sunamaz;
+  d) "VancOs" adını veya türevlerini ticari marka, ürün adı veya
+     pazarlama iddiası olarak kullanamaz;
+  e) Bu lisansı dolanmak amacıyla dosya adı, paket adı ya da yapı
+     değiştirerek aynı kodu farklı gösteremez.
+
+Yazılı izin; e-posta veya Yazar'ın açıkça onayladığı yazılı bir mesaj ile
+verilmiş olmalı ve kapsamını (hangi özellik, hangi süre, hangi kullanım)
+belirtmelidir. Sessiz kalma, önceki kullanım veya genel bir tartışma izin
+sayılmaz.
+
+4. İzin verilmiş şirket kullanımı
+
+Yazar yazılı izin verdiğinde, Şirket o iznin kapsamında madde 2'deki
+haklardan yararlanabilir. İzin kapsam dışına taşarsa madde 3 yeniden
+geçerli olur.
+
+5. Garanti ve sorumluluk
+
+Yazılım "OLDUĞU GİBİ" sunulur; açık veya zımni hiçbir garanti yoktur.
+Kullanımından doğan veri kaybı, donanım hasarı, ticari kayıp veya üçüncü
+kişi taleplerinden Yazar sorumlu değildir.
+
+6. Genel hükümler
+
+Bu lisans OSI onaylı bir açık kaynak lisansı değildir ve "Graphic Works"
+kapsamında değerlendirilmez. Kaynak kodun görülebilir olması, Şirketlere
+madde 3'teki yasağın dışında bir hak vermez. Bu lisansın bir hükmü yerel
+yasa ile çelişirse, yalnızca o hüküm geçersiz sayılır; diğer hükümler
+geçerli kalır. Anlaşmazlıklarda Yazar'ın bulunduğu yargı yetkisi esas alınır.
+
+Telif hakkı © 2026 UCA64. Tüm hakları saklıdır.
+Bu lisansla açıkça izin verilmiş kullanımlar dışında kalan tüm haklar
+Yazar'a aittir.

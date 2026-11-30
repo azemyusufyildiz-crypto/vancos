@@ -5,6 +5,11 @@
 #include "diskfs.h"
 #include "kmalloc.h"
 #include "smp.h"
+#include "drivers.h"
+#include "screen.h"
+#include "keyboard.h"
+#include "mouse.h"
+#include "speaker.h"
 #include "../../compat/ucabi.h"   /* A ve B ile paylasilan syscall numalari */
 
 void kernel_main(void);
@@ -16,6 +21,8 @@ extern void isr_6(void);
 extern void isr_13(void);
 extern void isr_14(void);
 extern void isr_0x20(void);
+extern void isr_0x21(void);
+extern void isr_0x2c(void);
 extern char syscall_stack_top[];
 
 struct tss64
@@ -109,8 +116,6 @@ static void put_hex(unsigned long v);
 static void prepare_user_stack(unsigned long argv_base, const char *name,
                                unsigned long phys_off, unsigned long vbase);
 
-static volatile unsigned short *vga = (volatile unsigned short *)0xB8000;
-
 static void outb(unsigned short port, unsigned char value)
 {
     __asm__ volatile("outb %0, %1" : : "a"(value), "d"(port));
@@ -162,12 +167,7 @@ static void serial_puts(const char *s)
 
 static void puts(const char *s)
 {
-    unsigned long i = 0;
-    while (s[i] != '\0')
-    {
-        vga[i] = (unsigned short)(0x0F00 | (unsigned char)s[i]);
-        i++;
-    }
+    screen_write(s);             /* VGA text sürücüsü üzerinden */
 }
 
 static unsigned long kstrlen(const char *s)
@@ -524,6 +524,21 @@ void isr_dispatch(unsigned long *f)
         outb(0x20, 0x20);            /* EOI -> master PIC */
         sched_iret(next_frame(f));   /* preemptive round-robin */
     }
+    if (vec == 0x21)                 /* IRQ1: PS/2 klavye */
+    {
+        keyboard_irq();
+        outb(0x20, 0x20);            /* EOI -> master */
+        sched_iret(f);               /* aynı bağlama dön */
+        return;
+    }
+    if (vec == 0x2c)                 /* IRQ12: PS/2 fare */
+    {
+        mouse_irq();
+        outb(0xA0, 0x20);            /* EOI -> slave */
+        outb(0x20, 0x20);            /* EOI -> master (cascade) */
+        sched_iret(f);
+        return;
+    }
     if (vec == 14 && cs == 0x33)     /* kullanicidan #PF: izolasyon ihlali */
     {
         serial_puts("\r\nuser #PF pid=");
@@ -577,6 +592,8 @@ static void idt_init(void)
     set_idt_gate(13, isr_13);        /* #GP */
     set_idt_gate(14, isr_14);        /* #PF */
     set_idt_gate(0x20, isr_0x20);    /* PIT */
+    set_idt_gate(0x21, isr_0x21);    /* PS/2 klavye */
+    set_idt_gate(0x2c, isr_0x2c);    /* PS/2 fare */
     r.limit = (unsigned short)(sizeof(idt) - 1);
     r.base = (unsigned long)idt;
     __asm__ volatile("lidt %0" : : "m"(r));
@@ -654,6 +671,11 @@ static void syscall_init(void)
    11 = close(fd)
    12 = lseek(fd, off, whence=0)
    13 = create(name, len)       -> yeni FAT16 dosyasi, fd döner
+   14 = screen_write(buf, len)  -> VGA text
+   15 = screen_clear()
+   16 = screen_color(attr)
+   17 = beep(freq, ms)          -> PC speaker
+   18 = mouse_read(buf[4])
    60 = exit(code) */
 long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
                   unsigned long a4, unsigned long nr)
@@ -930,8 +952,16 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         struct diskfs_file df;
         long got;
 
-        if (fd >= MAX_FDS || !user_range_ok(current, a2, a3) ||
-            (current->fds[fd].file < 0 && !current->fds[fd].disk))
+        if (fd >= MAX_FDS || !user_range_ok(current, a2, a3))
+        {
+            return -1;
+        }
+        /* fd 0/1/2 dosyaya bağlanmadıysa klavye ring buffer'ından oku. */
+        if (fd <= 2U && current->fds[fd].file < 0 && !current->fds[fd].disk)
+        {
+            return (long)keyboard_read((char *)a2, a3);
+        }
+        if (current->fds[fd].file < 0 && !current->fds[fd].disk)
         {
             return -1;
         }
@@ -1030,6 +1060,42 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         current->state = 0;
         sched_iret(next_frame(0));
     }
+    if (nr == UC_SYS_SCREEN_WRITE)       /* screen_write(buf, len) */
+    {
+        if (!user_range_ok(current, a1, a2))
+        {
+            return -1;
+        }
+        screen_write_n((const char *)a1, a2);
+        return (long)a2;
+    }
+    if (nr == UC_SYS_SCREEN_CLEAR)       /* screen_clear() */
+    {
+        screen_clear();
+        return 0;
+    }
+    if (nr == UC_SYS_SCREEN_COLOR)       /* screen_color(attr) */
+    {
+        screen_set_attr((unsigned char)a1);
+        return 0;
+    }
+    if (nr == UC_SYS_BEEP)               /* beep(freq, ms) */
+    {
+        speaker_beep((unsigned int)a1, (unsigned int)a2);
+        return 0;
+    }
+    if (nr == UC_SYS_MOUSE_READ)         /* mouse_read(buf[4]) */
+    {
+        unsigned char m[4];
+
+        if (!user_range_ok(current, a1, 4U))
+        {
+            return -1;
+        }
+        mouse_read(m);
+        kmemcpy((void *)a1, m, 4U);
+        return 4;
+    }
     return -1;
 }
 
@@ -1096,6 +1162,7 @@ void kernel_main(void)
     unsigned long entry = 0;
     unsigned int slot;
 
+    screen_init();
     puts("VancOs x64 cekirdegi - ikizlerden B");
     serial_puts("VancOs x64 kernel: boot OK (VGA + COM1)\r\n");
     boot_cr3 = read_cr3();        /* PVH kimlik eşlemesi (fork/exec icin) */
@@ -1103,6 +1170,10 @@ void kernel_main(void)
     idt_init();
     pic_init();
     pit_init();
+    drivers_init();              /* VGA/TR-Q klavye/PS2 fare/PC speaker */
+    serial_puts(drivers_selftest() == 0
+                    ? "DRIVERS OK: screen/keyboard(TR-Q)/mouse/speaker\r\n"
+                    : "DRIVERS BAD: device self-test failed\r\n");
     syscall_init();
     paging_init();               /* boot CR3 aktifken sayfa tablolarini kur */
     serial_puts(kmalloc_test() == 0

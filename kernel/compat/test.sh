@@ -23,6 +23,9 @@ python3 ./x64probe.py
 echo "== kendi x64 ELF'imiz (PVH -> long mode) =="
 ./x64longboot.sh
 
+echo "== x64 QEMU VNC (ekran + klavye + fare) =="
+./x64vnc.sh
+
 echo "== x64 ATA PIO + FAT16 disk =="
 ./x64diskboot.sh
 

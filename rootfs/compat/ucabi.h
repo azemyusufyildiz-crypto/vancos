@@ -18,6 +18,11 @@
      11 close(fd)
      12 lseek(fd,off)
      13 create(name,len)      -> yeni FAT16 dosyasi (x64 B tarafi)
+     14 screen_write(buf,len) -> VGA text moduna yazar (x64 B)
+     15 screen_clear()        -> ekrani temizler
+     16 screen_color(attr)    -> VGA renk özniteligi (örn. 0x1F)
+     17 beep(freq,ms)         -> PC speaker
+     18 mouse_read(buf[4])    -> buttons,x,y,valid (x64 B)
      60 exit(code)            -> kopru tarafinda desteklenmez (-1)
      240 ping(token)          -> token ^ 0xA5A5A5A5
 
@@ -39,6 +44,11 @@
 #define UC_SYS_CLOSE     11U
 #define UC_SYS_LSEEK     12U
 #define UC_SYS_CREATE    13U
+#define UC_SYS_SCREEN_WRITE 14U
+#define UC_SYS_SCREEN_CLEAR 15U
+#define UC_SYS_SCREEN_COLOR 16U
+#define UC_SYS_BEEP      17U
+#define UC_SYS_MOUSE_READ 18U
 #define UC_SYS_EXIT      60U
 #define UC_SYS_PING      240U
 
