@@ -24,7 +24,7 @@ ARM64 ana çekirdek, x86_64 yan çekirdek; iki taraf QEMU köprüsüyle konuşur
 - **Disk:** ATA PIO + FAT16; `open/create/read/write/close/lseek`, alt dizin, VFAT LFN, silme ve defrag (`syscall 19-22`), `DISK.TXT`, 2560 baytlık `NEW.TXT` (iki kümeye büyüme), diskten ELF `exec`.
 - **UEFI:** `bootaa64.efi` `\bios`'u, `bootx64.efi` uzantısız `\kernel`'ı yükler. Gerçek OVMF'de x64 UEFI → ELF → gerçek `kernel.elf` boot'u doğrulandı (`kernel/compat/ovmf.sh`); ring3, FAT16 ve ELF `exec` UEFI yolunda da çalışır.
 - **Ağ (x64):** PCI config taraması, NE2000 ISA (`0x300`), ARP, IPv4, UDP ve tek oturumluk TCP istemcisi; socket ABI (`socket`/`connect`/`send`/`recv`/`close`, syscall 29-32) gerçek kullanıcı sürecinden doğrulandı. QEMU socket netdev üzerinde ARP isteği/yanıtı, UDP ping/pong ve TCP connect/echo çalışır (`kernel/compat/x64net.sh`).
-- **Köprü:** `compat/ucabi.h` (v2), `ucbridge`, `pcomm bridge`; sürüm, CRC ve monoton `seq` doğrulaması var. Sanal `fork`/`exec`/`wait`, paylaşımlı bellek (`shm_create/write/read/destroy`) ve IPC kuyruğu (`ipc_send/recv`) host tarafında modellenir.
+- **Köprü:** `compat/ucabi.h` (v2), `ucbridge`, `pcomm bridge`; sürüm, CRC ve monoton `seq` doğrulaması var. **Host shim**: sanal `fork`/`exec(pid)`/`wait`/`exit(pid)`, bridge fd tablosu (0/1/2 geçiş; dosya fd'leri bridge'a ait), paylaşımlı bellek (`shm_create/write/read/destroy`) ve IPC kuyruğu (`ipc_send/recv`, `to/from` filtresi) modellenir. Gerçek B-kernel transport/context switch değildir.
 
 ## Derleme ve test
 
@@ -49,7 +49,7 @@ ARM64 ana çekirdek, x86_64 yan çekirdek; iki taraf QEMU köprüsüyle konuşur
 - UEFI tarafındaki AArch64 `\bios` payload'u hâlâ yalnızca COM1'e mesaj yazan küçük bir test ELF'idir; ARM64 ana çekirdeğin UEFI'den açılması yok.
 - USB sürücüsü yok. Grafik mod UEFI GOP ile çalışır; pixel font/pencere yöneticisi yok ve metin hâlâ VGA text API'sini kullanır. Ses: PC speaker `beep` ve SB16 16-bit PCM/DMA5 var; DSP efektleri, stereo, ses kaydı ve kullanıcı ses API'si yok. Bu sürücüler x86 I/O portlarına bağlıdır ve ARM64 tarafında bulunmaz.
 - Ağ yığını ARP/IPv4/UDP + tek oturumluk TCP istemcisi ve tek NE2000 ISA kartıyla sınırlı; DHCP, DNS, TCP sunucusu, yeniden iletim/pencereleme, çoklu soket ve kendi VNC sunucusu yok; VNC QEMU tarafında çalışır. Tarayıcı VNC'nin gönderdiği Unicode keysym'ler özel keymap ile eşlenir; büyük Türkçe harfler istemcinin gönderdiği Shift tuşuna bağlıdır.
-- A↔B köprüsü host pipe relay'dir; `fork`/`exec`/`wait` gerçek süreç/context switch değil, sanal kayıtlar; paylaşımlı bellek/IPC host taklididir.
+- A↔B köprüsü host pipe shim'dir; `fork`/`exec`/`wait` gerçek süreç/context switch değil, sanal kayıtlar. Bridge fd'leri host fd'lerinden ayrılır ama gerçek B-kernel fd/pid ad alanı değildir; paylaşımlı bellek/IPC host taklididir.
 - `cc64 -exe` PE32+ DLL import tablosu ve stub kataloğu çalışıyor (`msvcrt.dll!printf` doğrulandı); `-arm64 -exe` bayrak sırasından bağımsız olarak açıkça reddediliyor (`-s` gerekir). x64 float/SIMD ve Win64 callback kodu (`#pragma $callback`, `$callback`, `-callback`, `qsort`) assembly düzeyinde doğrulandı. Gerçek Windows'ta DLL/callback çalıştırması bu ortamda yok; ARM64'te scalar FP var, NEON vektör işlemleri ve SIMD intrinsic'leri yok.
 - SMP sınırlı: AP tek bir ring3 programını kendi sabit CR3'ünde çalıştırır; AP'de zamanlayıcı, `fork`/`exec`, disk/FAT16 ve ağ/ses syscall'leri yok. LAPIC timer bu QEMU'da ateşlenmediği için AP tick'leri BSP IPI'leriyle gelir. Heap sabit 64 KiB, first-fit ve spinlock'lu; `brk` ayrı bir mekanizma. AP boot yalnızca QEMU'da doğrulandı.
 

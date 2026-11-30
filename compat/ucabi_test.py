@@ -144,18 +144,18 @@ def main():
     if ret != -1:
         die("yanlis surum reddedilmedi")
 
-    # 7. Sanal surec: fork -> exec -> wait, cikis kodu 42.
+    # 7. Sanal surec: fork -> exec(pid) -> wait, cikis kodu 42.
     _, child, _, _ = bridge.call(req(FORK, seq=14))
     if child <= 0:
         die(f"fork child={child}")
     pname = b"child.bin\0"
-    _, ret, _, _ = bridge.call(req(EXEC, len(pname), seq=15, payload=pname))
+    _, ret, _, _ = bridge.call(req(EXEC, len(pname), child, seq=15, payload=pname))
     if ret != 0:
         die("exec")
     _, ret, _, _ = bridge.call(req(WAIT, child, seq=16))
     if ret != -1:
         die("wait: cocuk cikmamisken -1 gelmedi")
-    _, ret, _, _ = bridge.call(req(EXIT, 42, seq=17))
+    _, ret, _, _ = bridge.call(req(EXIT, 42, child, seq=17))
     if ret != 0:
         die("exit")
     _, code, _, _ = bridge.call(req(WAIT, child, seq=18))
@@ -182,17 +182,22 @@ def main():
     if ret != 0:
         die("shm_destroy")
 
-    # 9. IPC kuyrugu: gonderen ayni kopru oldugu icin from=pid.
+    # 9. IPC kuyrugu: gonderen ayni kopru oldugu icin from=cur_pid, to=cur_pid.
     _, pid, _, _ = bridge.call(req(GETPID, seq=24))
     msg = b"ipc-merhaba"
     _, ret, _, _ = bridge.call(req(IPC_SEND, pid, 0, len(msg), seq=25,
                                  payload=msg))
     if ret != 0:
         die("ipc_send")
-    _, n, _, out = bridge.call(req(IPC_RECV, pid, 64, seq=26),
+    _, n, _, out = bridge.call(req(IPC_RECV, 0, 64, seq=26),
                               expect_payload=True)
     if n != len(msg) or out != msg:
         die(f"ipc_recv ret={n} data={out!r}")
+
+    # 10. IPC recv bilinmeyen from: -1
+    _, ret, _, _ = bridge.call(req(IPC_RECV, 999999, 64, seq=27))
+    if ret != -1:
+        die("ipc_recv bilinmeyen from")
 
     bridge.close()
     print("ucabi: A<->B protokolu OK (write/getpid/gettick/brk/file/ping/crc/"

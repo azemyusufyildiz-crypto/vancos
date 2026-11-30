@@ -35,10 +35,11 @@
      32 recv(fd,buf,len,flags)       -> okunan bayt (x64 B)
      60 exit(code)            -> bekleyen cocugun cikis kodunu kaydeder
 
-   Kopru uzerinde fork/exec/wait "sanal surec" olarak modellenir: fork()
-   bir cocuk tanitici dondurur, exec() en son acilan cocuga ad verir,
-   exit() o cocugun cikis kodunu kaydeder, wait() ise kodunu verip
-   cocugu temizler. Gercek POSIX sureci/context switch tasinmaz.
+   Kopru uzerinde fork/exec/wait "sanal surec" olarak modellenir:
+   fork() sanal pid dondurur, exec(name,len,pid) o pid'ye ad yazar,
+   exit(code,pid) cikis kodunu kaydeder, wait(pid) kodu alir ve temizler.
+   Eski uyum icin exec/exit pid verilmezse son cocuk hedeflenir.
+   Bu gercek POSIX sureci/context switch degildir; host shim modelidir.
      240 ping(token)          -> token ^ 0xA5A5A5A5
 
    Kopru, istek frame'ini stdin'den; cevap frame'ini stdout'a yazar.
