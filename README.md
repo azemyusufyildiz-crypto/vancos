@@ -22,6 +22,7 @@ Bu depo “bitmiş bir işletim sistemi” iddiası taşımaz. Amaç; ARM64 ve x
 - [Sürümler](#sürümler)
 - [Ekran Görüntüsü](#ekran-görüntüsü-qemu-x64)
 - [Mimari](#mimari)
+- [Bellek Modeli ve PDOS Mirası](#bellek-modeli-ve-pdos-mirası)
 - [Hızlı Başlangıç](#hızlı-başlangıç)
 - [Build Hedefleri](#build-hedefleri)
 - [Depo Düzeni](#depo-düzeni)
@@ -132,6 +133,44 @@ Bu görsel, `qemu-system-x86_64 -kernel kernel/x64/kernel.elf ...` çalıştırm
 2. **Ayrık hedefler:** ARM-only derleme, hibrit yükü taşımadan çalışabilsin.
 3. **Ortak ABI:** A ve B aynı syscall numaralarını/wire formatını konuşsun.
 4. **Dürüst sınırlar:** Host shim, gerçek kernel transportu değildir; sürücüler kapsamlı ama tam değil.
+
+---
+
+## Bellek Modeli ve PDOS Mirası
+
+Bu bölüm, PDOS geçmişinden gelen “küçük bellek modeli” terimini VancOs bağlamında netleştirir.
+
+### PDOS/16-bit mirası (küçük bellek modeli)
+
+PDOS ve PDPCLIB, 16-bit x86 dünyasından miras aldığı **memory model** kavramını taşır: `tiny`, `small`, `medium`, `compact`, `large`, `huge` vb. Bu modellerde kod ve veri pointerlarının 16/32-bit far-near davranışı değişir.
+
+- **Small memory model (16-bit):** Tipik olarak kod ve veri ayrı segmentlerde tutulur; her biri tek segment içinde 16-bit offset ile erişilir (yaklaşık 64K kod + 64K veri varsayımı). PDOS/PDPCLIB kaynaklarında `tiny/small/medium` ayrımı için segment/pointer varsayımları açıkça görülür.
+- **Tiny/COM benzeri:** Kod+veri+stack aynı segmentte daha sıkı yerleşir.
+- **Large/Huge:** Daha büyük veri/kod için far pointer/segment hesapları gerekir; `exeload.c`, DOS start-up ve bazı makefile’larda bu miras görünür.
+
+Bu miras, VancOs’un kökünde bulunan eski PDPCLIB/BIOS/generic dosyalarında hâlâ görülebilir; **VancOs’un modern x64 çekirdek bellek modeli değildir**.
+
+### VancOs x64 çekirdek bellek modeli (güncel)
+
+VancOs x86_64 çekirdeği 16-bit segment memory model kullanmaz; **64-bit long mode + sanal adresleme** kullanır.
+
+| Katman | Model | Not |
+|---|---|---|
+| **x64 kullanıcı süreci** | Süreç başına sanal pencere + ayrı `CR3` | 4 süreç slotu, her biri `0x200000` fiziksel pencere; `vbase` 1MB aralığı |
+| **User stack** | Sabit offset | `USTACK_OFF = 0x7F000` |
+| **User heap (`brk`)** | Basit büyüyen sınır | `HEAP_OFF = 0x10000` başlangıç; gelişmiş VMA yok |
+| **Kernel stack** | Sabit fiziksel top + stride | `KSTACK0_TOP = 0x1D0000`; BSP süreçleri ve AP için ayrık yuvalar |
+| **Kernel heap** | 64 KiB statik `.bss` | `kmalloc/kfree`, 16B hizalama, boundary-tag, first-fit, coalescing, spinlock |
+| **Fiziksel/haritalama** | Basit pencere eşlemesi | Tam VMM/paging yöneticisi değil; mevcut tasarım test odaklı |
+
+### Neden “küçük bellek modeli” ifadesi kafa karıştırabilir?
+
+Aynı depoda iki farklı anlam bir arada bulunur:
+
+1. **PDOS/16-bit small memory model** — eski x86 segment/pointer modeli (miras).
+2. **VancOs’un küçük/sabit bellek alanları** — 64 KiB kernel heap, 4 süreç slotu, 1MB sanal pencere gibi kasıtlı olarak küçük/sınırlı düzenler.
+
+VancOs dokümanlarında “küçük bellek modeli” denince, 16-bit far/near segment modeli kastedilmiyorsa bunun **“küçük/sabit bellek düzeni”** olarak okunması gerekir.
 
 ---
 
