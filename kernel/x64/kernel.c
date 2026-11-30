@@ -3,6 +3,8 @@
 
 #include "ramfs.h"
 #include "diskfs.h"
+#include "kmalloc.h"
+#include "smp.h"
 #include "../../compat/ucabi.h"   /* A ve B ile paylasilan syscall numalari */
 
 void kernel_main(void);
@@ -1103,6 +1105,13 @@ void kernel_main(void)
     pit_init();
     syscall_init();
     paging_init();               /* boot CR3 aktifken sayfa tablolarini kur */
+    serial_puts(kmalloc_test() == 0
+                    ? "HEAP OK: kmalloc/kfree reuse\r\n"
+                    : "HEAP BAD: allocator self-test failed\r\n");
+    smp_init();                  /* -smp 2 verilirse AP'yi LAPIC/SIPI ile baslat */
+    serial_puts(smp_wait_ap()
+                    ? "SMP OK: AP long mode\r\n"
+                    : "SMP: AP yok (-smp 2 ile dene)\r\n");
     ramfs_init();
     serial_puts("RAMFS ready: 5 files\r\n");
     if (diskfs_init() == 0)

@@ -11,6 +11,11 @@ if ! printf '%s\n' "$out" | grep -q 'VancOs x64 kernel: boot OK'; then
     echo "HATA: x64 long mode boot basarisiz" >&2
     exit 1
 fi
+if ! printf '%s\n' "$out" | grep -q 'HEAP OK: kmalloc/kfree reuse'; then
+    printf '%s\n' "$out"
+    echo "HATA: cekirdek heap self-testi basarisiz" >&2
+    exit 1
+fi
 if ! printf '%s\n' "$out" | grep -q 'isolated CR3'; then
     printf '%s\n' "$out"
     echo "HATA: surec bazli CR3 izolasyonu bulunamadi" >&2
@@ -135,4 +140,18 @@ if [ "$ncr3" -lt 2 ]; then
     exit 1
 fi
 
-echo "x64: RAM fs -> PIE ASLR -> exec/wait -> fork -> user #PF izolasyonu OK"
+# Ikinci CPU LAPIC INIT/SIPI ile long mode'a girmeli ve tick uretmeli.
+smpout=$(timeout 10 qemu-system-x86_64 -kernel ../x64/kernel.elf -m 128 -smp 2 \
+         -nographic -no-reboot 2>&1 || true)
+if ! printf '%s\n' "$smpout" | grep -q 'SMP OK: AP long mode'; then
+    printf '%s\n' "$smpout"
+    echo "HATA: AP long mode'a giremedi" >&2
+    exit 1
+fi
+if ! printf '%s\n' "$smpout" | grep -q 'AP tick'; then
+    printf '%s\n' "$smpout"
+    echo "HATA: AP calismiyor (tick yok)" >&2
+    exit 1
+fi
+
+echo "x64: heap -> SMP(AP) -> RAM fs -> PIE ASLR -> exec/wait -> fork -> user #PF izolasyonu OK"

@@ -10,6 +10,11 @@ echo "== kernel.o / ramfs.o / diskfs.o (ARM üzerinden x64) =="
 $CC -c kernel.c -o kernel.o
 $CC -c ramfs.c -o ramfs.o
 $CC -c diskfs.c -o diskfs.o
+$CC -c kmalloc.c -o kmalloc.o
+$CC -c smp.c -o smp.o
+
+echo "== smp_trampoline.o (AP: real mode -> long mode) =="
+$CC -c smp_trampoline.S -o smp_trampoline.o
 
 echo "== boot.o (Multiboot2 + Xen/PVH notu) =="
 $CC -c boot.S -o boot.o
@@ -55,6 +60,7 @@ echo "== FAT16 disk image =="
 echo "== kernel.elf =="
 ld -m elf_x86_64 -T linker.ld -nostdlib -o kernel.elf \
    boot.o uefi_entry.o pvh32.o usermode.o idt.o kernel.o ramfs.o diskfs.o \
+   kmalloc.o smp.o smp_trampoline.o \
    userprog_bin.o userprog2_bin.o userbad_bin.o userdisk_bin.o banner_bin.o
 
 echo "== dogrulama =="
