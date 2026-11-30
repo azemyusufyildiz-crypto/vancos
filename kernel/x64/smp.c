@@ -195,6 +195,7 @@ void ap_main(void)
     {
         ap_user_start();              /* ring3'e gecer, donmez */
     }
+    ap_puts("AP: user frame hazir degil, park\r\n");
     for (;;)
     {
         __asm__ volatile("hlt");

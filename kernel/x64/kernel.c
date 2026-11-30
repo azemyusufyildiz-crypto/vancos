@@ -694,6 +694,12 @@ void isr_dispatch(unsigned long *f)
     put_hex(rip);
     serial_puts(" CS=");
     put_hex(cs);
+    serial_puts(" CR2=");
+    {
+        unsigned long cr2;
+        __asm__ volatile("movq %%cr2, %0" : "=r"(cr2));
+        put_hex(cr2);
+    }
     serial_puts("\r\n");
     for (;;)
     {
@@ -1258,8 +1264,24 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
     if (nr == UC_SYS_EXIT)                 /* exit(code) */
     {
         int i;
+        unsigned int fd;
 
         serial_puts("user exit\r\n");
+        for (fd = 0; fd < MAX_FDS; fd++)
+        {
+            if (current->fds[fd].sock)
+            {
+                net_tcp_close();
+            }
+            current->fds[fd].file = -1;
+            current->fds[fd].disk = 0;
+            current->fds[fd].sock = 0;
+            current->fds[fd].disk_cluster = 0;
+            current->fds[fd].disk_size = 0;
+            current->fds[fd].disk_dirindex = 0;
+            current->fds[fd].disk_dircluster = 0;
+            current->fds[fd].off = 0;
+        }
         current->exit_code = (int)a1;
         for (i = 0; i < MAX_PROCS; i++)
         {
@@ -1270,6 +1292,11 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
                 procs[i].wait_pid = -1;
             }
         }
+        /* Kaynak temizligi: brk sifirlanir, fd'ler kapandi.
+           User penceresi bir sonraki exec/load_user_elf tarafindan
+           yeniden yazilir; burada kmemzero yapmak CR3/map hassasiyeti
+           tasiyor. */
+        current->brk = current->vbase + HEAP_OFF;
         current->state = 0;
         sched_iret(next_frame(0));
     }
@@ -1357,6 +1384,14 @@ static void ap_set_idt_gate(unsigned int n, void (*fn)(void))
     ap_idt[n].res = 0;
 }
 
+static int ap_user_allowed_syscall(unsigned long nr)
+{
+    return nr == UC_SYS_WRITE || nr == UC_SYS_GETPID || nr == UC_SYS_GETTICK ||
+           nr == UC_SYS_EXIT || nr == UC_SYS_SCREEN_WRITE ||
+           nr == UC_SYS_SCREEN_CLEAR || nr == UC_SYS_SCREEN_COLOR ||
+           nr == UC_SYS_BEEP;
+}
+
 long ap_sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
                      unsigned long a4, unsigned long nr)
 {
@@ -1378,6 +1413,30 @@ long ap_sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
     {
         return (long)ap_ticks;           /* AP'ye gelen IPI sayaci */
     }
+    if (nr == UC_SYS_SCREEN_WRITE)
+    {
+        if (!user_range_ok(&ap_proc, a1, a2))
+        {
+            return -1;
+        }
+        screen_write_n((const char *)a1, a2);
+        return (long)a2;
+    }
+    if (nr == UC_SYS_SCREEN_CLEAR)
+    {
+        screen_clear();
+        return 0;
+    }
+    if (nr == UC_SYS_SCREEN_COLOR)
+    {
+        screen_set_attr((unsigned char)a1);
+        return 0;
+    }
+    if (nr == UC_SYS_BEEP)
+    {
+        speaker_beep((unsigned int)a1, (unsigned int)a2);
+        return 0;
+    }
     if (nr == UC_SYS_EXIT)               /* exit: AP user done */
     {
         serial_puts("AP user exit\r\n");
@@ -1385,6 +1444,12 @@ long ap_sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         {
             __asm__ volatile("hlt");
         }
+    }
+    if (!ap_user_allowed_syscall(nr))
+    {
+        serial_puts("AP syscall denied nr=");
+        put_hex(nr);
+        serial_puts("\r\n");
     }
     return -1;
 }
