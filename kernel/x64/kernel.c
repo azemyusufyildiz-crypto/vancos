@@ -11,6 +11,7 @@
 #include "mouse.h"
 #include "speaker.h"
 #include "net.h"
+#include "audio.h"
 #include "../../compat/ucabi.h"   /* A ve B ile paylasilan syscall numalari */
 
 void kernel_main(void);
@@ -24,6 +25,7 @@ extern void isr_14(void);
 extern void isr_0x20(void);
 extern void isr_0x21(void);
 extern void isr_0x2c(void);
+extern void isr_0x25(void);
 extern char syscall_stack_top[];
 
 struct tss64
@@ -561,6 +563,13 @@ void isr_dispatch(unsigned long *f)
         sched_iret(f);               /* aynı bağlama dön */
         return;
     }
+    if (vec == 0x25)                 /* IRQ5: SB16 16-bit DMA */
+    {
+        audio_irq();
+        outb(0x20, 0x20);            /* EOI -> master */
+        sched_iret(f);
+        return;
+    }
     if (vec == 0x2c)                 /* IRQ12: PS/2 fare */
     {
         mouse_irq();
@@ -624,6 +633,7 @@ static void idt_init(void)
     set_idt_gate(0x20, isr_0x20);    /* PIT */
     set_idt_gate(0x21, isr_0x21);    /* PS/2 klavye */
     set_idt_gate(0x2c, isr_0x2c);    /* PS/2 fare */
+    set_idt_gate(0x25, isr_0x25);    /* SB16 DMA5 (master IRQ5) */
     r.limit = (unsigned short)(sizeof(idt) - 1);
     r.base = (unsigned long)idt;
     __asm__ volatile("lidt %0" : : "m"(r));
@@ -652,7 +662,7 @@ static void pic_init(void)
     outb(0xA1, 0x02);
     outb(0x21, 0x01);                /* ICW4: 8086 mode */
     outb(0xA1, 0x01);
-    outb(0x21, 0xFE);                /* sadece IRQ0 acik */
+    outb(0x21, 0xDE);                /* IRQ0 + IRQ5 (SB16) acik */
     outb(0xA1, 0xFF);
 }
 
@@ -1290,6 +1300,18 @@ void kernel_main(void)
     serial_puts(drivers_selftest() == 0
                     ? "DRIVERS OK: screen/keyboard(TR-Q)/mouse/speaker\r\n"
                     : "DRIVERS BAD: device self-test failed\r\n");
+    {
+        int arc = audio_init();
+
+        serial_puts(arc == 0 ? "AUDIO OK: SB16 DSP 0x220\r\n"
+                             : "AUDIO: SB16 yok\r\n");
+        if (arc == 0)
+        {
+            serial_puts(audio_selftest() == 0
+                            ? "AUDIO OK: SB16 DMA5 16-bit PCM queued\r\n"
+                            : "AUDIO BAD: DSP DMA programlanamadi\r\n");
+        }
+    }
     syscall_init();
     paging_init();               /* boot CR3 aktifken sayfa tablolarini kur */
     serial_puts(kmalloc_test() == 0

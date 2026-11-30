@@ -84,9 +84,9 @@ void i8042_flush(void)
 
 void i8042_unmask_irqs(void)
 {
-    /* master: IRQ0(PIT), IRQ1(KBD), IRQ2(cascade) açık.
+    /* master: IRQ0(PIT), IRQ1(KBD), IRQ2(cascade), IRQ5(SB16) açık.
        slave:  IRQ12(mouse) açık. */
-    outb(0x21, 0xF8);
+    outb(0x21, 0xD8);
     outb(0xA1, 0xEF);
 }
 

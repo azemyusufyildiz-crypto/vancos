@@ -19,7 +19,7 @@ isr_\vec:
     jmp isr_common
 .endm
 
-.global isr_0, isr_6, isr_13, isr_14, isr_0x20, isr_0x21, isr_0x2c
+.global isr_0, isr_6, isr_13, isr_14, isr_0x20, isr_0x21, isr_0x25, isr_0x2c
 isr_noerr 0
 isr_noerr 6
 isr_err 13
@@ -27,6 +27,7 @@ isr_err 14
 isr_noerr 0x20
 isr_noerr 0x21                    /* IRQ1: PS/2 klavye */
 isr_noerr 0x2c                    /* IRQ12: PS/2 fare (slave IRQ4) */
+isr_noerr 0x25                    /* IRQ5: SB16 16-bit DMA tamamlandi */
 
 .global isr_common
 .type isr_common, @function

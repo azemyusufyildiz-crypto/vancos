@@ -19,7 +19,7 @@ ARM64 ana çekirdek, x86_64 yan çekirdek; iki taraf QEMU köprüsüyle konuşur
 - **x86_64:** ELF64 yükleyici, ring3, IDT, PIT zamanlayıcı, süreç başına `CR3`, `brk`, `fork`/`exec`/`wait`, PIE ASLR, `#PF` izolasyon testi.
 - **Çekirdek heap'i:** 64 KiB sabit `.bss` alanında 16 bayt hizalı `kmalloc`/`kfree` (boundary-tag, first-fit, birleştirme); self-test serial'de `HEAP OK`.
 - **SMP:** LAPIC INIT/SIPI ile ikinci CPU 16-bit → 32-bit → 64-bit trampoline üzerinden ayağa kalkar; QEMU `-smp 2` ile `SMP OK: AP long mode` doğrulandı. AP çekirdek modunda sayaç tutar.
-- **Sürücüler (x64):** VGA text ekran (80x25, kaydırma/imleç), UEFI GOP framebuffer (1024x768x32, renk blokları + pixel readback; `kernel/compat/ovmfvnc.sh`), PS/2 klavye (TR-Q, UTF-8 Türkçe karakterler), PS/2 fare (ters video imleç), PC speaker (`beep`).
+- **Sürücüler (x64):** VGA text ekran (80x25, kaydırma/imleç), UEFI GOP framebuffer (1024x768x32, renk blokları + pixel readback; `kernel/compat/ovmfvnc.sh`), PS/2 klavye (TR-Q, UTF-8 Türkçe karakterler), PS/2 fare (ters video imleç), PC speaker (`beep`), Sound Blaster 16 DSP + ISA DMA5 ile 16-bit PCM çalma ve IRQ5 ack (`kernel/compat/x64audio.sh`).
 - **Uzaktan erişim:** QEMU VNC sunucusu (5900 RFB, 5700 websocket); gerçek RFB istemcisiyle ham framebuffer, klavye ve fare olayları doğrulandı (`kernel/compat/x64vnc.sh`). VNC QEMU tarafındadır, çekirdeğin kendi ağ yığını değildir.
 - **Disk:** ATA PIO + FAT16; `open/create/read/write/close/lseek`, alt dizin, VFAT LFN, silme ve defrag (`syscall 19-22`), `DISK.TXT`, 2560 baytlık `NEW.TXT` (iki kümeye büyüme), diskten ELF `exec`.
 - **UEFI:** `bootaa64.efi` `\bios`'u, `bootx64.efi` uzantısız `\kernel`'ı yükler. Gerçek OVMF'de x64 UEFI → ELF → gerçek `kernel.elf` boot'u doğrulandı (`kernel/compat/ovmf.sh`); ring3, FAT16 ve ELF `exec` UEFI yolunda da çalışır.
@@ -47,7 +47,7 @@ ARM64 ana çekirdek, x86_64 yan çekirdek; iki taraf QEMU köprüsüyle konuşur
 
 - Gerçek donanım testi yok. x64 UEFI boot gerçek OVMF firmware'inde doğrulandı; AArch64 OVMF testi bu cihazda `qemu-system-aarch64` olmadığı için yapılamıyor.
 - UEFI tarafındaki AArch64 `\bios` payload'u hâlâ yalnızca COM1'e mesaj yazan küçük bir test ELF'idir; ARM64 ana çekirdeğin UEFI'den açılması yok.
-- USB sürücüsü yok. Grafik mod UEFI GOP ile çalışır; pixel font/pencere yöneticisi yok ve metin hâlâ VGA text API'sini kullanır. Ses yalnızca PC speaker `beep`'idir; gerçek ses kartı/PCM yok. Bu sürücüler x86 I/O portlarına bağlıdır ve ARM64 tarafında bulunmaz.
+- USB sürücüsü yok. Grafik mod UEFI GOP ile çalışır; pixel font/pencere yöneticisi yok ve metin hâlâ VGA text API'sini kullanır. Ses: PC speaker `beep` ve SB16 16-bit PCM/DMA5 var; DSP efektleri, stereo, ses kaydı ve kullanıcı ses API'si yok. Bu sürücüler x86 I/O portlarına bağlıdır ve ARM64 tarafında bulunmaz.
 - Ağ yığını yalnızca ARP/IPv4/UDP ve tek NE2000 ISA kartıyla sınırlı; TCP, DHCP, DNS, socket ABI ve kendi VNC sunucusu yok; VNC QEMU tarafında çalışır. Tarayıcı VNC'nin gönderdiği Unicode keysym'ler özel keymap ile eşlenir; büyük Türkçe harfler istemcinin gönderdiği Shift tuşuna bağlıdır.
 - A↔B köprüsü host pipe relay'dir; `fork`/`exec`/`wait` gerçek süreç/context switch değil, sanal kayıtlar; paylaşımlı bellek/IPC host taklididir.
 - `cc64 -exe` Win64/PE yolunda DLL import stub'ları eksik; `-arm64 -exe` artık bayrak sırasından bağımsız olarak açıkça reddediliyor (`-s` gerekir). Float/SIMD ve Win64 callback yok.

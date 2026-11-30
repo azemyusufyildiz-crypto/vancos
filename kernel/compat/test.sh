@@ -35,6 +35,9 @@ echo "== x64 ATA PIO + FAT16 disk =="
 echo "== x64 PCI + NE2000 + ARP/IPv4/UDP =="
 ./x64net.sh
 
+echo "== x64 SB16 PCM + DMA5 =="
+./x64audio.sh
+
 echo "== paylasilan A<->B syscall ABI =="
 ../../compat/ucabi.sh
 
