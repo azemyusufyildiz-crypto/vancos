@@ -13,9 +13,11 @@ python3 ucabi_test.py ./ucbridge
 
 echo "== B cekirdegi ABI numaralariyla uyum =="
 for pair in "WRITE 1" "GETPID 3" "GETTICK 4" "BRK 5" "FORK 6" "EXEC 7" \
-            "WAIT 8" "OPEN 9" "READ 10" "CLOSE 11" "EXIT 60"; do
+            "WAIT 8" "OPEN 9" "READ 10" "CLOSE 11" \
+            "SHM_CREATE 23" "SHM_WRITE 24" "SHM_READ 25" "SHM_DESTROY 26" \
+            "IPC_SEND 27" "IPC_RECV 28" "EXIT 60"; do
     set -- $pair
-    if ! grep -q "UC_SYS_$1 .* $2U" ucabi.h; then
+    if ! grep -q "UC_SYS_$1 .*$2U" ucabi.h; then
         echo "ucabi: UC_SYS_$1=$2 baslikta yok" >&2
         exit 1
     fi

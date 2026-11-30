@@ -23,7 +23,7 @@ ARM64 ana çekirdek, x86_64 yan çekirdek; iki taraf QEMU köprüsüyle konuşur
 - **Uzaktan erişim:** QEMU VNC sunucusu (5900 RFB, 5700 websocket); gerçek RFB istemcisiyle ham framebuffer, klavye ve fare olayları doğrulandı (`kernel/compat/x64vnc.sh`). VNC QEMU tarafındadır, çekirdeğin kendi ağ yığını değildir.
 - **Disk:** ATA PIO + FAT16; `open/create/read/write/close/lseek`, alt dizin, VFAT LFN, silme ve defrag (`syscall 19-22`), `DISK.TXT`, 2560 baytlık `NEW.TXT` (iki kümeye büyüme), diskten ELF `exec`.
 - **UEFI:** `bootaa64.efi` `\bios`'u, `bootx64.efi` uzantısız `\kernel`'ı yükler. Gerçek OVMF'de x64 UEFI → ELF → gerçek `kernel.elf` boot'u doğrulandı (`kernel/compat/ovmf.sh`); ring3, FAT16 ve ELF `exec` UEFI yolunda da çalışır.
-- **Köprü:** `compat/ucabi.h`, `ucbridge`, `pcomm bridge`; istek çerçevesinde sürüm, CRC ve monoton `seq` doğrulaması var.
+- **Köprü:** `compat/ucabi.h` (v2), `ucbridge`, `pcomm bridge`; sürüm, CRC ve monoton `seq` doğrulaması var. Sanal `fork`/`exec`/`wait`, paylaşımlı bellek (`shm_create/write/read/destroy`) ve IPC kuyruğu (`ipc_send/recv`) host tarafında modellenir.
 
 ## Derleme ve test
 
@@ -48,7 +48,7 @@ ARM64 ana çekirdek, x86_64 yan çekirdek; iki taraf QEMU köprüsüyle konuşur
 - UEFI tarafındaki AArch64 `\bios` payload'u hâlâ yalnızca COM1'e mesaj yazan küçük bir test ELF'idir; ARM64 ana çekirdeğin UEFI'den açılması yok.
 - USB ve ağ sürücüsü yok. Grafik mod UEFI GOP ile çalışır; pixel font/pencere yöneticisi yok ve metin hâlâ VGA text API'sini kullanır. Ses yalnızca PC speaker `beep`'idir; gerçek ses kartı/PCM yok. Bu sürücüler x86 I/O portlarına bağlıdır ve ARM64 tarafında bulunmaz.
 - VancOs'un içinde TCP/IP, socket ABI veya kendi VNC sunucusu yok; VNC QEMU tarafında çalışır. Tarayıcı VNC'nin gönderdiği Unicode keysym'ler özel keymap ile eşlenir; büyük Türkçe harfler istemcinin gönderdiği Shift tuşuna bağlıdır.
-- A↔B köprüsü host pipe relay'dir; `fork`/`exec`/`wait` tünellenmez, paylaşımlı bellek/IPC yok.
+- A↔B köprüsü host pipe relay'dir; `fork`/`exec`/`wait` gerçek süreç/context switch değil, sanal kayıtlar; paylaşımlı bellek/IPC host taklididir.
 - `cc64 -exe` Win64/PE yolunda DLL import stub'ları eksik; `-arm64 -exe` artık bayrak sırasından bağımsız olarak açıkça reddediliyor (`-s` gerekir). Float/SIMD ve Win64 callback yok.
 - SMP sınırlı: AP yalnızca çekirdek modunda çalışır; kullanıcı zamanlayıcısı, PIT/IRQ ve syscall yolu hâlâ yalnızca BSP'de. Heap sabit 64 KiB, first-fit ve spinlock'lu; `brk` ayrı bir mekanizma. AP boot yalnızca QEMU'da doğrulandı.
 

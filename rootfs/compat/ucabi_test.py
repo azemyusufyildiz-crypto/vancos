@@ -9,12 +9,15 @@ import time
 import zlib
 
 MAGIC = 0x55434142
-VERSION = 1
+VERSION = 2
 REQ = struct.Struct("<IHHQQQQII")   # 48 bayt
 RESP = struct.Struct("<IHHQII")     # 24 bayt
 
 WRITE, GETPID, GETTICK, BRK = 1, 3, 4, 5
 OPEN, READ, CLOSE, LSEEK = 9, 10, 11, 12
+FORK, EXEC, WAIT = 6, 7, 8
+SHM_CREATE, SHM_WRITE, SHM_READ, SHM_DESTROY = 23, 24, 25, 26
+IPC_SEND, IPC_RECV = 27, 28
 EXIT, PING = 60, 240
 
 
@@ -78,6 +81,11 @@ def main():
     if ret != (0x12345678 ^ 0xA5A5A5A5) & 0xFFFFFFFF or seq != 1:
         die("ping/seq")
 
+    # 1b. Tekrar eden seq reddedilmeli.
+    _, ret, _, _ = bridge.call(req(PING, 1, seq=1))
+    if ret != -1:
+        die("tekrar seq reddedilmedi")
+
     # 2. write: payload inline, stderr'e yazar (binary stdout kirlenmez).
     msg = b"UCABI bridge OK\n"
     _, ret, _, _ = bridge.call(req(WRITE, 2, len(msg), seq=2, payload=msg))
@@ -136,13 +144,59 @@ def main():
     if ret != -1:
         die("yanlis surum reddedilmedi")
 
-    # 7. Desteklenmeyen surec cagrilari -1 donmeli (takilmamali).
-    _, ret, _, _ = bridge.call(req(EXIT, 3, seq=14))
+    # 7. Sanal surec: fork -> exec -> wait, cikis kodu 42.
+    _, child, _, _ = bridge.call(req(FORK, seq=14))
+    if child <= 0:
+        die(f"fork child={child}")
+    pname = b"child.bin\0"
+    _, ret, _, _ = bridge.call(req(EXEC, len(pname), seq=15, payload=pname))
+    if ret != 0:
+        die("exec")
+    _, ret, _, _ = bridge.call(req(WAIT, child, seq=16))
     if ret != -1:
-        die("exit kopru uzerinden kabul edildi")
+        die("wait: cocuk cikmamisken -1 gelmedi")
+    _, ret, _, _ = bridge.call(req(EXIT, 42, seq=17))
+    if ret != 0:
+        die("exit")
+    _, code, _, _ = bridge.call(req(WAIT, child, seq=18))
+    if code != 42:
+        die(f"wait cikis kodu {code} != 42")
+    _, ret, _, _ = bridge.call(req(WAIT, child, seq=19))
+    if ret != -1:
+        die("wait: temizlenen cocuk tekrar donmedi")
+
+    # 8. Paylasilan bellek: create/write/read/destroy.
+    _, handle, _, _ = bridge.call(req(SHM_CREATE, 64, seq=20))
+    if handle <= 0:
+        die("shm_create")
+    data = b"vancos-shm-42"
+    _, n, _, _ = bridge.call(req(SHM_WRITE, handle, 8, len(data), seq=21,
+                               payload=data))
+    if n != len(data):
+        die("shm_write")
+    _, n, _, out = bridge.call(req(SHM_READ, handle, 8, len(data), seq=22),
+                              expect_payload=True)
+    if n != len(data) or out != data:
+        die(f"shm_read ret={n} data={out!r}")
+    _, ret, _, _ = bridge.call(req(SHM_DESTROY, handle, seq=23))
+    if ret != 0:
+        die("shm_destroy")
+
+    # 9. IPC kuyrugu: gonderen ayni kopru oldugu icin from=pid.
+    _, pid, _, _ = bridge.call(req(GETPID, seq=24))
+    msg = b"ipc-merhaba"
+    _, ret, _, _ = bridge.call(req(IPC_SEND, pid, 0, len(msg), seq=25,
+                                 payload=msg))
+    if ret != 0:
+        die("ipc_send")
+    _, n, _, out = bridge.call(req(IPC_RECV, pid, 64, seq=26),
+                              expect_payload=True)
+    if n != len(msg) or out != msg:
+        die(f"ipc_recv ret={n} data={out!r}")
 
     bridge.close()
-    print("ucabi: A<->B protokolu OK (write/getpid/gettick/brk/file/ping/crc)")
+    print("ucabi: A<->B protokolu OK (write/getpid/gettick/brk/file/ping/crc/"
+          "fork/exec/wait/shm/ipc)")
 
 
 if __name__ == "__main__":

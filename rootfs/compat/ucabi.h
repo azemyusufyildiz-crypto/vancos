@@ -23,14 +23,25 @@
      16 screen_color(attr)    -> VGA renk özniteligi (örn. 0x1F)
      17 beep(freq,ms)         -> PC speaker
      18 mouse_read(buf[4])    -> buttons,x,y,valid (x64 B)
-     60 exit(code)            -> kopru tarafinda desteklenmez (-1)
+     23 shm_create(size)      -> paylasilan bellek tanitici
+     24 shm_write(h,off,len)  + payload -> yazilan bayt
+     25 shm_read(h,off,len)   -> cevap payload'i
+     26 shm_destroy(h)
+     27 ipc_send(to,len)      + payload -> 0
+     28 ipc_recv(from,len)    -> cevap payload'i
+     60 exit(code)            -> bekleyen cocugun cikis kodunu kaydeder
+
+   Kopru uzerinde fork/exec/wait "sanal surec" olarak modellenir: fork()
+   bir cocuk tanitici dondurur, exec() en son acilan cocuga ad verir,
+   exit() o cocugun cikis kodunu kaydeder, wait() ise kodunu verip
+   cocugu temizler. Gercek POSIX sureci/context switch tasinmaz.
      240 ping(token)          -> token ^ 0xA5A5A5A5
 
    Kopru, istek frame'ini stdin'den; cevap frame'ini stdout'a yazar.
    Tanilamalar stderr'e gider, boylece binary akis bozulmaz. */
 
 #define UCABI_MAGIC      0x55434142U   /* 'UCAB' */
-#define UCABI_VERSION    1U
+#define UCABI_VERSION    2U
 
 #define UC_SYS_WRITE     1U
 #define UC_SYS_GETPID    3U
@@ -53,6 +64,12 @@
 #define UC_SYS_UNLINK    20U
 #define UC_SYS_RMDIR     21U
 #define UC_SYS_DEFRAG    22U
+#define UC_SYS_SHM_CREATE 23U
+#define UC_SYS_SHM_WRITE 24U
+#define UC_SYS_SHM_READ  25U
+#define UC_SYS_SHM_DESTROY 26U
+#define UC_SYS_IPC_SEND  27U
+#define UC_SYS_IPC_RECV  28U
 #define UC_SYS_EXIT      60U
 #define UC_SYS_PING      240U
 
