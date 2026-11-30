@@ -5,6 +5,40 @@ set -e
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
+TARGET="hybrid"
+case "${1:-}" in
+    --target|-t)
+        TARGET="${2:-hybrid}"
+        shift 2 || true
+        ;;
+    --target=*)
+        TARGET="${1#--target=}"
+        shift || true
+        ;;
+    arm|hybrid)
+        TARGET="$1"
+        shift || true
+        ;;
+    "" )
+        ;;
+    -h|--help)
+        echo "Kullanim: ./build.sh [--target arm|hybrid]"
+        echo "  arm    : ARM64 yerel araclar + bootaa64.efi"
+        echo "  hybrid : arm + x86_64 cekirdek/UEFI/compat (varsayilan)"
+        exit 0
+        ;;
+    *)
+        echo "Bilinmeyen arguman: $1" >&2
+        echo "Kullanim: ./build.sh [--target arm|hybrid]" >&2
+        exit 1
+        ;;
+esac
+if [ "$TARGET" != "arm" ] && [ "$TARGET" != "hybrid" ]; then
+    echo "Gecersiz hedef: $TARGET (arm|hybrid)" >&2
+    exit 1
+fi
+echo "==> hedef: $TARGET"
+
 echo "== 1/12 pdpclib =="
 cd pdpclib
 rm -f *.o pdplinux.a pdptest
@@ -60,26 +94,33 @@ for tool in pdas pdld; do
 done
 [ -f "$ROOT/boot/bootaa64.efi" ] && cp "$ROOT/boot/bootaa64.efi" "$ROOT/rootfs/bootaa64.efi"
 
-echo "== 10/12 cift ISA / QEMU uyumluluk katmani =="
-( cd "$ROOT/kernel/x64-bin" && ./build.sh )
-mkdir -p "$ROOT/rootfs/compat"
-cp -r "$ROOT/kernel/compat/." "$ROOT/rootfs/compat/"
-cp -r "$ROOT/compat/." "$ROOT/rootfs/compat/"
-cp "$ROOT/kernel/x64-bin/hello64" "$ROOT/rootfs/compat/hello64"
+if [ "$TARGET" = "hybrid" ]; then
+    echo "== 10/12 cift ISA / QEMU uyumluluk katmani =="
+    ( cd "$ROOT/kernel/x64-bin" && ./build.sh )
+    mkdir -p "$ROOT/rootfs/compat"
+    cp -r "$ROOT/kernel/compat/." "$ROOT/rootfs/compat/"
+    cp -r "$ROOT/compat/." "$ROOT/rootfs/compat/"
+    cp "$ROOT/kernel/x64-bin/hello64" "$ROOT/rootfs/compat/hello64"
 
-echo "== 11/12 ARM uzerinde x64 derleyici + ikinci cekirdek + UEFI(B) =="
-( cd "$ROOT/kernel/x64-compiler" && ./build.sh )
-( cd "$ROOT/kernel/x64" && ./build.sh && ./efi_build.sh )
-mkdir -p "$ROOT/rootfs/compat" "$ROOT/rootfs/efi"
-cp "$ROOT/kernel/x64-compiler/x64cc" "$ROOT/rootfs/compat/x64cc"
-cp "$ROOT/kernel/x64-compiler/hello64c.c" "$ROOT/rootfs/compat/hello64c.c"
-cp "$ROOT/kernel/x64-compiler/hello64c" "$ROOT/rootfs/compat/hello64c"
-cp "$ROOT/boot/bootaa64.efi" "$ROOT/rootfs/efi/bootaa64.efi"
-cp "$ROOT/kernel/x64/bootx64.efi" "$ROOT/rootfs/efi/bootx64.efi"
-# B UEFI'si ESP'de uzantisiz \kernel ELF'ini arar: artik gercek cekirdek.
-cp "$ROOT/kernel/x64/kernel.elf" "$ROOT/rootfs/efi/kernel"
+    echo "== 11/12 ARM uzerinde x64 derleyici + ikinci cekirdek + UEFI(B) =="
+    ( cd "$ROOT/kernel/x64-compiler" && ./build.sh )
+    ( cd "$ROOT/kernel/x64" && ./build.sh && ./efi_build.sh )
+    mkdir -p "$ROOT/rootfs/compat" "$ROOT/rootfs/efi"
+    cp "$ROOT/kernel/x64-compiler/x64cc" "$ROOT/rootfs/compat/x64cc"
+    cp "$ROOT/kernel/x64-compiler/hello64c.c" "$ROOT/rootfs/compat/hello64c.c"
+    cp "$ROOT/kernel/x64-compiler/hello64c" "$ROOT/rootfs/compat/hello64c"
+    cp "$ROOT/boot/bootaa64.efi" "$ROOT/rootfs/efi/bootaa64.efi"
+    cp "$ROOT/kernel/x64/bootx64.efi" "$ROOT/rootfs/efi/bootx64.efi"
+    # B UEFI'si ESP'de uzantisiz \kernel ELF'ini arar: artik gercek cekirdek.
+    cp "$ROOT/kernel/x64/kernel.elf" "$ROOT/rootfs/efi/kernel"
 
-echo "== 12/12 ikiz cekirdek dogrulama =="
-"$ROOT/kernel/compat/uefi.sh"
+    echo "== 12/12 ikiz cekirdek dogrulama =="
+    "$ROOT/kernel/compat/uefi.sh"
 
-echo "Bitti: iki cekirdek (ARM64 + x64), iki UEFI, x64 derleyici ARM uzerinde, rootfs"
+    echo "Bitti: iki cekirdek (ARM64 + x64), iki UEFI, x64 derleyici ARM uzerinde, rootfs"
+else
+    echo "== 10/12 ARM-only hedef: x64/compat atlandi =="
+    mkdir -p "$ROOT/rootfs/efi"
+    cp "$ROOT/boot/bootaa64.efi" "$ROOT/rootfs/efi/bootaa64.efi"
+    echo "Bitti: ARM-only hedef (ARM64 araclar + bootaa64.efi), rootfs"
+fi
