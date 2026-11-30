@@ -4,14 +4,15 @@
   <img src="docs/assets/vancos-banner.png" alt="VancOs banner" width="100%">
 </p>
 
-VancOs is a **hybrid operating system experiment and learning platform** derived from the PDOS source tree.
+VancOs is an **ARM-first operating system experiment** derived from the PDOS source tree. It also contains an x86_64 hybrid path, but **hybrid development is temporarily paused** (kept in-repo, not deleted).
 
-This repository does **not** claim to be a finished operating system. The goal is to keep ARM64 and x86_64 work in the same tree and improve the boot flow, kernel fundamentals, drivers, syscall ABI, and toolchain in **small, testable steps**.
+This repository does **not** claim to be a finished operating system. The current focus is to improve the ARM64 toolchain, boot flow, and userland in **small, testable steps**.
 
 > **Honest status summary**
-> - Working pieces exist: ARM64 toolchain, x64 kernel, UEFI loaders, FAT16/disk, basic networking/audio, initial SMP, and the ucabi bridge.
+> - **Active focus:** VancOs ARM (`bios`, `pcomm`, `uemacs`, `cc64`, `pdas`, `pdld`, SDK, `bootaa64.efi`).
+> - **Paused/experimental:** x64 hybrid kernel/OVMF/QEMU/ucabi flow. Code remains for later, but it is not the current priority.
 > - It is not a production/daily-use OS.
-> - Most validation runs under QEMU/OVMF; real hardware coverage is limited.
+> - Most historical validation for hybrid was under QEMU/OVMF; real hardware coverage is limited.
 > - Gaps are not hidden; see [Known Limitations & Gaps](#known-limitations--gaps).
 
 ---
@@ -67,18 +68,17 @@ VancOs is inspired by PDOS but moves in a different direction:
 
 ## Releases
 
-VancOs can be built for two targets. The default target is **Hybrid**.
+VancOs has two targets. **ARM is the default and active target. Hybrid is temporarily paused** (experimental/archive; kept in tree, not removed).
 
-| Release | Command | Contents | When to use |
-|---|---|---|---|
-| **VancOs ARM** | `./build.sh --target arm`<br>`./build-arm.sh` | `bios`, `pcomm`, `uemacs`, `cc64`, `pdas`, `pdld`, SDK `hello`, `bootaa64.efi`, rootfs | ARM64 toolchain, AArch64 UEFI experiments, faster/focused builds |
-| **VancOs Hybrid** | `./build.sh --target hybrid`<br>`./build-hybrid.sh` | ARM target + x64 `kernel.elf`, `bootx64.efi`, x64-bin, x64-compiler, QEMU/OVMF compat, ucabi | x64 kernel, drivers, SMP, disk, networking, audio, OVMF, ABI tests |
+| Release | Command | Status | Contents | When to use |
+|---|---|---|---|---|
+| **VancOs ARM** | `./build.sh --target arm`<br>`./build-arm.sh` | **Active (default)** | `bios`, `pcomm`, `uemacs`, `cc64`, `pdas`, `pdld`, SDK `hello`, `bootaa64.efi`, rootfs | ARM64 toolchain, AArch64 UEFI experiments, main development focus |
+| **VancOs Hybrid** | `./build.sh --target hybrid`<br>`./build-hybrid.sh` | **Paused / experimental** | ARM target + x64 `kernel.elf`, `bootx64.efi`, x64-bin, x64-compiler, QEMU/OVMF compat, ucabi | Only when intentionally revisiting the archived x64/hybrid work |
 
 ### Release Selection Guide
 
-- **Only working on ARM tools/side:** `arm`.
-- **Working on x64 kernel, drivers, syscalls, SMP, networking, disk, OVMF:** `hybrid`.
-- **Validating the full README/test flow:** `hybrid` + `kernel/compat/test.sh`.
+- **Normal development now:** `arm` (or just `./build.sh`).
+- **Revisit old x64/hybrid experiments:** `hybrid` explicitly, knowing it is paused/experimental.
 
 ---
 
@@ -187,25 +187,25 @@ Typical Termux/aarch64 development environment:
 - `python3`
 - `git`
 
-For hybrid/x64 tests:
+For paused hybrid/x64 tests (only if intentionally revisiting):
 
 - `qemu-system-x86_64`
 - OVMF firmware files (scripts look in known locations)
 - `mtools` (useful for FAT16 image/disk tests)
 - `llvm-readelf` / `readelf` / `objdump` (debug/inspection)
 
-> Note: If `qemu-system-aarch64` is missing on this device, AArch64 OVMF tests cannot be run.
+> Note: Hybrid is paused/experimental. Default build is ARM.
 
 ### 2) Build
 
 ```sh
-# Default: Hybrid
+# Default: ARM (active)
 ./build.sh
 
-# ARM only
+# ARM explicitly
 ./build.sh --target arm
 
-# Hybrid only
+# Hybrid (paused/experimental, kept in tree)
 ./build.sh --target hybrid
 
 # Help
@@ -222,13 +222,11 @@ Short wrappers:
 ### 3) Basic Tests
 
 ```sh
-# UEFI image/boot components
+# Active ARM path
 ./boot/test.sh
-
-# Rootfs tools, cc64, pdas/pdld, ucabi, ARM64 tests
 ./rootfs/test.sh
 
-# x64 kernel + OVMF + drivers + SMP + networking + audio + ucabi
+# Paused/experimental hybrid path (only when intentionally revisiting)
 ./kernel/compat/test.sh
 ```
 
@@ -656,19 +654,17 @@ This list is intentionally detailed.
 
 ## Suggested Focus
 
-If the goal is to make VancOs meaningfully stronger (not just bigger), focus in this order:
+With hybrid paused, focus on **VancOs ARM**:
 
 | Priority | Focus | Why | Expected payoff |
 |---:|---|---|---|
-| **1** | **SMP/process model hardening** | SMP currently works in a narrow demo scope; AP syscalls/scheduler/resource lifecycle are limited. | Makes the kernel more real: safer process lifecycle, clearer CPU roles, fewer hidden traps. |
-| **2** | **Memory management basics (VMA/brk/guard/user heap)** | Fixed 64 KiB kernel heap + simple brk + process windows are enough for tests but fragile for growth. | Enables richer user programs and safer isolation. |
-| **3** | **Filesystem/disk robustness** | FAT16 already works; next value is robustness, error handling, and clearer VFS-like boundaries. | Better persistence and less corruption/debug pain. |
-| **4** | **Networking realism** | Current stack proves TCP socket ABI, but lacks DHCP/DNS/retransmit/multi-socket. | Moves from demo networking to usable networking. |
-| **5** | **A<->B real transport design (careful, staged)** | ucbridge is useful but explicitly a host shim; replacing it is large. | Real hybrid-kernel story, but only after kernel/process basics are solid. |
-| **6** | **cc64 backend improvements (targeted)** | Useful, but generated code and ABI complexity make it expensive. | Better compiler capability; best done in narrow, testable slices. |
-| **7** | **Graphics/USB/audio expansion** | Visible, but can consume lots of effort before core OS reliability improves. | Better demos; lower core-OS leverage than 1-4. |
+| **1** | **ARM build/test reliability** | ARM is now the default; build and rootfs flow must be boringly reliable. | Fast iteration, fewer regressions. |
+| **2** | **ARM userland/toolchain quality** | `bios/pcomm/uemacs/cc64/pdas/pdld` are the main visible product now. | More usable ARM release. |
+| **3** | **AArch64 boot path** | `bootaa64.efi` exists, but full ARM kernel/boot story is limited. | Clear path from loader to real ARM OS behavior. |
+| **4** | **Minimal ARM64 kernel plan** | Real ARM OS needs kernel fundamentals, not only userland tools. | Defines scope before large coding. |
+| **5** | **Keep hybrid archived, not deleted** | Hybrid/x64 code may be useful later, but it is not current focus. | No lost work, no current distraction. |
 
-**Recommendation:** Focus on **#1 SMP/process lifecycle + #2 memory management basics** first. They improve kernel correctness and unlock other work. Avoid jumping straight into “real A<->B kernel transport” or big cc64 rewrites before process/memory boundaries are solid.
+**Recommendation:** Start with **#1 + #2**. Don’t delete hybrid; just don’t spend time on it unless there’s a specific reason.
 
 ---
 

@@ -5,10 +5,10 @@ set -e
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
-TARGET="hybrid"
+TARGET="arm"
 case "${1:-}" in
     --target|-t)
-        TARGET="${2:-hybrid}"
+        TARGET="${2:-arm}"
         shift 2 || true
         ;;
     --target=*)
@@ -23,8 +23,8 @@ case "${1:-}" in
         ;;
     -h|--help)
         echo "Kullanim: ./build.sh [--target arm|hybrid]"
-        echo "  arm    : ARM64 yerel araclar + bootaa64.efi"
-        echo "  hybrid : arm + x86_64 cekirdek/UEFI/compat (varsayilan)"
+        echo "  arm    : ARM64 yerel araclar + bootaa64.efi (varsayilan)"
+        echo "  hybrid : arm + x86_64 cekirdek/UEFI/compat (gecici duraklatildi; deneysel)"
         exit 0
         ;;
     *)
@@ -95,6 +95,7 @@ done
 [ -f "$ROOT/boot/bootaa64.efi" ] && cp "$ROOT/boot/bootaa64.efi" "$ROOT/rootfs/bootaa64.efi"
 
 if [ "$TARGET" = "hybrid" ]; then
+    echo "== UYARI: hybrid hedef gecici olarak duraklatildi (deneysel/arsiv). =="
     echo "== 10/12 cift ISA / QEMU uyumluluk katmani =="
     ( cd "$ROOT/kernel/x64-bin" && ./build.sh )
     mkdir -p "$ROOT/rootfs/compat"
@@ -117,10 +118,10 @@ if [ "$TARGET" = "hybrid" ]; then
     echo "== 12/12 ikiz cekirdek dogrulama =="
     "$ROOT/kernel/compat/uefi.sh"
 
-    echo "Bitti: iki cekirdek (ARM64 + x64), iki UEFI, x64 derleyici ARM uzerinde, rootfs"
+    echo "Bitti: hybrid (deneysel/arsiv) derlendi; aktif odak ARM."
 else
-    echo "== 10/12 ARM-only hedef: x64/compat atlandi =="
+    echo "== 10/12 ARM hedef: x64/compat atlandi =="
     mkdir -p "$ROOT/rootfs/efi"
     cp "$ROOT/boot/bootaa64.efi" "$ROOT/rootfs/efi/bootaa64.efi"
-    echo "Bitti: ARM-only hedef (ARM64 araclar + bootaa64.efi), rootfs"
+    echo "Bitti: ARM hedef (ARM64 araclar + bootaa64.efi), rootfs"
 fi
