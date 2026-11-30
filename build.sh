@@ -86,8 +86,15 @@ else
     echo "boot/build.sh yok, atlanıyor"
 fi
 
-echo "== 9/12 rootfs =="
-mkdir -p "$ROOT/rootfs/dos" "$ROOT/rootfs/tmp"
+echo "== 9/12 ARM64 kernel (QEMU virt) =="
+if [ -f "$ROOT/kernel/arm64/build.sh" ]; then
+    ( cd "$ROOT/kernel/arm64" && ./build.sh )
+else
+    echo "kernel/arm64/build.sh yok, atlanıyor"
+fi
+
+echo "== 10/12 rootfs =="
+mkdir -p "$ROOT/rootfs/dos" "$ROOT/rootfs/tmp" "$ROOT/rootfs/efi"
 cp "$ROOT/generic/bios" "$ROOT/rootfs/bios"
 cp "$ROOT/generic/pcomm" "$ROOT/rootfs/dos/pcomm"
 cp "$ROOT/memacs/uemacs" "$ROOT/rootfs/dos/uemacs"
@@ -97,6 +104,8 @@ for tool in pdas pdld; do
     [ -f "$ROOT/$tool/$tool" ] && cp "$ROOT/$tool/$tool" "$ROOT/rootfs/dos/$tool"
 done
 [ -f "$ROOT/boot/bootaa64.efi" ] && cp "$ROOT/boot/bootaa64.efi" "$ROOT/rootfs/bootaa64.efi"
+[ -f "$ROOT/boot/bootaa64.efi" ] && cp "$ROOT/boot/bootaa64.efi" "$ROOT/rootfs/efi/bootaa64.efi"
+[ -f "$ROOT/kernel/arm64/kernel.elf" ] && cp "$ROOT/kernel/arm64/kernel.elf" "$ROOT/rootfs/efi/kernel"
 
 if [ "$TARGET" = "hybrid" ]; then
     echo "== HATA: hybrid kodu bu depodan ayrildi. =="
@@ -104,8 +113,9 @@ if [ "$TARGET" = "hybrid" ]; then
     echo "Bu depo artik sadece VancOs ARM hedefini icerir."
     exit 1
 else
-    echo "== 10/12 ARM hedef: rootfs/efi hazirligi =="
-    mkdir -p "$ROOT/rootfs/efi"
-    cp "$ROOT/boot/bootaa64.efi" "$ROOT/rootfs/efi/bootaa64.efi"
-    echo "Bitti: ARM hedef (ARM64 araclar + bootaa64.efi), rootfs"
+    echo "== 11/12 ARM hedef dogrulama =="
+    if [ -f "$ROOT/kernel/arm64/kernel.elf" ]; then
+        llvm-readelf -h "$ROOT/kernel/arm64/kernel.elf" | grep -E 'Machine:|Entry point address:' || true
+    fi
+    echo "Bitti: ARM hedef (ARM64 araclar + bootaa64.efi + kernel.elf), rootfs"
 fi

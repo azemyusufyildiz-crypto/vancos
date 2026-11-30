@@ -1,0 +1,34 @@
+.section .text.boot, "ax"
+.global _start
+.extern kernel_main
+.extern __bss_start
+.extern __bss_end
+.extern __stack_top
+
+_start:
+    /* Only run on CPU0; others park */
+    mrs x1, mpidr_el1
+    and x1, x1, #0xFF
+    cbnz x1, .Lpark
+
+    ldr x0, =__stack_top
+    mov sp, x0
+
+    /* Zero BSS */
+    ldr x0, =__bss_start
+    ldr x1, =__bss_end
+.Lbss:
+    cmp x0, x1
+    b.hs .Lbss_done
+    str xzr, [x0], #8
+    b .Lbss
+.Lbss_done:
+    bl kernel_main
+
+.Lhalt:
+    wfe
+    b .Lhalt
+
+.Lpark:
+    wfe
+    b .Lpark
