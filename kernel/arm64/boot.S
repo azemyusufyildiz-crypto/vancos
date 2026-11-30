@@ -23,6 +23,7 @@ _start:
     str xzr, [x0], #8
     b .Lbss
 .Lbss_done:
+    bl vector_table_install
     bl kernel_main
 
 .Lhalt:

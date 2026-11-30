@@ -39,6 +39,7 @@ static void cmd_help(void)
     uart_puts("  clear    - clear screen\n");
     uart_puts("  ticks    - timer counter/frequency\n");
     uart_puts("  meminfo  - basic memory info\n");
+    uart_puts("  panic    - trigger exception test\n");
     uart_puts("  halt     - stop CPU (WFE loop)\n");
 }
 
@@ -71,6 +72,7 @@ static void run_cmd(char *line)
     if (streq(line, "ticks")) { cmd_ticks(); return; }
     if (streq(line, "meminfo")) { cmd_meminfo(); return; }
     if (streq(line, "halt")) { uart_puts("Halting.\n"); for(;;) __asm__ volatile("wfe"); }
+    if (streq(line, "panic")) { uart_puts("Triggering exception...\n"); __asm__ volatile("brk #1"); return; }
     if (starts(line, "echo ")) { uart_puts(line+5); uart_puts("\n"); return; }
     uart_puts("unknown command: "); uart_puts(line); uart_puts(" (try help)\n");
 }
