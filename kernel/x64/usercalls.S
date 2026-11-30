@@ -142,3 +142,12 @@ u_lseek:
     syscall
     ret
 .size u_lseek, . - u_lseek
+
+.global u_create
+.type u_create, @function
+u_create:
+    /* RDI=name, RSI=len, RDX=flags (0) -> yeni FAT16 dosyasi */
+    movl $13, %eax
+    syscall
+    ret
+.size u_create, . - u_create

@@ -70,6 +70,7 @@ struct fdent
     int disk;                    /* 1 = FAT16 disk dosyasi */
     unsigned long disk_cluster;  /* disk dosyasinin ilk kumesi */
     unsigned long disk_size;     /* disk dosyasinin bayt uzunlugu */
+    unsigned long disk_dirindex; /* kok dizin girdisi (buyume icin) */
     unsigned long off;           /* dosya icindeki konum */
 };
 
@@ -276,6 +277,7 @@ static void paging_init(void)
             procs[i].fds[j].disk = 0;
             procs[i].fds[j].disk_cluster = 0;
             procs[i].fds[j].disk_size = 0;
+            procs[i].fds[j].disk_dirindex = 0;
             procs[i].fds[j].off = 0;
         }
     }
@@ -649,6 +651,7 @@ static void syscall_init(void)
    10 = read(fd, buf, len)       -> okunan bayt sayisi
    11 = close(fd)
    12 = lseek(fd, off, whence=0)
+   13 = create(name, len)       -> yeni FAT16 dosyasi, fd döner
    60 = exit(code) */
 long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
                   unsigned long a4, unsigned long nr)
@@ -683,21 +686,19 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         }
         df.cluster = current->fds[fd].disk_cluster;
         df.size = current->fds[fd].disk_size;
+        df.dir_index = current->fds[fd].disk_dirindex;
         off = current->fds[fd].off;
         n = a3;
-        if (off >= df.size)
+        if (off > df.size)
         {
-            return 0;
-        }
-        if (n > df.size - off)
-        {
-            n = df.size - off;                /* dosya buyumez */
+            return -1;                        /* lseek zaten engeller */
         }
         put = diskfs_write(&df, off, (const void *)a2, n);
         if (put < 0)
         {
             return -1;
         }
+        current->fds[fd].disk_size = df.size;
         current->fds[fd].off = off + (unsigned long)put;
         return put;
     }
@@ -775,7 +776,10 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
                                           current_user_rsp, 0);
         for (j = 0; j < MAX_FDS; j++)
         {
-            procs[ci].fds[j] = current->fds[j];  /* fork: fd'leri miras al */
+            /* 40 baytlik fdent yapisi icin derleyici memcpy() uretmesin;
+               freestanding cekirdekte kmemcpy() kullanilir. */
+            kmemcpy(&procs[ci].fds[j], &current->fds[j],
+                    sizeof(struct fdent));   /* fork: fd'leri miras al */
         }
         return (long)ci;
     }
@@ -846,6 +850,35 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         current->state = 2;
         sched_iret(next_frame(0));
     }
+    if (nr == UC_SYS_CREATE)         /* create(name, len) - yeni FAT16 dosyasi */
+    {
+        unsigned long fd;
+        struct diskfs_file df;
+
+        if (!diskfs_ready() || !user_range_ok(current, a1, a2) ||
+            a2 == 0 || a3 != 0)
+        {
+            return -1;
+        }
+        for (fd = 0; fd < MAX_FDS; fd++)
+        {
+            if (current->fds[fd].file < 0 && !current->fds[fd].disk)
+            {
+                break;
+            }
+        }
+        if (fd == MAX_FDS || diskfs_create((const char *)a1, a2, &df) != 0)
+        {
+            return -1;
+        }
+        current->fds[fd].file = -1;
+        current->fds[fd].disk = 1;
+        current->fds[fd].disk_cluster = df.cluster;
+        current->fds[fd].disk_size = df.size;
+        current->fds[fd].disk_dirindex = df.dir_index;
+        current->fds[fd].off = 0;
+        return (long)fd;
+    }
     if (nr == UC_SYS_OPEN)           /* open(name, len, flags) - RAM fs/disk */
     {
         unsigned int idx, fd;
@@ -882,6 +915,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
             current->fds[fd].disk = 1;
             current->fds[fd].disk_cluster = df.cluster;
             current->fds[fd].disk_size = df.size;
+            current->fds[fd].disk_dirindex = df.dir_index;
             current->fds[fd].off = 0;
             return (long)fd;
         }
@@ -904,6 +938,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         {
             df.cluster = current->fds[fd].disk_cluster;
             df.size = current->fds[fd].disk_size;
+            df.dir_index = current->fds[fd].disk_dirindex;
             size = df.size;
             if (off >= size)
             {
@@ -952,6 +987,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         current->fds[fd].disk = 0;
         current->fds[fd].disk_cluster = 0;
         current->fds[fd].disk_size = 0;
+        current->fds[fd].disk_dirindex = 0;
         current->fds[fd].off = 0;
         return 0;
     }

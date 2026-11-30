@@ -1,6 +1,7 @@
 /* VancOs x64: ATA/IDE PIO (master, 28-bit LBA) + tek bölümlü FAT16.
-   QEMU -drive ...,if=ide ile verilen ham imaj kök dizininden okunur ve
-   mevcut kümelerin içine overwrite yazılır. Alt dizin/yeni dosya yok. */
+   QEMU -drive ...,if=ide ile verilen ham imaj kök dizininden okunur;
+   overwrite, küme ayırarak büyütme ve yeni 8.3 dosya oluşturma yapılır.
+   Alt dizin yok. */
 
 #include "diskfs.h"
 
@@ -44,6 +45,7 @@ static unsigned long sectors_per_cluster;
 static unsigned long bytes_per_sector;
 static unsigned long root_entries;
 static unsigned long fat_sectors;
+static unsigned long data_clusters;    /* küme 2'den itibaren kullanılabilir */
 static unsigned int  num_fats;
 
 static void outb(unsigned short port, unsigned char value)
@@ -299,6 +301,20 @@ int diskfs_init(void)
     root_lba = fat_lba + num_fats * fat_sectors;
     data_lba = root_lba + root_dir_sectors;
 
+    /* BPB'nin toplam sektor sayisi bolume gorelidir; veri kumeleri ise
+       mutlak data_lba'den baslar. Kume ayirma bu siniri asmayacak. */
+    data_clusters = (total > data_lba - part_lba)
+                    ? (total - (data_lba - part_lba)) / sectors_per_cluster
+                    : 0UL;
+    if (data_clusters > 0xFFEFUL)
+    {
+        data_clusters = 0xFFEFUL;      /* FAT16 son kullanilabilir kume */
+    }
+    if (data_clusters == 0)
+    {
+        return -1;
+    }
+
     ready = 1;
     return 0;
 }
@@ -365,6 +381,210 @@ static unsigned short fat_entry(unsigned short cluster)
     return rd16(fat_buf + pos);
 }
 
+/* FAT girdisini iki kopyaya da yazar (küme zinciri tutarlı kalsın). */
+static int fat_set(unsigned short cluster, unsigned short value)
+{
+    unsigned long off = (unsigned long)cluster * 2UL;
+    unsigned long lba = off / bytes_per_sector;
+    unsigned long pos = off % bytes_per_sector;
+    unsigned int f;
+
+    if (cluster < 2U || cluster >= 0xFFF0U)
+    {
+        return -1;
+    }
+    for (f = 0; f < num_fats; f++)
+    {
+        unsigned long flba = fat_lba + (unsigned long)f * fat_sectors + lba;
+
+        if (ata_read_sectors(flba, 1, fat_buf) != 0)
+        {
+            return -1;
+        }
+        fat_buf[pos] = (unsigned char)(value & 0xFFU);
+        fat_buf[pos + 1UL] = (unsigned char)(value >> 8);
+        if (ata_write_sectors(flba, 1, fat_buf) != 0)
+        {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+/* İlk boş FAT16 kümesini ayırır ve EOC (0xFFFF) olarak işaretler. */
+static unsigned short fat_alloc(void)
+{
+    unsigned long max = data_clusters + 2UL;
+    unsigned long c = 2UL;
+
+    if (max > 0xFFEFUL)
+    {
+        max = 0xFFEFUL;
+    }
+    while (c < max)
+    {
+        unsigned long sec = c / 256UL;
+        unsigned long pos = c % 256UL;
+
+        if (ata_read_sectors(fat_lba + sec, 1, fat_buf) != 0)
+        {
+            return 0;
+        }
+        for (; pos < 256UL && c < max; pos++, c++)
+        {
+            if (rd16(fat_buf + pos * 2UL) == 0U)
+            {
+                unsigned short cl = (unsigned short)c;
+
+                if (fat_set(cl, 0xFFFFU) != 0)
+                {
+                    return 0;
+                }
+                return cl;
+            }
+        }
+    }
+    return 0;                         /* disk dolu */
+}
+
+/* Bir önceki kümeyi yeni ayrılan kümeye bağlar; hata olursa yeni kümeyi
+   tekrar boşa çıkarır. */
+static unsigned long fat_grow(unsigned long prev)
+{
+    unsigned short next = fat_alloc();
+
+    if (next == 0U)
+    {
+        return 0;
+    }
+    if (fat_set((unsigned short)prev, next) != 0)
+    {
+        (void)fat_set(next, 0U);
+        return 0;
+    }
+    return (unsigned long)next;
+}
+
+/* Kök dizin 32 baytlık girdilerden oluşur; 512 baytlık sektörde 16 girdi. */
+static int dir_read(unsigned long index, unsigned char out[32])
+{
+    unsigned int i;
+
+    if (index >= root_entries ||
+        ata_read_sectors(root_lba + index / 16UL, 1, sector_buf) != 0)
+    {
+        return -1;
+    }
+    for (i = 0; i < 32U; i++)
+    {
+        out[i] = sector_buf[(index % 16UL) * 32UL + i];
+    }
+    return 0;
+}
+
+static int dir_write(unsigned long index, const unsigned char e[32])
+{
+    unsigned int i;
+
+    if (index >= root_entries ||
+        ata_read_sectors(root_lba + index / 16UL, 1, sector_buf) != 0)
+    {
+        return -1;
+    }
+    for (i = 0; i < 32U; i++)
+    {
+        sector_buf[(index % 16UL) * 32UL + i] = e[i];
+    }
+    return ata_write_sectors(root_lba + index / 16UL, 1, sector_buf);
+}
+
+static int names_equal(const unsigned char e[11], const unsigned char want[11])
+{
+    unsigned int i;
+
+    for (i = 0; i < 11U; i++)
+    {
+        if (upper(e[i]) != want[i])
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Var olan girdiyi bulur veya yazılabilecek boş (0x00/0xE5) girdi döner. */
+static int dir_slot(const char *name, unsigned long len,
+                    unsigned long *index, int *found)
+{
+    unsigned char want[11], e[32];
+    unsigned long i, free_slot = root_entries;
+
+    if (len == 0 || len > 12)
+    {
+        return -1;
+    }
+    make_short_name(name, len, want);
+    for (i = 0; i < root_entries; i++)
+    {
+        if (dir_read(i, e) != 0)
+        {
+            return -1;
+        }
+        if (e[0] == 0x00U)
+        {
+            if (free_slot == root_entries)
+            {
+                free_slot = i;
+            }
+            break;                    /* sonraki girdiler zaten boş */
+        }
+        if (e[0] == 0xE5U)
+        {
+            if (free_slot == root_entries)
+            {
+                free_slot = i;
+            }
+            continue;
+        }
+        if ((e[11] & 0x08U) || (e[11] & 0x10U))
+        {
+            continue;                 /* birim etiketi / alt dizin */
+        }
+        if (names_equal(e, want))
+        {
+            *index = i;
+            *found = 1;
+            return 0;
+        }
+    }
+    if (free_slot == root_entries)
+    {
+        return -1;
+    }
+    *index = free_slot;
+    *found = 0;
+    return 0;
+}
+
+/* Dosya büyürken kök dizindeki ilk küme ve bayt uzunluğunu günceller. */
+static int dir_set_meta(unsigned long index, unsigned short cluster,
+                        unsigned long size)
+{
+    unsigned char e[32];
+
+    if (dir_read(index, e) != 0)
+    {
+        return -1;
+    }
+    e[26] = (unsigned char)(cluster & 0xFFU);
+    e[27] = (unsigned char)(cluster >> 8);
+    e[28] = (unsigned char)(size & 0xFFU);
+    e[29] = (unsigned char)((size >> 8) & 0xFFU);
+    e[30] = (unsigned char)((size >> 16) & 0xFFU);
+    e[31] = (unsigned char)((size >> 24) & 0xFFU);
+    return dir_write(index, e);
+}
+
 int diskfs_lookup(const char *name, unsigned long len,
                   struct diskfs_file *out)
 {
@@ -418,6 +638,7 @@ int diskfs_lookup(const char *name, unsigned long len,
             }
             out->cluster = cl;
             out->size = sz;
+            out->dir_index = i;
             return 0;
         }
     }
@@ -517,39 +738,48 @@ long diskfs_write(struct diskfs_file *file, unsigned long off,
 {
     const unsigned char *in = (const unsigned char *)src;
     unsigned long bps, spc, cluster_bytes;
-    unsigned long cluster, cluster_off, done = 0;
+    unsigned long cluster, cluster_off, done = 0, new_size;
+    int grow;
 
     if (!ready || file == 0 || src == 0 || file->cluster < 2UL ||
-        file->cluster >= 0xFFF0UL)
+        file->cluster >= 0xFFF0UL || off > file->size)
     {
-        return -1;
+        return -1;                    /* seyrek dosya (bosluk) desteklenmez */
     }
     bps = bytes_per_sector;
     spc = sectors_per_cluster;
-    if (bps == 0 || spc == 0 || off >= file->size)
-    {
-        return 0;                     /* yeni dosya/kume ayirma yok */
-    }
-    if (len > file->size - off)
-    {
-        len = file->size - off;       /* mevcut boyutu asmayiz */
-    }
-    if (len == 0)
+    if (bps == 0 || spc == 0 || len == 0)
     {
         return 0;
     }
+    if (len > 0xFFFFFFFFUL - off)
+    {
+        return -1;
+    }
+    new_size = off + len;
+    grow = (new_size > file->size);  /* zincir sonunda kume ayirilacak */
 
     cluster_bytes = spc * bps;
     cluster = file->cluster;
     cluster_off = off;
     while (cluster_off >= cluster_bytes)
     {
-        cluster_off -= cluster_bytes;
-        cluster = fat_entry((unsigned short)cluster);
-        if (cluster < 2UL || cluster >= 0xFFF0UL)
+        unsigned long next = fat_entry((unsigned short)cluster);
+
+        if (next < 2UL || next >= 0xFFF0UL)
         {
-            return -1;
+            if (!grow)
+            {
+                return -1;
+            }
+            next = fat_grow(cluster);
+            if (next == 0)
+            {
+                return -1;
+            }
         }
+        cluster = next;
+        cluster_off -= cluster_bytes;
     }
 
     while (done < len)
@@ -562,11 +792,21 @@ long diskfs_write(struct diskfs_file *file, unsigned long off,
 
         if (room_secs == 0)
         {
-            cluster = fat_entry((unsigned short)cluster);
-            if (cluster < 2UL || cluster >= 0xFFF0UL)
+            unsigned long next = fat_entry((unsigned short)cluster);
+
+            if (next < 2UL || next >= 0xFFF0UL)
             {
-                return -1;
+                if (!grow)
+                {
+                    return -1;
+                }
+                next = fat_grow(cluster);
+                if (next == 0)
+                {
+                    return -1;
+                }
             }
+            cluster = next;
             cluster_off = 0;
             continue;
         }
@@ -601,15 +841,72 @@ long diskfs_write(struct diskfs_file *file, unsigned long off,
         cluster_off = sec_off + take;
         if (cluster_off >= cluster_bytes && done < len)
         {
-            cluster = fat_entry((unsigned short)cluster);
-            if (cluster < 2UL || cluster >= 0xFFF0UL)
+            unsigned long next = fat_entry((unsigned short)cluster);
+
+            if (next < 2UL || next >= 0xFFF0UL)
             {
-                return -1;
+                if (!grow)
+                {
+                    return -1;
+                }
+                next = fat_grow(cluster);
+                if (next == 0)
+                {
+                    return -1;
+                }
             }
+            cluster = next;
             cluster_off -= cluster_bytes;
         }
     }
+    if (grow && dir_set_meta(file->dir_index, (unsigned short)file->cluster,
+                             new_size) != 0)
+    {
+        return -1;
+    }
+    file->size = new_size;
     return (long)done;
+}
+
+int diskfs_create(const char *name, unsigned long len,
+                  struct diskfs_file *out)
+{
+    unsigned char e[32];
+    unsigned long index;
+    unsigned short cluster;
+    int found;
+    unsigned int i;
+
+    if (!ready || name == 0 || out == 0 || len == 0 || len > 12)
+    {
+        return -1;
+    }
+    if (dir_slot(name, len, &index, &found) != 0 || found)
+    {
+        return -1;                    /* ayni ad var veya kok dizin dolu */
+    }
+    cluster = fat_alloc();
+    if (cluster == 0U)
+    {
+        return -1;
+    }
+    for (i = 0; i < 32U; i++)
+    {
+        e[i] = 0;
+    }
+    make_short_name(name, len, e);
+    e[11] = 0x00U;                    /* normal dosya, LFN yok */
+    e[26] = (unsigned char)(cluster & 0xFFU);
+    e[27] = (unsigned char)(cluster >> 8);
+    if (dir_write(index, e) != 0)
+    {
+        (void)fat_set(cluster, 0U);
+        return -1;
+    }
+    out->cluster = (unsigned long)cluster;
+    out->size = 0;
+    out->dir_index = index;
+    return 0;
 }
 
 int diskfs_load_elf(const char *name, unsigned long len,
@@ -617,6 +914,9 @@ int diskfs_load_elf(const char *name, unsigned long len,
 {
     struct diskfs_file file;
 
+    file.cluster = 0;
+    file.size = 0;
+    file.dir_index = 0;
     if (diskfs_lookup(name, len, &file) != 0 || file.size == 0 ||
         file.size > FAT16_MAX_ELF)
     {

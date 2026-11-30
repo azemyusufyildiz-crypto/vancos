@@ -10,6 +10,10 @@ if [ ! -f ../x64/disk.img ]; then
     exit 1
 fi
 
+# Testi tekrarlanabilir kılmak için taze FAT16 imajı: NEW.TXT her seferinde
+# çekirdek tarafından sıfırdan oluşturulmalı.
+../x64/mkdisk.sh >/dev/null
+
 out=$(timeout 20 qemu-system-x86_64 \
       -kernel ../x64/kernel.elf -m 128 -nographic -no-reboot \
       -drive file=../x64/disk.img,format=raw,if=ide,index=0 2>&1 || true)
@@ -34,12 +38,21 @@ check 'userdiskw: open DISK.TXT' 'yazma testi disk dosyasını açamadı'
 check 'userdiskw: write OK' 'ATA PIO sektor yazması başarısız'
 check 'userdiskw: verify OK' 'diskten geri okuma yazılan veriyi görmedi'
 check 'userdiskw: restore OK' 'orijinal içerik geri yazılamadı'
+check 'userdiskw: create NEW.TXT OK' 'yeni FAT16 dosyası oluşturulamadı'
+check 'userdiskw: grow 2560 bytes OK' 'küme ayırarak dosya büyütme başarısız'
+check 'userdiskw: new file verify OK' 'yeni dosya diskten geri okunamadı'
 check 'userprog2: disk write wait OK' 'yazma child cikis kodu alınamadı'
 
-# Test imajı değiştirmeden bırakmalı; mtools ile doğrula.
+# Test imajını mtools ile doğrula: DISK.TXT eski halinde, NEW.TXT ise
+# çekirdeğin ayırdığı iki kümede 2560 baytlık içerikle durmalı.
 if ! printf 'VancOs disk OK\n' | cmp -s - <(mtype -i ../x64/disk.img ::DISK.TXT); then
     echo "HATA: test sonrası DISK.TXT orijinal içerikte değil" >&2
     exit 1
 fi
+expected=$(for i in $(seq 160); do printf 'VancOs NEW FILE\n'; done)
+if ! printf '%s\n' "$expected" | cmp -s - <(mtype -i ../x64/disk.img ::NEW.TXT); then
+    echo "HATA: NEW.TXT beklenen 2560 bayt içerikte değil" >&2
+    exit 1
+fi
 
-echo "x64 ATA PIO + FAT16 disk okuma/yazma testi OK"
+echo "x64 ATA PIO + FAT16 okuma/yazma/büyüme/yeni dosya testi OK"

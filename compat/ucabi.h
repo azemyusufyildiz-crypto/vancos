@@ -17,6 +17,7 @@
      10 read(fd,len)          -> cevap frame'ini takip eden payload
      11 close(fd)
      12 lseek(fd,off)
+     13 create(name,len)      -> yeni FAT16 dosyasi (x64 B tarafi)
      60 exit(code)            -> kopru tarafinda desteklenmez (-1)
      240 ping(token)          -> token ^ 0xA5A5A5A5
 
@@ -37,6 +38,7 @@
 #define UC_SYS_READ      10U
 #define UC_SYS_CLOSE     11U
 #define UC_SYS_LSEEK     12U
+#define UC_SYS_CREATE    13U
 #define UC_SYS_EXIT      60U
 #define UC_SYS_PING      240U
 
