@@ -79,7 +79,8 @@ struct fdent
     int disk;                    /* 1 = FAT16 disk dosyasi */
     unsigned long disk_cluster;  /* disk dosyasinin ilk kumesi */
     unsigned long disk_size;     /* disk dosyasinin bayt uzunlugu */
-    unsigned long disk_dirindex; /* kok dizin girdisi (buyume icin) */
+    unsigned long disk_dirindex; /* 8.3 girdi indeksi (buyume icin) */
+    unsigned long disk_dircluster; /* ust dizin kumesi, 0 = kok */
     unsigned long off;           /* dosya icindeki konum */
 };
 
@@ -280,6 +281,7 @@ static void paging_init(void)
             procs[i].fds[j].disk_cluster = 0;
             procs[i].fds[j].disk_size = 0;
             procs[i].fds[j].disk_dirindex = 0;
+            procs[i].fds[j].disk_dircluster = 0;
             procs[i].fds[j].off = 0;
         }
     }
@@ -711,6 +713,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         df.cluster = current->fds[fd].disk_cluster;
         df.size = current->fds[fd].disk_size;
         df.dir_index = current->fds[fd].disk_dirindex;
+        df.dir_cluster = current->fds[fd].disk_dircluster;
         off = current->fds[fd].off;
         n = a3;
         if (off > df.size)
@@ -900,6 +903,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         current->fds[fd].disk_cluster = df.cluster;
         current->fds[fd].disk_size = df.size;
         current->fds[fd].disk_dirindex = df.dir_index;
+        current->fds[fd].disk_dircluster = df.dir_cluster;
         current->fds[fd].off = 0;
         return (long)fd;
     }
@@ -940,6 +944,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
             current->fds[fd].disk_cluster = df.cluster;
             current->fds[fd].disk_size = df.size;
             current->fds[fd].disk_dirindex = df.dir_index;
+            current->fds[fd].disk_dircluster = df.dir_cluster;
             current->fds[fd].off = 0;
             return (long)fd;
         }
@@ -971,6 +976,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
             df.cluster = current->fds[fd].disk_cluster;
             df.size = current->fds[fd].disk_size;
             df.dir_index = current->fds[fd].disk_dirindex;
+            df.dir_cluster = current->fds[fd].disk_dircluster;
             size = df.size;
             if (off >= size)
             {
@@ -1020,6 +1026,7 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         current->fds[fd].disk_cluster = 0;
         current->fds[fd].disk_size = 0;
         current->fds[fd].disk_dirindex = 0;
+        current->fds[fd].disk_dircluster = 0;
         current->fds[fd].off = 0;
         return 0;
     }
@@ -1095,6 +1102,32 @@ long sys_dispatch(unsigned long a1, unsigned long a2, unsigned long a3,
         mouse_read(m);
         kmemcpy((void *)a1, m, 4U);
         return 4;
+    }
+    if (nr == UC_SYS_DEFRAG)
+    {
+        if (!diskfs_ready())
+        {
+            return -1;
+        }
+        return diskfs_defrag();
+    }
+    if (nr == UC_SYS_MKDIR || nr == UC_SYS_UNLINK ||
+        nr == UC_SYS_RMDIR)              /* FAT16 dizin/dosya islemleri */
+    {
+        if (!diskfs_ready() || !user_range_ok(current, a1, a2) ||
+            a2 == 0 || a2 > 64U || a3 != 0)
+        {
+            return -1;
+        }
+        if (nr == UC_SYS_MKDIR)
+        {
+            return diskfs_mkdir((const char *)a1, a2);
+        }
+        if (nr == UC_SYS_UNLINK)
+        {
+            return diskfs_unlink((const char *)a1, a2);
+        }
+        return diskfs_rmdir((const char *)a1, a2);
     }
     return -1;
 }

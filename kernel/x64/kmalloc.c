@@ -15,6 +15,20 @@ struct kblock
 };
 
 static unsigned char heap[HEAP_SIZE] __attribute__((aligned(4096)));
+static volatile int heap_lock;
+
+static void heap_lock_acquire(void)
+{
+    while (__sync_lock_test_and_set(&heap_lock, 1) != 0)
+    {
+        __asm__ volatile("pause");
+    }
+}
+
+static void heap_lock_release(void)
+{
+    __sync_lock_release(&heap_lock);
+}
 
 static void heap_init(void)
 {
@@ -24,11 +38,29 @@ static void heap_init(void)
     b->used = 0;
 }
 
+static int heap_walk_ok(void)
+{
+    unsigned long off;
+
+    for (off = 0; off < HEAP_SIZE - HDR_SIZE;)
+    {
+        struct kblock *b = (struct kblock *)(heap + off);
+
+        if (b->size < HDR_SIZE || b->size > HEAP_SIZE - off ||
+            (b->size & (BLK_ALIGN - 1UL)) != 0UL)
+        {
+            return -1;
+        }
+        off += b->size;
+    }
+    return off == HEAP_SIZE - HDR_SIZE ? 0 : -1;
+}
+
 /* Serial mesaj kernel.c'de basılır; burada yalnızca sonuç döner. */
 int kmalloc_test(void)
 {
-    void *a, *b, *c, *d;
-    int ok;
+    void *a, *b, *c, *d, *p[5];
+    int ok, i;
 
     heap_init();
     a = kmalloc(32);
@@ -44,12 +76,32 @@ int kmalloc_test(void)
     kfree(a);
     kfree(c);
     kfree(d);
+
+    /* Geriye birleştirmede aradaki ayrılmış blok atlanmamalı. */
+    heap_init();
+    for (i = 0; i < 5; i++)
+    {
+        p[i] = kmalloc(32);
+        if (p[i] == 0)
+        {
+            return -1;
+        }
+    }
+    kfree(p[1]);
+    kfree(p[4]);
+    kfree(p[3]);
+    if (heap_walk_ok() != 0)
+    {
+        return -1;
+    }
+    heap_init();
     return ok;
 }
 
 void *kmalloc(unsigned long size)
 {
     unsigned long need, off;
+    void *result = 0;
 
     if (size == 0)
     {
@@ -58,13 +110,14 @@ void *kmalloc(unsigned long size)
     need = (size + BLK_ALIGN - 1UL) & ~(BLK_ALIGN - 1UL);
     need += HDR_SIZE;
 
+    heap_lock_acquire();
     for (off = 0; off < HEAP_SIZE;)
     {
         struct kblock *b = (struct kblock *)(heap + off);
 
-        if (b->size == 0 || b->size > HEAP_SIZE - off)
+        if (b->size < HDR_SIZE || b->size > HEAP_SIZE - off)
         {
-            return 0;             /* bozulmuş heap */
+            break;                /* bozulmuş heap */
         }
         if (!b->used && b->size >= need)
         {
@@ -79,11 +132,13 @@ void *kmalloc(unsigned long size)
                 b->size = need;
             }
             b->used = 1;
-            return (unsigned char *)b + HDR_SIZE;
+            result = (unsigned char *)b + HDR_SIZE;
+            break;
         }
         off += b->size;
     }
-    return 0;                     /* yer yok */
+    heap_lock_release();
+    return result;
 }
 
 void kfree(void *ptr)
@@ -96,9 +151,11 @@ void kfree(void *ptr)
         return;
     }
     b = (struct kblock *)((unsigned char *)ptr - HDR_SIZE);
+    heap_lock_acquire();
     if (b->used != 1 || (unsigned char *)b < heap ||
         (unsigned char *)b >= heap + HEAP_SIZE)
     {
+        heap_lock_release();
         return;
     }
     b->used = 0;
@@ -107,8 +164,9 @@ void kfree(void *ptr)
     for (;;)
     {
         off = (unsigned long)((unsigned char *)b - heap);
-        if (b->size > HEAP_SIZE - off)
+        if (b->size < HDR_SIZE || b->size > HEAP_SIZE - off)
         {
+            heap_lock_release();
             return;
         }
         next = (struct kblock *)((unsigned char *)b + b->size);
@@ -120,21 +178,23 @@ void kfree(void *ptr)
         b->size += next->size;
     }
 
-    /* Önceki boş blok varsa bu blok ona katılır. */
+    /* Yalnızca hemen önceki boş blok birleştirilebilir. */
     prev = 0;
     for (off = 0; off < HEAP_SIZE;)
     {
         struct kblock *cur = (struct kblock *)(heap + off);
 
-        if (cur->size == 0 || cur->size > HEAP_SIZE - off)
+        if (cur->size < HDR_SIZE || cur->size > HEAP_SIZE - off)
         {
+            heap_lock_release();
             return;
         }
         if (cur == b)
         {
             break;
         }
-        if (!cur->used)
+        if (!cur->used &&
+            (unsigned char *)cur + cur->size == (unsigned char *)b)
         {
             prev = cur;
         }
@@ -144,4 +204,5 @@ void kfree(void *ptr)
     {
         prev->size += b->size;
     }
+    heap_lock_release();
 }

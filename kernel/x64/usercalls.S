@@ -195,3 +195,40 @@ u_mouse_read:
     syscall
     ret
 .size u_mouse_read, . - u_mouse_read
+
+.global u_mkdir
+.type u_mkdir, @function
+u_mkdir:
+    /* RDI=name, RSI=len */
+    xorl %edx, %edx
+    movl $19, %eax
+    syscall
+    ret
+.size u_mkdir, . - u_mkdir
+
+.global u_unlink
+.type u_unlink, @function
+u_unlink:
+    xorl %edx, %edx
+    movl $20, %eax
+    syscall
+    ret
+.size u_unlink, . - u_unlink
+
+.global u_rmdir
+.type u_rmdir, @function
+u_rmdir:
+    xorl %edx, %edx
+    movl $21, %eax
+    syscall
+    ret
+.size u_rmdir, . - u_rmdir
+
+.global u_defrag
+.type u_defrag, @function
+u_defrag:
+    xorl %edx, %edx
+    movl $22, %eax
+    syscall
+    ret
+.size u_defrag, . - u_defrag

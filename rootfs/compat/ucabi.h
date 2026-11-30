@@ -49,6 +49,10 @@
 #define UC_SYS_SCREEN_COLOR 16U
 #define UC_SYS_BEEP      17U
 #define UC_SYS_MOUSE_READ 18U
+#define UC_SYS_MKDIR     19U
+#define UC_SYS_UNLINK    20U
+#define UC_SYS_RMDIR     21U
+#define UC_SYS_DEFRAG    22U
 #define UC_SYS_EXIT      60U
 #define UC_SYS_PING      240U
 

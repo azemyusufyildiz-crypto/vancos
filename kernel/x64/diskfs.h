@@ -4,28 +4,36 @@
 #include <stddef.h>
 
 /* QEMU'nun birincil IDE kanalindaki ham imaj uzerinde tek bolumlu FAT16.
-   Kok dizindeki kisa (8.3) dosyalar okunur; overwrite, mevcut dosyayı
-   buyutme ve yeni dosya olusturma desteklenir. Alt dizin yok. */
+   Kok dizin ve alt dizinler, 8.3 + VFAT LFN adlari, dosya/dizin silme,
+   kume ayirarak buyutme ve yeni dosya olusturma desteklenir. */
 
 struct diskfs_file
 {
     unsigned long cluster;       /* ilk FAT kumesi */
     unsigned long size;
-    unsigned long dir_index;     /* kok dizin girdi indeksi (boyut yazimi) */
+    unsigned long dir_index;     /* 8.3 girdi indeksi */
+    unsigned long dir_cluster;   /* 0 = kok dizin, aksi halde ust dizin kumesi */
 };
 
 int diskfs_init(void);
 int diskfs_ready(void);
 int diskfs_lookup(const char *name, unsigned long len,
                   struct diskfs_file *out);
-/* Kok dizinde yeni 8.3 dosya + ilk kumeyi ayirir. Var olan ad reddedilir. */
+/* Yeni FAT16 dosyasi; 'dir/file.txt' gibi yollar desteklenir. */
 int diskfs_create(const char *name, unsigned long len,
                   struct diskfs_file *out);
-/* dst, donen CR3 altinda yazilabilir bir adres (kullanici sanali veya
-   kimlik eslemeli kernel tampunu) olabilir. Okunan bayt sayisi. */
+/* Yeni alt dizin; ust dizin mevcut olmali. */
+int diskfs_mkdir(const char *name, unsigned long len);
+/* Dosya veya bos dizin siler; FAT zinciri bosaltilir. */
+int diskfs_unlink(const char *name, unsigned long len);
+int diskfs_rmdir(const char *name, unsigned long len);
+/* Kök/alt dizinlerdeki dosya zincirlerini en düşük boş kümelere taşır.
+   Dizin kümeleri ve boş alanlar olduğu gibi kalır. */
+int diskfs_defrag(void);
+/* dst, donen CR3 altinda yazilabilir bir adres olabilir. */
 long diskfs_read(struct diskfs_file *file, unsigned long off,
                  void *dst, unsigned long len);
-/* Yerinde yazma; off + len dosya boyutunu asarsa kume ayirir ve kok dizin
+/* Yerinde yazma; off + len dosya boyutunu asarsa kume ayirir ve dizin
    girdisindeki boyutu gunceller. Bosluk (off > size) desteklenmez. */
 long diskfs_write(struct diskfs_file *file, unsigned long off,
                   const void *src, unsigned long len);
