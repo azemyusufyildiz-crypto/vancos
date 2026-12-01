@@ -38,6 +38,8 @@ void cmd_memtest(void);
 void cmd_blkread(const char *args);
 void cmd_rng(void);
 void cmd_syscall_test(void);
+void cmd_gpuinfo(void);
+void cmd_gputest(void);
 
 static void cmd_help(void)
 {
@@ -75,6 +77,8 @@ static void cmd_help(void)
     kprintf("  hexdump a n  - dump memory\n");
     kprintf("  memtest      - simple RAM test\n");
     kprintf("  syscall      - syscall handler test (EL1 scaffold)\n");
+    kprintf("  gpuinfo      - virtio-gpu/framebuffer info\n");
+    kprintf("  gputest      - draw test pattern to software fb\n");
     kprintf("  ticks        - timer counter/frequency\n");
     kprintf("  meminfo      - basic memory info\n");
     kprintf("  mmio         - show key MMIO addresses\n");
@@ -113,7 +117,7 @@ static void run_cmd(char *line)
     while(*line==' ') line++;
     if(*line==0) return;
     if(kstrcmp(line,"help")==0) { cmd_help(); return; }
-    if(kstrcmp(line,"ver")==0) { kprintf("VancOs ARM64 kernel 0.8-arm64-dev\n"); return; }
+    if(kstrcmp(line,"ver")==0) { kprintf("VancOs ARM64 kernel 0.9-arm64-dev\n"); return; }
     if(kstrcmp(line,"uname")==0) { kprintf("VancOs arm64 aarch64 qemu-virt\n"); return; }
     if(kstrcmp(line,"cpuinfo")==0) { cmd_cpuinfo(); return; }
     if(kstrcmp(line,"uptime")==0) { cmd_uptime(); return; }
@@ -148,6 +152,8 @@ static void run_cmd(char *line)
     if(kstarts(line,"hexdump ")) { cmd_hexdump(line+8); return; }
     if(kstrcmp(line,"memtest")==0) { cmd_memtest(); return; }
     if(kstrcmp(line,"syscall")==0) { cmd_syscall_test(); return; }
+    if(kstrcmp(line,"gpuinfo")==0) { cmd_gpuinfo(); return; }
+    if(kstrcmp(line,"gputest")==0) { cmd_gputest(); return; }
     if(kstrcmp(line,"ticks")==0) { cmd_ticks(); return; }
     if(kstrcmp(line,"meminfo")==0) { cmd_meminfo(); return; }
     if(kstrcmp(line,"mmio")==0) { cmd_mmio(); return; }

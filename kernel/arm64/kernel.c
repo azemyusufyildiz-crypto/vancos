@@ -13,6 +13,7 @@
 #include "virtio_rng.h"
 #include "diag.h"
 #include "syscall.h"
+#include "virtio_gpu.h"
 
 void shell_run(void);
 
@@ -22,7 +23,7 @@ void kernel_main(void)
 {
     klog_init();
     uart_init();
-    kprintf("\nVancOs ARM64 kernel 0.8-arm64-dev\n");
+    kprintf("\nVancOs ARM64 kernel 0.9-arm64-dev\n");
     kprintf("PL011 UART @ 0x09000000\n");
     kprintf("Init: heap...\n");
     kheap_init();
@@ -50,6 +51,8 @@ void kernel_main(void)
     virtio_rng_init();
     kprintf("Init: syscall scaffold...\n");
     syscall_init();
+    kprintf("Init: virtio-gpu...\n");
+    virtio_gpu_init();
     kprintf("Ready. Type 'help'.\n\n");
     shell_run();
 }
