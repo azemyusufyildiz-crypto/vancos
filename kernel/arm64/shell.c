@@ -21,6 +21,10 @@ void cmd_rm(const char *path);
 void cmd_cd(const char *path);
 void cmd_pwd(void);
 void cmd_stat(const char *path);
+void cmd_ps(void);
+void cmd_spawn_demo(void);
+void cmd_sleep(const char *arg);
+void task_yield(void);
 
 static void cmd_help(void)
 {
@@ -42,6 +46,10 @@ static void cmd_help(void)
     kprintf("  cd [path]    - change directory\n");
     kprintf("  pwd          - print working directory\n");
     kprintf("  stat <path>  - file info\n");
+    kprintf("  ps           - task list\n");
+    kprintf("  spawn        - spawn demo task\n");
+    kprintf("  sleep <ms>   - sleep current task\n");
+    kprintf("  yield        - cooperative yield\n");
     kprintf("  ticks        - timer counter/frequency\n");
     kprintf("  meminfo      - basic memory info\n");
     kprintf("  mmio         - show key MMIO addresses\n");
@@ -80,7 +88,7 @@ static void run_cmd(char *line)
     while(*line==' ') line++;
     if(*line==0) return;
     if(kstrcmp(line,"help")==0) { cmd_help(); return; }
-    if(kstrcmp(line,"ver")==0) { kprintf("VancOs ARM64 kernel 0.4-arm64-dev\n"); return; }
+    if(kstrcmp(line,"ver")==0) { kprintf("VancOs ARM64 kernel 0.5-arm64-dev\n"); return; }
     if(kstrcmp(line,"uname")==0) { kprintf("VancOs arm64 aarch64 qemu-virt\n"); return; }
     if(kstrcmp(line,"cpuinfo")==0) { cmd_cpuinfo(); return; }
     if(kstrcmp(line,"uptime")==0) { cmd_uptime(); return; }
@@ -97,6 +105,11 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"cd")==0) { cmd_cd("/"); return; }
     if(kstarts(line,"cd ")) { cmd_cd(line+3); return; }
     if(kstarts(line,"stat ")) { cmd_stat(line+5); return; }
+    if(kstrcmp(line,"ps")==0) { cmd_ps(); return; }
+    if(kstrcmp(line,"spawn")==0) { cmd_spawn_demo(); return; }
+    if(kstarts(line,"sleep ")) { cmd_sleep(line+6); return; }
+    if(kstrcmp(line,"sleep")==0) { cmd_sleep("1000"); return; }
+    if(kstrcmp(line,"yield")==0) { task_yield(); return; }
     if(kstrcmp(line,"ticks")==0) { cmd_ticks(); return; }
     if(kstrcmp(line,"meminfo")==0) { cmd_meminfo(); return; }
     if(kstrcmp(line,"mmio")==0) { cmd_mmio(); return; }
