@@ -12,6 +12,7 @@
 #include "virtio_blk.h"
 #include "virtio_rng.h"
 #include "diag.h"
+#include "syscall.h"
 
 void shell_run(void);
 
@@ -21,7 +22,7 @@ void kernel_main(void)
 {
     klog_init();
     uart_init();
-    kprintf("\nVancOs ARM64 kernel 0.7-arm64-dev\n");
+    kprintf("\nVancOs ARM64 kernel 0.8-arm64-dev\n");
     kprintf("PL011 UART @ 0x09000000\n");
     kprintf("Init: heap...\n");
     kheap_init();
@@ -47,6 +48,8 @@ void kernel_main(void)
     virtio_blk_init();
     kprintf("Init: virtio-rng...\n");
     virtio_rng_init();
+    kprintf("Init: syscall scaffold...\n");
+    syscall_init();
     kprintf("Ready. Type 'help'.\n\n");
     shell_run();
 }

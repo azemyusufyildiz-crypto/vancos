@@ -1,4 +1,7 @@
 #include "uart.h"
+#include "lib.h"
+
+unsigned long syscall_dispatch(unsigned long n, unsigned long a0, unsigned long a1, unsigned long a2);
 
 struct trap_frame {
     unsigned long x[31];
@@ -32,11 +35,21 @@ static const char *vec_name(unsigned long t)
 
 void exception_handler(unsigned long type, struct trap_frame *tf)
 {
+    unsigned long ec = (tf->esr >> 26) & 0x3f;
+    /* SVC from AArch64: EC 0x15 (EL1) or 0x15 from lower EL AArch64 is 0x15; EL0 SVC is 0x15 too.
+     * Here we handle any SVC if coming as sync. */
+    if(ec == 0x15) {
+        unsigned long ret = syscall_dispatch(tf->x[0], tf->x[1], tf->x[2], tf->x[3]);
+        tf->x[0] = ret;
+        tf->elr += 4; /* skip svc instruction */
+        return;
+    }
     uart_puts("\n*** EXCEPTION ***\n");
     uart_puts("type: "); uart_puts(vec_name(type)); uart_puts("\n");
     uart_puts("ELR:  "); puthex(tf->elr); uart_puts("\n");
     uart_puts("SPSR: "); puthex(tf->spsr); uart_puts("\n");
     uart_puts("ESR:  "); puthex(tf->esr); uart_puts("\n");
+    uart_puts("EC:   "); puthex(ec); uart_puts("\n");
     uart_puts("FAR:  "); puthex(tf->far); uart_puts("\n");
     uart_puts("x30:  "); puthex(tf->x[30]); uart_puts("\n");
     uart_puts("System halted.\n");

@@ -63,8 +63,8 @@
     mov x0, #\type
     mov x1, sp
     bl exception_handler
-1:  wfe
-    b 1b
+    RESTORE_REGS
+    eret
 .endm
 
 .macro VEC_IRQ label
