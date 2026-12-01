@@ -40,6 +40,8 @@ void cmd_rng(void);
 void cmd_syscall_test(void);
 void cmd_gpuinfo(void);
 void cmd_gputest(void);
+void cmd_fbclear(void);
+void cmd_fbtext(const char *args);
 
 static void cmd_help(void)
 {
@@ -79,6 +81,8 @@ static void cmd_help(void)
     kprintf("  syscall      - syscall handler test (EL1 scaffold)\n");
     kprintf("  gpuinfo      - virtio-gpu/framebuffer info\n");
     kprintf("  gputest      - draw test pattern to software fb\n");
+    kprintf("  fbclear      - clear software framebuffer\n");
+    kprintf("  fbtext <txt> - draw text on framebuffer\n");
     kprintf("  ticks        - timer counter/frequency\n");
     kprintf("  meminfo      - basic memory info\n");
     kprintf("  mmio         - show key MMIO addresses\n");
@@ -154,6 +158,8 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"syscall")==0) { cmd_syscall_test(); return; }
     if(kstrcmp(line,"gpuinfo")==0) { cmd_gpuinfo(); return; }
     if(kstrcmp(line,"gputest")==0) { cmd_gputest(); return; }
+    if(kstrcmp(line,"fbclear")==0) { cmd_fbclear(); return; }
+    if(kstarts(line,"fbtext ")) { cmd_fbtext(line+7); return; }
     if(kstrcmp(line,"ticks")==0) { cmd_ticks(); return; }
     if(kstrcmp(line,"meminfo")==0) { cmd_meminfo(); return; }
     if(kstrcmp(line,"mmio")==0) { cmd_mmio(); return; }

@@ -14,6 +14,7 @@
 #include "diag.h"
 #include "syscall.h"
 #include "virtio_gpu.h"
+#include "fb_console.h"
 
 void shell_run(void);
 
@@ -53,6 +54,8 @@ void kernel_main(void)
     syscall_init();
     kprintf("Init: virtio-gpu...\n");
     virtio_gpu_init();
+    kprintf("Init: fb console...\n");
+    fb_console_init();
     kprintf("Ready. Type 'help'.\n\n");
     shell_run();
 }
