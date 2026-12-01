@@ -8,7 +8,7 @@ int kstrncmp(const char *a,const char *b,size_t n){ for(size_t i=0;i<n;i++){ if(
 int kstarts(const char *s,const char *p){ while(*p){ if(*s++!=*p++) return 0; } return 1; }
 void *kmemset(void *d,int c,size_t n){ unsigned char *p=d; for(size_t i=0;i<n;i++) p[i]=(unsigned char)c; return d; }
 void *kmemcpy(void *d,const void *s,size_t n){ unsigned char *p=d; const unsigned char *q=s; for(size_t i=0;i<n;i++) p[i]=q[i]; return d; }
-char *kstrcpy(char *d, const char *s){ char *r=d; while((*d++=*s++)); return r; }
+char *kstrcpy(char *d, const char *s){ char *r=d; while((*d++=*s++) != 0) {} return r; }
 
 void kputhex64(unsigned long v)
 {

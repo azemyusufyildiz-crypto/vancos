@@ -1,47 +1,214 @@
 #include "virtio_gpu.h"
+#include "virtio.h"
 #include "lib.h"
 #include "kheap.h"
+#include "pmm.h"
+#include "uart.h"
 
-/* Minimal virtio-gpu 2D: scan for device, set up framebuffer via resource_attach_backing/scanout.
- * Supports both mmio v1 and v2 in a simplified way (best-effort). */
+/* Virtio-GPU 2D: real scanout via control virtqueue when available,
+ * with a software framebuffer fallback. No virgl/3D, no cursor queue. */
 
-#define VIRTIO_MMIO_BASE   0x0a000000UL
-#define VIRTIO_MMIO_STRIDE 0x200
-#define VIRTIO_SLOTS 32
-#define R_MAGIC 0x000
-#define R_VERSION 0x004
-#define R_DEVICE 0x008
-#define R_STATUS 0x070
+#define VGPU_CMD_GET_DISPLAY_INFO   0x0100u
+#define VGPU_CMD_RESOURCE_CREATE_2D 0x0101u
+#define VGPU_CMD_SET_SCANOUT        0x0103u
+#define VGPU_CMD_RESOURCE_FLUSH     0x0104u
+#define VGPU_CMD_TRANSFER_TO_HOST_2D 0x0105u
+#define VGPU_CMD_RESOURCE_ATTACH_BACKING 0x0106u
+#define VGPU_RESP_OK_NODATA         0x1100u
+#define VGPU_RESP_OK_DISPLAY_INFO   0x1101u
+#define VGPU_FORMAT_B8G8R8X8        2u
+#define VGPU_RESOURCE_ID            1u
 
-static unsigned long gpu_base;
+typedef struct {
+    uint32_t type;
+    uint32_t flags;
+    uint64_t fence_id;
+    uint32_t ctx_id;
+    uint32_t padding;
+} __attribute__((packed)) vgpu_hdr_t;
+
+typedef struct { uint32_t x, y, width, height; } __attribute__((packed)) vgpu_rect_t;
+
+typedef struct {
+    vgpu_hdr_t hdr;
+    uint32_t resource_id;
+    uint32_t format;
+    uint32_t width;
+    uint32_t height;
+} __attribute__((packed)) vgpu_create_2d_t;
+
+typedef struct {
+    vgpu_hdr_t hdr;
+    uint32_t resource_id;
+    uint32_t nr_entries;
+    uint64_t addr;
+    uint32_t length;
+    uint32_t padding;
+} __attribute__((packed)) vgpu_attach_t;
+
+typedef struct {
+    vgpu_hdr_t hdr;
+    vgpu_rect_t r;
+    uint32_t scanout_id;
+    uint32_t resource_id;
+} __attribute__((packed)) vgpu_scanout_t;
+
+typedef struct {
+    vgpu_hdr_t hdr;
+    vgpu_rect_t r;
+    uint64_t offset;
+    uint32_t resource_id;
+    uint32_t padding;
+} __attribute__((packed)) vgpu_transfer_t;
+
+typedef struct {
+    vgpu_hdr_t hdr;
+    vgpu_rect_t r;
+    uint32_t resource_id;
+    uint32_t padding;
+} __attribute__((packed)) vgpu_flush_t;
+
+typedef struct {
+    vgpu_rect_t r;
+    uint32_t enabled;
+    uint32_t flags;
+} __attribute__((packed)) vgpu_mode_t;
+
+typedef struct {
+    vgpu_hdr_t hdr;
+    vgpu_mode_t modes[16];
+} __attribute__((packed)) vgpu_display_resp_t;
+
+static virtio_dev_t gpu_dev;
+static virtqueue_t gpu_vq;
+static int gpu_found;
 static int gpu_ready;
+static int scanout_ready;
 static unsigned int *fb;
-static unsigned int fb_w = 640;
-static unsigned int fb_h = 480;
-static unsigned int fb_pitch = 640;
+static unsigned int fb_w = 640, fb_h = 480, fb_pitch = 640;
+static unsigned long fb_pages;
+static void *fb_pa;
 
-int virtio_gpu_active(void){ return gpu_ready; }
+static unsigned char cmd_req[512] __attribute__((aligned(16)));
+static unsigned char cmd_resp[512] __attribute__((aligned(16)));
+
+int virtio_gpu_active(void) { return gpu_ready; }
+int virtio_gpu_scanout_active(void) { return scanout_ready; }
+
+static int gpu_cmd(unsigned int reqlen, unsigned int *resp_type)
+{
+    unsigned long addrs[2] = { (unsigned long)cmd_req, (unsigned long)cmd_resp };
+    unsigned int lens[2] = { reqlen, 512 };
+    unsigned short flags[2] = { 0, VQ_DESC_F_WRITE };
+
+    kmemset(cmd_resp, 0, sizeof(cmd_resp));
+    if(vq_add(&gpu_vq, addrs, lens, flags, 2, (unsigned int*)0) < 0) return -1;
+    vq_notify(&gpu_vq, 0);
+    if(vq_wait(&gpu_vq, (unsigned int*)0) != 0) return -2;
+    if(resp_type) *resp_type = *(volatile unsigned int*)cmd_resp;
+    return 0;
+}
+
+static int gpu_get_display_info(void)
+{
+    unsigned int resp_type = 0;
+    vgpu_display_resp_t *r = (vgpu_display_resp_t*)cmd_resp;
+
+    kmemset(cmd_req, 0, sizeof(cmd_req));
+    ((vgpu_hdr_t*)cmd_req)->type = VGPU_CMD_GET_DISPLAY_INFO;
+    if(gpu_cmd(sizeof(vgpu_hdr_t), &resp_type) != 0) return -1;
+    if(resp_type != VGPU_RESP_OK_DISPLAY_INFO) return -2;
+    if(!r->modes[0].enabled) return -3;
+
+    unsigned int w = r->modes[0].r.width;
+    unsigned int h = r->modes[0].r.height;
+    if(w == 0 || h == 0 || w > 4096 || h > 4096) return -4;
+    fb_w = w;
+    fb_h = h;
+    fb_pitch = w;
+    return 0;
+}
+
+static int gpu_create_resources(void)
+{
+    unsigned int resp_type = 0;
+
+    kmemset(cmd_req, 0, sizeof(cmd_req));
+    vgpu_create_2d_t *c2d = (vgpu_create_2d_t*)cmd_req;
+    c2d->hdr.type = VGPU_CMD_RESOURCE_CREATE_2D;
+    c2d->resource_id = VGPU_RESOURCE_ID;
+    c2d->format = VGPU_FORMAT_B8G8R8X8;
+    c2d->width = fb_w;
+    c2d->height = fb_h;
+    if(gpu_cmd(sizeof(*c2d), &resp_type) != 0 || resp_type != VGPU_RESP_OK_NODATA) return -1;
+
+    kmemset(cmd_req, 0, sizeof(cmd_req));
+    vgpu_attach_t *att = (vgpu_attach_t*)cmd_req;
+    att->hdr.type = VGPU_CMD_RESOURCE_ATTACH_BACKING;
+    att->resource_id = VGPU_RESOURCE_ID;
+    att->nr_entries = 1;
+    att->addr = (uint64_t)(unsigned long)fb_pa;
+    att->length = fb_w * fb_h * 4;
+    if(gpu_cmd(sizeof(*att), &resp_type) != 0 || resp_type != VGPU_RESP_OK_NODATA) return -2;
+
+    kmemset(cmd_req, 0, sizeof(cmd_req));
+    vgpu_scanout_t *sc = (vgpu_scanout_t*)cmd_req;
+    sc->hdr.type = VGPU_CMD_SET_SCANOUT;
+    sc->r.width = fb_w;
+    sc->r.height = fb_h;
+    sc->scanout_id = 0;
+    sc->resource_id = VGPU_RESOURCE_ID;
+    if(gpu_cmd(sizeof(*sc), &resp_type) != 0 || resp_type != VGPU_RESP_OK_NODATA) return -3;
+    return 0;
+}
 
 int virtio_gpu_init(void)
 {
-    gpu_base=0; gpu_ready=0; fb=0;
-    for(int i=0;i<VIRTIO_SLOTS;i++){
-        unsigned long b = VIRTIO_MMIO_BASE + (unsigned long)i*VIRTIO_MMIO_STRIDE;
-        volatile unsigned int *r=(volatile unsigned int*)b;
-        if(r[0]!=0x74726976) continue;
-        if(r[2]==16){ gpu_base=b; kprintf("virtio-gpu: found @ %lx ver=%u\n", b, r[1]); break; }
-    }
-    if(!gpu_base){ kprintf("virtio-gpu: no device\n"); return -1; }
+    gpu_found = 0;
+    gpu_ready = 0;
+    scanout_ready = 0;
 
-    /* Minimal framebuffer fallback: allocate local RAM buffer.
-     * Full virtio-gpu command queue requires modern virtqueue setup; we provide
-     * a software framebuffer and report status. Real scanout needs QEMU virtio-gpu. */
-    size_t bytes = (size_t)fb_w * fb_h * 4;
-    fb = (unsigned int*)kmalloc(bytes);
-    if(!fb){ kprintf("virtio-gpu: fb alloc failed\n"); return -2; }
-    for(unsigned int i=0;i<fb_w*fb_h;i++) fb[i]=0xFF102030u; /* dark blue bg */
+    if(virtio_find(VIRTIO_ID_GPU, &gpu_dev) == 0) {
+        gpu_found = 1;
+        virtio_dump(&gpu_dev);
+        if(virtio_dev_init(&gpu_dev, 1) == 0 &&
+           virtio_queue_setup(&gpu_dev, 0, &gpu_vq) == 0) {
+            virtio_dev_drv_ok(&gpu_dev);
+        } else {
+            gpu_found = 0;
+            kprintf("virtio-gpu: control queue setup failed; software fb only\n");
+        }
+    }
+
+    if(gpu_found && gpu_get_display_info() != 0) {
+        kprintf("virtio-gpu: display-info failed; using 640x480\n");
+        fb_w = 640; fb_h = 480; fb_pitch = 640;
+    }
+
+    fb_pages = (((unsigned long)fb_w * fb_h * 4UL) + 4095UL) / 4096UL;
+    fb_pa = pmm_alloc_pages(fb_pages);
+    if(!fb_pa) {
+        kprintf("virtio-gpu: framebuffer allocation failed\n");
+        return -1;
+    }
+    fb = (unsigned int*)fb_pa;
+    kmemset(fb, 0, (size_t)(fb_w * fb_h * 4));
     gpu_ready = 1;
-    kprintf("virtio-gpu: software framebuffer %ux%u @ %p (scanout TODO)\n", fb_w, fb_h, fb);
+    kprintf("virtio-gpu: framebuffer %ux%u @ %lx (%lu pages)\n",
+            fb_w, fb_h, (unsigned long)fb_pa, fb_pages);
+
+    if(gpu_found) {
+        int rc = gpu_create_resources();
+        if(rc == 0) {
+            scanout_ready = 1;
+            virtio_gpu_flush();
+            kprintf("virtio-gpu: real scanout active (control vq, mmio v%u)\n", gpu_dev.version);
+        } else {
+            kprintf("virtio-gpu: scanout setup failed (%d); software fb only\n", rc);
+        }
+    } else {
+        kprintf("virtio-gpu: no device; software framebuffer only\n");
+    }
     return 0;
 }
 
@@ -107,16 +274,35 @@ void virtio_gpu_draw_text(unsigned int x, unsigned int y, const char *s, unsigne
 
 void virtio_gpu_flush(void)
 {
-    /* Software FB: nothing to flush to real scanout yet. */
+    if(!scanout_ready) return;
+    unsigned int resp_type = 0;
+
+    kmemset(cmd_req, 0, sizeof(cmd_req));
+    vgpu_transfer_t *tr = (vgpu_transfer_t*)cmd_req;
+    tr->hdr.type = VGPU_CMD_TRANSFER_TO_HOST_2D;
+    tr->r.width = fb_w;
+    tr->r.height = fb_h;
+    tr->offset = 0;
+    tr->resource_id = VGPU_RESOURCE_ID;
+    if(gpu_cmd(sizeof(*tr), &resp_type) != 0 || resp_type != VGPU_RESP_OK_NODATA) return;
+
+    kmemset(cmd_req, 0, sizeof(cmd_req));
+    vgpu_flush_t *fl = (vgpu_flush_t*)cmd_req;
+    fl->hdr.type = VGPU_CMD_RESOURCE_FLUSH;
+    fl->r.width = fb_w;
+    fl->r.height = fb_h;
+    fl->resource_id = VGPU_RESOURCE_ID;
+    gpu_cmd(sizeof(*fl), &resp_type);
 }
 
 void cmd_gpuinfo(void)
 {
     kprintf("GPU:\n");
-    kprintf("  device: %s\n", gpu_base ? "virtio-gpu found" : "not found");
-    kprintf("  base:   %lx\n", gpu_base);
-    kprintf("  fb:     %p\n", fb);
-    kprintf("  mode:   %ux%u software-fb (scanout TODO)\n", fb_w, fb_h);
+    kprintf("  device:      %s\n", gpu_found ? "virtio-gpu found" : "not found");
+    kprintf("  base:        %lx\n", gpu_found ? gpu_dev.base : 0UL);
+    kprintf("  fb:          %lx (phys %lx)\n", (unsigned long)fb, (unsigned long)fb_pa);
+    kprintf("  mode:        %ux%u\n", fb_w, fb_h);
+    kprintf("  scanout:     %s\n", scanout_ready ? "real virtio-gpu" : "software only");
 }
 
 void cmd_gputest(void)
@@ -125,6 +311,8 @@ void cmd_gputest(void)
     virtio_gpu_fill_rect(0,0,fb_w,fb_h,0xFF102030u);
     virtio_gpu_fill_rect(20,20,200,100,0xFF204060u);
     virtio_gpu_draw_text(30,30,"VancOs ARM64",0xFFFFFFFFu,0xFF204060u);
-    virtio_gpu_draw_text(30,45,"GUI framebuffer (software)",0xFFCCFFCCu,0xFF204060u);
-    kprintf("gputest: drew into software framebuffer %p\n", fb);
+    virtio_gpu_draw_text(30,45,"scanout: " ,0xFFCCFFCCu,0xFF204060u);
+    virtio_gpu_draw_text(95,45,scanout_ready?"real":"software",0xFFCCFFCCu,0xFF204060u);
+    virtio_gpu_flush();
+    kprintf("gputest: drew %ux%u framebuffer\n", fb_w, fb_h);
 }

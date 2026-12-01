@@ -33,6 +33,32 @@ void *pmm_alloc_page(void)
     return (void*)0;
 }
 
+void *pmm_alloc_pages(unsigned long count)
+{
+    if(count == 0) return (void*)0;
+    unsigned long run = 0;
+    for(unsigned long i=0;i<PMM_PAGES;i++) {
+        unsigned long w = i / 32UL;
+        unsigned int b = (unsigned int)(i % 32UL);
+        if(!(bitmap[w] & (1u<<b))) { run++; if(run == count) {
+            unsigned long start = i - count + 1;
+            for(unsigned long k=0;k<count;k++) {
+                unsigned long kw = (start+k)/32UL;
+                unsigned int kb = (unsigned int)((start+k)%32UL);
+                bitmap[kw] |= (1u<<kb);
+            }
+            used_pages += count;
+            return (void*)(PMM_ARENA_BASE + start*PMM_PAGE_SIZE);
+        } } else run = 0;
+    }
+    return (void*)0;
+}
+
+void pmm_free_pages(void *p, unsigned long count)
+{
+    for(unsigned long i=0;i<count;i++) pmm_free_page((void*)((unsigned long)p + i*PMM_PAGE_SIZE));
+}
+
 void pmm_free_page(void *p)
 {
     unsigned long pa = (unsigned long)p;

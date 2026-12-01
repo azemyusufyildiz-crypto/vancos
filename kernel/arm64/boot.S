@@ -36,3 +36,29 @@ _start:
 .Lpark:
     wfe
     b .Lpark
+
+/* Entry passed to PSCI CPU_ON. Only woken after BSS is initialized. */
+.global secondary_entry
+.extern secondary_main
+secondary_entry:
+    mrs x1, mpidr_el1
+    and x1, x1, #0xFF
+    cbz x1, .Lpark          /* CPU0 never comes through here */
+    cmp x1, #4
+    b.ge .Lpark             /* only 4 stacks reserved */
+    ldr x0, =secondary_stacks
+    mov x2, #8192
+    mul x2, x1, x2
+    add x0, x0, x2
+    add x0, x0, #8192
+    msr spsel, #1
+    mov sp, x0
+    bl vector_table_install
+    bl secondary_main
+    b .
+
+.section .bss
+.balign 4096
+.global secondary_stacks
+secondary_stacks:
+    .space 4*8192

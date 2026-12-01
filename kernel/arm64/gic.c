@@ -22,6 +22,13 @@ void gic_init(void)
     GICC_CTLR = 1;
 }
 
+/* GICC is banked per CPU; secondary CPUs must enable their own interface. */
+void gic_secondary_init(void)
+{
+    GICC_PMR = 0xFF;
+    GICC_CTLR = 1;
+}
+
 void gic_enable_int(unsigned int id)
 {
     GICD_ISENABLER0 = 1u << (id & 31);

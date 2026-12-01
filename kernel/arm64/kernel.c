@@ -12,10 +12,13 @@
 #include "drivers.h"
 #include "virtio_blk.h"
 #include "virtio_rng.h"
+#include "virtio_net.h"
+#include "virtio_input.h"
 #include "diag.h"
 #include "syscall.h"
 #include "virtio_gpu.h"
 #include "fb_console.h"
+#include "smp.h"
 
 void shell_run(void);
 
@@ -35,6 +38,7 @@ void kernel_main(void)
     fs_init();
     kprintf("Init: scheduler...\n");
     sched_init();
+    smp_init();
     kprintf("Init: MMU...\n");
     mmu_init();
     kprintf("Init: wm...\n");
@@ -53,6 +57,10 @@ void kernel_main(void)
     virtio_blk_init();
     kprintf("Init: virtio-rng...\n");
     virtio_rng_init();
+    kprintf("Init: virtio-net...\n");
+    virtio_net_init();
+    kprintf("Init: virtio-input...\n");
+    virtio_input_init();
     kprintf("Init: syscall ABI...\n");
     syscall_init();
     kprintf("Init: virtio-gpu...\n");

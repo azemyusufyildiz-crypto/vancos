@@ -24,6 +24,8 @@ int fs_write(const char *path, const char *data, size_t len, int append);
 int fs_rm(const char *path);
 const char *fs_cwd_path(void);
 int fs_cd(const char *path);
+int fs_save(void);
+int fs_load(void);
 
 void cmd_ls(const char *path);
 void cmd_cat(const char *path);
@@ -35,5 +37,7 @@ void cmd_rm(const char *path);
 void cmd_cd(const char *path);
 void cmd_pwd(void);
 void cmd_stat(const char *path);
+void cmd_fssave(void);
+void cmd_fsload(void);
 
 #endif

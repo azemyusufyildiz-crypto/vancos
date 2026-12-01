@@ -3,7 +3,7 @@
 #include "lib.h"
 
 static unsigned int cx, cy;
-static const unsigned int COLS=100, ROWS=60; /* 640/6, 480/8 approx */
+static const unsigned int ROWS=60; /* 480/8 approx */
 
 void fb_console_init(void){ cx=0; cy=0; }
 
@@ -21,6 +21,7 @@ void cmd_fbtext(const char *args)
     while(*args==' ') args++;
     if(!*args){ kprintf("fbtext: usage: fbtext <text>\n"); return; }
     virtio_gpu_draw_text(8+cx*6, 8+cy*8, args, 0xFFE0E0E0u, 0xFF101820u);
+    virtio_gpu_flush();
     cy++;
     if(cy>=ROWS){ cmd_fbclear(); }
     kprintf("ok\n");

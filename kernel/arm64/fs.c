@@ -1,6 +1,7 @@
 #include "fs.h"
 #include "kheap.h"
 #include "uart.h"
+#include "virtio_blk.h"
 
 static fs_node_t *root;
 static fs_node_t *cwd;
@@ -186,17 +187,172 @@ int fs_cd(const char *path)
     return 0;
 }
 
-void fs_init(void)
+static void node_free_tree(fs_node_t *n)
 {
+    if(!n) return;
+    for(fs_node_t *c=n->child; c; ) {
+        fs_node_t *nx = c->next;
+        node_free_tree(c);
+        c = nx;
+    }
+    if(n->data) kfree(n->data);
+    kfree(n);
+}
+
+static void fs_clear(void)
+{
+    if(root) node_free_tree(root);
     root = node_new("/", FS_DIR);
     root->parent = root;
     cwd = root;
+}
+
+void fs_init(void)
+{
+    fs_clear();
     fs_mkdir("/dev");
     fs_mkdir("/etc");
     fs_mkdir("/tmp");
     fs_mkdir("/home");
     fs_write("/etc/motd", "Welcome to VancOs ARM64\n", 24, 0);
     fs_write("/etc/version", "0.4-arm64-dev\n", 14, 0);
+}
+
+/* --- Persistent snapshot on virtio-blk sector 1 (experimental) --- */
+#define FS_IMG_SECTOR 1UL
+#define FS_IMG_SECTORS 32UL
+#define FS_IMG_SIZE (FS_IMG_SECTORS * 512UL)
+#define FS_MAGIC "VANCOSFS"
+#define FS_VERSION 1u
+
+static unsigned char fs_img[FS_IMG_SIZE] __attribute__((aligned(16)));
+static size_t img_off;
+static int img_overflow;
+
+static void img_put(const void *src, size_t n)
+{
+    if(img_off + n > FS_IMG_SIZE) { img_overflow = 1; return; }
+    kmemcpy(fs_img + img_off, src, n);
+    img_off += n;
+}
+
+static unsigned int count_nodes(fs_node_t *n)
+{
+    unsigned int c = 0;
+    for(fs_node_t *child=n->child; child; child=child->next) {
+        c++;
+        c += count_nodes(child);
+    }
+    return c;
+}
+
+static void build_path(fs_node_t *n, const char *parent, char *out, size_t max)
+{
+    size_t pos = 0;
+    if(parent && parent[0]) {
+        while(parent[pos] && pos+1<max) { out[pos]=parent[pos]; pos++; }
+    }
+    if(pos == 0 || out[pos-1] != '/') { if(pos+1<max) out[pos++]='/'; }
+    for(size_t i=0; n->name[i] && pos+1<max; i++) out[pos++]=n->name[i];
+    out[pos]=0;
+}
+
+static void emit_node(fs_node_t *n, const char *parent_path)
+{
+    if(img_overflow) return;
+    if(n == root) {
+        for(fs_node_t *c=n->child; c; c=c->next) emit_node(c, "");
+        return;
+    }
+
+    char path[128];
+    build_path(n, parent_path, path, sizeof(path));
+
+    char p[64];
+    kmemset(p, 0, sizeof(p));
+    for(size_t i=0; path[i] && i<sizeof(p)-1; i++) p[i]=path[i];
+    unsigned char type = (unsigned char)n->type;
+    unsigned char pad[3] = {0,0,0};
+    unsigned int size = n->type == FS_FILE ? (unsigned int)n->size : 0u;
+
+    img_put(p, sizeof(p));
+    img_put(&type, 1);
+    img_put(pad, 3);
+    img_put(&size, 4);
+    if(size && n->data) img_put(n->data, size);
+
+    for(fs_node_t *c=n->child; c; c=c->next) emit_node(c, path);
+}
+
+int fs_save(void)
+{
+    if(!virtio_blk_ready()) return -1;
+
+    kmemset(fs_img, 0, sizeof(fs_img));
+    img_off = 0;
+    img_overflow = 0;
+
+    unsigned int count = count_nodes(root);
+    unsigned int version = FS_VERSION;
+    img_put(FS_MAGIC, 8);
+    img_put(&count, 4);
+    img_put(&version, 4);
+    emit_node(root, "");
+    if(img_overflow) return -2;
+
+    for(unsigned long s=0; s<FS_IMG_SECTORS; s++) {
+        if(virtio_blk_write(FS_IMG_SECTOR + s, fs_img + s*512UL, 1) != 0) return -3;
+    }
+    return (int)count;
+}
+
+int fs_load(void)
+{
+    if(!virtio_blk_ready()) return -1;
+
+    kmemset(fs_img, 0, sizeof(fs_img));
+    for(unsigned long s=0; s<FS_IMG_SECTORS; s++) {
+        if(virtio_blk_read(FS_IMG_SECTOR + s, fs_img + s*512UL, 1) != 0) return -2;
+    }
+    if(kstrncmp((const char*)fs_img, FS_MAGIC, 8) != 0) return -3;
+
+    unsigned int count = *(unsigned int*)(fs_img + 8);
+    unsigned int version = *(unsigned int*)(fs_img + 12);
+    if(version != FS_VERSION || count > 256) return -4;
+
+    size_t off = 16;
+    fs_clear();
+    for(unsigned int i=0; i<count; i++) {
+        if(off + 72 > FS_IMG_SIZE) return -5;
+        const char *path = (const char*)(fs_img + off);
+        unsigned char type = fs_img[off + 64];
+        unsigned int size = *(unsigned int*)(fs_img + off + 68);
+        off += 72;
+        if(size > FS_IMG_SIZE - off) return -6;
+
+        if(type == FS_DIR) {
+            if(fs_mkdir(path) != 0 && fs_cd(path) != 0) return -7;
+        } else {
+            if(fs_write(path, (const char*)(fs_img + off), size, 0) != 0) return -8;
+        }
+        off += size;
+    }
+    cwd = root;
+    return (int)count;
+}
+
+void cmd_fssave(void)
+{
+    int n = fs_save();
+    if(n < 0) { kprintf("fssave: failed %d (need virtio-blk)\n", n); return; }
+    kprintf("fssave: %d nodes -> blk sector %lu\n", n, FS_IMG_SECTOR);
+}
+
+void cmd_fsload(void)
+{
+    int n = fs_load();
+    if(n < 0) { kprintf("fsload: failed %d (need virtio-blk image)\n", n); return; }
+    kprintf("fsload: restored %d nodes from blk sector %lu\n", n, FS_IMG_SECTOR);
 }
 
 void cmd_ls(const char *path)

@@ -1,5 +1,6 @@
 #!/bin/bash
 # ARM64 kernel smoke test. Skips gracefully if QEMU missing.
+# Optional: VANCOS_QEMU_EXTRA="-device virtio-gpu-device -device virtio-rng-device ..."
 set -e
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 K="$ROOT/kernel/arm64/kernel.elf"
@@ -14,21 +15,25 @@ if [ ! -f "$K" ]; then
     (cd "$ROOT/kernel/arm64" && ./build.sh)
 fi
 
-TMP="$(mktemp -d /tmp/vancos-arm64-test.XXXXXX)"
+TMP="$(mktemp -d /data/data/com.termux/files/usr/tmp/opencode/vancos-arm64-test.XXXXXX)"
 OUT="$TMP/out.txt"
 trap 'rm -rf "$TMP"' EXIT
 
-echo "== ARM64 kernel smoke test =="
-# Boot, send commands, capture serial
-( printf 'help\nver\ncpuinfo\nmeminfo\nmmu\nvirtio\npwd\nls\nwm new demo\nwm list\nsyscall\npoweroff\n'; sleep 8 ) | \
-  timeout 20 "$QEMU" -machine virt -cpu cortex-a57 -m 256M -nographic -kernel "$K" -serial mon:stdio > "$OUT" 2>&1 || true
+EXTRA=()
+if [ -n "${VANCOS_QEMU_EXTRA:-}" ]; then
+    read -ra EXTRA <<< "$VANCOS_QEMU_EXTRA"
+fi
 
-for needle in "VancOs ARM64 kernel" "vancos-arm64#" "Commands:" "MMU (EL1)" "virtio" "PL011"; do
+echo "== ARM64 kernel smoke test =="
+( printf 'help\nver\ncpuinfo\nsmpinfo\nmeminfo\nmmu\nvirtio\npwd\nls\nps\npmm\nheap\nspawnuser\nspawn\nsyscall\ngpuinfo\nwm new demo\nwm list\nrng\nnetinfo\nfssave\nfsload\npoweroff\n'; sleep 10 ) | \
+  timeout 30 "$QEMU" -machine virt -cpu cortex-a57 -m 256M -nographic -kernel "$K" "${EXTRA[@]}" -serial mon:stdio > "$OUT" 2>&1 || true
+
+for needle in "VancOs ARM64 kernel" "vancos-arm64#" "Commands:" "MMU (EL1)" "PMM arena" "Virtio-MMIO scan" "PL011"; do
     if grep -q "$needle" "$OUT"; then
         echo "OK: $needle"
     else
         echo "MISS: $needle"
-        tail -40 "$OUT" || true
+        tail -60 "$OUT" || true
         exit 1
     fi
 done

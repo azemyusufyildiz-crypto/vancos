@@ -1,30 +1,55 @@
 #include "virtio_rng.h"
+#include "virtio.h"
 #include "lib.h"
+#include "uart.h"
 
-/* Minimal RNG: only probe + MMIO regs; full virtqueue not implemented yet. */
-#define VIRTIO_MMIO_BASE   0x0a000000UL
-#define VIRTIO_MMIO_STRIDE 0x200
-#define VIRTIO_SLOTS 32
+/* Virtio RNG using a real split virtqueue (no longer probe-only). */
 
-static unsigned long rng_base;
+static virtio_dev_t rng_dev;
+static virtqueue_t rng_vq;
+static int rng_ready;
 
 int virtio_rng_init(void)
 {
-    rng_base=0;
-    for(int i=0;i<VIRTIO_SLOTS;i++){
-        unsigned long b = VIRTIO_MMIO_BASE + (unsigned long)i*VIRTIO_MMIO_STRIDE;
-        volatile unsigned int *r=(volatile unsigned int*)b;
-        if(r[0]!=0x74726976) continue;
-        if(r[2]==4){ rng_base=b; kprintf("virtio-rng: found @ %lx ver=%u\n", b, r[1]); return 0; }
+    rng_ready = 0;
+    if(virtio_find(VIRTIO_ID_RNG, &rng_dev) != 0) {
+        kprintf("virtio-rng: no device\n");
+        return -1;
     }
-    kprintf("virtio-rng: no device\n");
-    return -1;
+    virtio_dump(&rng_dev);
+    if(virtio_dev_init(&rng_dev, 1) != 0) return -2;
+    if(virtio_queue_setup(&rng_dev, 0, &rng_vq) != 0) return -3;
+    virtio_dev_drv_ok(&rng_dev);
+    rng_ready = 1;
+    kprintf("virtio-rng: ready (mmio v%u)\n", rng_dev.version);
+    return 0;
+}
+
+int virtio_rng_read(void *buf, unsigned int len)
+{
+    if(!rng_ready || !buf || len == 0) return -1;
+    unsigned long addr = (unsigned long)buf;
+    unsigned int l = len;
+    unsigned short flags = VQ_DESC_F_WRITE;
+    unsigned int used_len = 0;
+
+    if(vq_add(&rng_vq, &addr, &l, &flags, 1, (unsigned int*)0) < 0) return -2;
+    vq_notify(&rng_vq, 0);
+    if(vq_wait(&rng_vq, &used_len) != 0) return -3;
+    return (int)(used_len < len ? used_len : len);
 }
 
 void cmd_rng(void)
 {
-    if(!rng_base){ kprintf("rng: no virtio-rng device (run virtio to scan)\n"); return; }
-    volatile unsigned int *r=(volatile unsigned int*)rng_base;
-    kprintf("virtio-rng @ %lx magic=%x ver=%u dev=%u vendor=%x\n", rng_base, r[0], r[1], r[2], r[3]);
-    kprintf("rng: virtqueue driver not implemented yet (probe only)\n");
+    if(!rng_ready) { kprintf("rng: no virtio-rng driver\n"); return; }
+    unsigned char buf[32] __attribute__((aligned(16)));
+    int n = virtio_rng_read(buf, sizeof(buf));
+    if(n < 0) { kprintf("rng: read failed %d\n", n); return; }
+    static const char hx[] = "0123456789abcdef";
+    kprintf("virtio-rng %u bytes:", (unsigned int)n);
+    for(int i=0;i<n;i++) {
+        if(i%16==0) kprintf("\n  ");
+        uart_putc(hx[(buf[i]>>4)&0xF]); uart_putc(hx[buf[i]&0xF]); uart_putc(' ');
+    }
+    kprintf("\n");
 }

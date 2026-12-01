@@ -130,7 +130,7 @@ No current ARM runtime screenshot is included in this repo. The previous QEMU x6
 This repo still carries PDOS/PDPCLIB heritage, including 16-bit memory model terminology in old sources.
 
 - **PDOS/16-bit heritage:** `tiny/small/medium/large/huge` memory models appear in legacy PDPCLIB/BIOS/generic code. This is historical context, not the target VancOs ARM runtime model.
-- **VancOs ARM current state:** ARM64 userland/tools built as native ELF64; `bootaa64.efi` loads an ELF payload via UEFI. There is no full ARM64 kernel memory manager/process model in this repo yet.
+- **VancOs ARM current state:** ARM64 userland/tools built as native ELF64; `bootaa64.efi` loads an ELF payload via UEFI. A separate experimental kernel lives in `kernel/arm64` (MMU, PMM/heap, scheduler, EL0 SVC, virtio scaffolding), but it is not a production kernel and has no QEMU/runtime validation in this environment.
 - **Important:** Do not confuse old 16-bit “small memory model” text in legacy sources with a modern ARM kernel design.
 
 ---
@@ -207,6 +207,7 @@ Useful for inspection:
 | Path | What’s inside |
 |---|---|
 | `boot/` | AArch64 UEFI loader (`efi_main.c`, `elf64.c`, `elf_jump.S`) |
+| `kernel/arm64/` | Experimental AArch64 kernel (see `kernel/arm64/README.md`) |
 | `cc64/` | cc64 compiler and backend code |
 | `generic/` | Core tools like `bios`, `pcomm` |
 | `memacs/` | `uemacs` |
@@ -245,7 +246,8 @@ The ARM64 side is VancOs’s active native toolchain and AArch64 UEFI entry poin
 - Purpose: Load `\bios` (extensionless ELF) from ESP/FAT
 - `boot/test.sh` validates ELF loader behavior and PE/COFF packaging
 
-This is **not yet** a full ARM64 kernel boot.
+This is the UEFI loader path, separate from the experimental `kernel/arm64`
+tree. It is **not** a full ARM64 kernel boot.
 
 ---
 
@@ -277,6 +279,8 @@ This is **not yet** a full ARM64 kernel boot.
 | `./build.sh` | ARM build | clang/make/binutils |
 | `./boot/test.sh` | AArch64 UEFI loader/PE checks | build outputs |
 | `./rootfs/test.sh` | ARM rootfs tools, cc64 ARM64 backend | build outputs |
+| `./kernel/arm64/build.sh` | Experimental ARM64 kernel build | clang/lld |
+| `./kernel/arm64/test.sh` | ARM64 kernel smoke (skips if QEMU absent) | `qemu-system-aarch64` |
 
 ### Validation Interpretation
 
@@ -293,8 +297,9 @@ This list is intentionally detailed.
 
 ### ARM OS maturity
 
-- **No full ARM64 kernel yet.** This repo currently provides ARM64 tools + UEFI loader, not a complete ARM kernel/process/driver model.
-- **AArch64 boot is limited.** `bootaa64.efi` loads a small BIOS/ELF flow; full kernel boot/scheduler/drivers are not implemented here.
+- **No production ARM64 kernel yet.** `kernel/arm64` is an experimental skeleton: it has an MMU, page/heap allocators, preemptive scheduler, EL0 SVC demo and best-effort virtio drivers, but it is not a complete OS.
+- **No runtime validation here.** `qemu-system-aarch64` is missing on this device; `kernel/arm64/test.sh` skips with a reason. Virtio scanout/SMP/GUI/disk paths are unverified at runtime.
+- **AArch64 UEFI boot is limited.** `bootaa64.efi` loads a small BIOS/ELF flow; it is separate from `kernel/arm64`.
 - **Real hardware validation missing.** Most checks are static/host/build tests.
 
 ### Toolchain / userland
@@ -317,9 +322,9 @@ This list is intentionally detailed.
 | **1** | **ARM build/test reliability** | ARM is the only target in this repo now. | Fast iteration, fewer regressions. |
 | **2** | **ARM userland/toolchain quality** | `bios/pcomm/uemacs/cc64/pdas/pdld` are the main deliverables. | More usable ARM release. |
 | **3** | **AArch64 boot smoke tests** | Add QEMU AArch64+OVMF smoke tests where available; skip with reason otherwise. | Real confidence beyond static checks. |
-| **4** | **Minimal ARM64 kernel plan** | Full ARM OS needs kernel fundamentals. | Clear scope before large coding. |
+| **4** | **QEMU validation of `kernel/arm64`** | The experimental kernel builds but has no runtime smoke result here. | Turns scaffolding into verified behavior. |
 
-**Recommendation:** Start with **#1 + #2**, then add **#3**. Do not pull x64/hybrid back into this repo; keep it separate.
+**Recommendation:** Start with **#1 + #2**, then add **#3**, then **#4** on a host with `qemu-system-aarch64`. Do not pull x64/hybrid back into this repo; keep it separate.
 
 ---
 ## Security / License Note

@@ -21,6 +21,8 @@ void cmd_rm(const char *path);
 void cmd_cd(const char *path);
 void cmd_pwd(void);
 void cmd_stat(const char *path);
+void cmd_fssave(void);
+void cmd_fsload(void);
 void cmd_ps(void);
 void cmd_spawn_demo(void);
 void cmd_sleep(const char *arg);
@@ -39,11 +41,18 @@ void cmd_hexdump(const char *args);
 void cmd_memtest(void);
 void cmd_blkread(const char *args);
 void cmd_rng(void);
+void cmd_netinfo(void);
+void cmd_netrx(void);
+void cmd_netsend(const char *args);
+void cmd_input(void);
+void cmd_smpstart(void);
+void cmd_smpinfo(void);
 void cmd_syscall_test(void);
 void cmd_gpuinfo(void);
 void cmd_gputest(void);
 void cmd_fbclear(void);
 void cmd_fbtext(const char *args);
+void gui_run(void);
 
 static void cmd_help(void)
 {
@@ -52,6 +61,8 @@ static void cmd_help(void)
     kprintf("  ver          - version info\n");
     kprintf("  uname        - kernel/arch info\n");
     kprintf("  cpuinfo      - CPU/system registers\n");
+    kprintf("  smpinfo      - online CPUs / scheduler scope\n");
+    kprintf("  smpstart     - wake CPU1..3 via PSCI CPU_ON\n");
     kprintf("  uptime       - uptime from timer ticks\n");
     kprintf("  echo ...     - print text\n");
     kprintf("  clear        - clear screen\n");
@@ -66,6 +77,8 @@ static void cmd_help(void)
     kprintf("  cd [path]    - change directory\n");
     kprintf("  pwd          - print working directory\n");
     kprintf("  stat <path>  - file info\n");
+    kprintf("  fssave       - snapshot RAMFS to virtio-blk sector 1\n");
+    kprintf("  fsload       - restore RAMFS snapshot from virtio-blk\n");
     kprintf("  ps           - task list (preemptive scheduler)\n");
     kprintf("  spawn        - spawn EL1 demo task\n");
     kprintf("  spawnuser    - spawn EL0 user task (SVC test)\n");
@@ -78,7 +91,11 @@ static void cmd_help(void)
     kprintf("  date         - UTC date from PL031\n");
     kprintf("  virtio       - scan virtio-mmio devices\n");
     kprintf("  blkread <s>  - read sector from virtio-blk (v1)\n");
-    kprintf("  rng          - virtio-rng status\n");
+    kprintf("  rng          - read 32 bytes from virtio-rng\n");
+    kprintf("  netinfo      - virtio-net config\n");
+    kprintf("  netrx        - poll one raw Ethernet frame\n");
+    kprintf("  netsend <txt>- transmit raw frame payload\n");
+    kprintf("  input        - poll one virtio-input event\n");
     kprintf("  mem a [n]    - dump memory\n");
     kprintf("  hexdump a n  - dump memory\n");
     kprintf("  memtest      - simple RAM test\n");
@@ -87,6 +104,7 @@ static void cmd_help(void)
     kprintf("  gputest      - draw test pattern to software fb\n");
     kprintf("  fbclear      - clear software framebuffer\n");
     kprintf("  fbtext <txt> - draw text on framebuffer\n");
+    kprintf("  gui          - framebuffer input event loop (ESC exits)\n");
     kprintf("  ticks        - timer counter/frequency\n");
     kprintf("  meminfo      - basic memory info\n");
     kprintf("  mmio         - show key MMIO addresses\n");
@@ -142,6 +160,8 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"ver")==0) { kprintf("VancOs ARM64 kernel 0.10-arm64-dev\n"); return; }
     if(kstrcmp(line,"uname")==0) { kprintf("VancOs arm64 aarch64 qemu-virt\n"); return; }
     if(kstrcmp(line,"cpuinfo")==0) { cmd_cpuinfo(); return; }
+    if(kstrcmp(line,"smpinfo")==0) { cmd_smpinfo(); return; }
+    if(kstrcmp(line,"smpstart")==0) { cmd_smpstart(); return; }
     if(kstrcmp(line,"uptime")==0) { cmd_uptime(); return; }
     if(kstrcmp(line,"clear")==0) { uart_puts("\033[2J\033[H"); return; }
     if(kstrcmp(line,"history")==0) { cmd_history(); return; }
@@ -157,6 +177,8 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"cd")==0) { cmd_cd("/"); return; }
     if(kstarts(line,"cd ")) { cmd_cd(line+3); return; }
     if(kstarts(line,"stat ")) { cmd_stat(line+5); return; }
+    if(kstrcmp(line,"fssave")==0) { cmd_fssave(); return; }
+    if(kstrcmp(line,"fsload")==0) { cmd_fsload(); return; }
     if(kstrcmp(line,"ps")==0) { cmd_ps(); return; }
     if(kstrcmp(line,"spawn")==0) { cmd_spawn_demo(); return; }
     if(kstrcmp(line,"spawnuser")==0) { cmd_spawn_user(); return; }
@@ -172,6 +194,10 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"virtio")==0) { cmd_virtio(); return; }
     if(kstarts(line,"blkread ")) { cmd_blkread(line+8); return; }
     if(kstrcmp(line,"rng")==0) { cmd_rng(); return; }
+    if(kstrcmp(line,"netinfo")==0) { cmd_netinfo(); return; }
+    if(kstrcmp(line,"netrx")==0) { cmd_netrx(); return; }
+    if(kstarts(line,"netsend ")) { cmd_netsend(line+8); return; }
+    if(kstrcmp(line,"input")==0) { cmd_input(); return; }
     if(kstarts(line,"mem ")) { cmd_mem(line+4); return; }
     if(kstarts(line,"hexdump ")) { cmd_hexdump(line+8); return; }
     if(kstrcmp(line,"memtest")==0) { cmd_memtest(); return; }
@@ -180,6 +206,7 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"gputest")==0) { cmd_gputest(); return; }
     if(kstrcmp(line,"fbclear")==0) { cmd_fbclear(); return; }
     if(kstarts(line,"fbtext ")) { cmd_fbtext(line+7); return; }
+    if(kstrcmp(line,"gui")==0) { gui_run(); return; }
     if(kstrcmp(line,"ticks")==0) { cmd_ticks(); return; }
     if(kstrcmp(line,"meminfo")==0) { cmd_meminfo(); return; }
     if(kstrcmp(line,"mmio")==0) { cmd_mmio(); return; }
