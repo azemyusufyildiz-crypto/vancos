@@ -11,28 +11,48 @@ void cmd_cpuinfo(void);
 void cmd_uptime(void);
 void cmd_poweroff(void);
 void cmd_reboot(void);
+void cmd_ls(const char *path);
+void cmd_cat(const char *path);
+void cmd_write_cmd(const char *args);
+void cmd_append_cmd(const char *args);
+void cmd_mkdir(const char *path);
+void cmd_touch(const char *path);
+void cmd_rm(const char *path);
+void cmd_cd(const char *path);
+void cmd_pwd(void);
+void cmd_stat(const char *path);
 
 static void cmd_help(void)
 {
     kprintf("Commands:\n");
-    kprintf("  help     - show this help\n");
-    kprintf("  ver      - version info\n");
-    kprintf("  uname    - kernel/arch info\n");
-    kprintf("  cpuinfo  - CPU/system registers\n");
-    kprintf("  uptime   - uptime from timer ticks\n");
-    kprintf("  echo ... - print text\n");
-    kprintf("  clear    - clear screen\n");
-    kprintf("  ticks    - timer counter/frequency\n");
-    kprintf("  meminfo  - basic memory info\n");
-    kprintf("  mmio     - show key MMIO addresses\n");
-    kprintf("  irq      - show IRQ controller status\n");
-    kprintf("  timer    - timer status\n");
-    kprintf("  heap     - kernel heap status\n");
-    kprintf("  mmu      - MMU/SCTLR status\n");
-    kprintf("  reboot   - PSCI system reset\n");
-    kprintf("  poweroff - PSCI system off\n");
-    kprintf("  panic    - trigger exception test\n");
-    kprintf("  halt     - stop CPU (WFE loop)\n");
+    kprintf("  help         - show this help\n");
+    kprintf("  ver          - version info\n");
+    kprintf("  uname        - kernel/arch info\n");
+    kprintf("  cpuinfo      - CPU/system registers\n");
+    kprintf("  uptime       - uptime from timer ticks\n");
+    kprintf("  echo ...     - print text\n");
+    kprintf("  clear        - clear screen\n");
+    kprintf("  ls [path]    - list directory\n");
+    kprintf("  cat <path>   - print file\n");
+    kprintf("  write p txt  - write file (overwrite)\n");
+    kprintf("  append p txt - append line to file\n");
+    kprintf("  mkdir <path> - create directory\n");
+    kprintf("  touch <path> - create empty file\n");
+    kprintf("  rm <path>    - remove empty dir/file\n");
+    kprintf("  cd [path]    - change directory\n");
+    kprintf("  pwd          - print working directory\n");
+    kprintf("  stat <path>  - file info\n");
+    kprintf("  ticks        - timer counter/frequency\n");
+    kprintf("  meminfo      - basic memory info\n");
+    kprintf("  mmio         - show key MMIO addresses\n");
+    kprintf("  irq          - show IRQ controller status\n");
+    kprintf("  timer        - timer status\n");
+    kprintf("  heap         - kernel heap status\n");
+    kprintf("  mmu          - MMU/SCTLR status\n");
+    kprintf("  reboot       - PSCI system reset\n");
+    kprintf("  poweroff     - PSCI system off\n");
+    kprintf("  panic        - trigger exception test\n");
+    kprintf("  halt         - stop CPU (WFE loop)\n");
 }
 
 extern char __bss_start[], __bss_end[], __stack_top[], __end[];
@@ -60,11 +80,23 @@ static void run_cmd(char *line)
     while(*line==' ') line++;
     if(*line==0) return;
     if(kstrcmp(line,"help")==0) { cmd_help(); return; }
-    if(kstrcmp(line,"ver")==0) { kprintf("VancOs ARM64 kernel 0.2-arm64-dev\n"); return; }
+    if(kstrcmp(line,"ver")==0) { kprintf("VancOs ARM64 kernel 0.4-arm64-dev\n"); return; }
     if(kstrcmp(line,"uname")==0) { kprintf("VancOs arm64 aarch64 qemu-virt\n"); return; }
     if(kstrcmp(line,"cpuinfo")==0) { cmd_cpuinfo(); return; }
     if(kstrcmp(line,"uptime")==0) { cmd_uptime(); return; }
     if(kstrcmp(line,"clear")==0) { uart_puts("\033[2J\033[H"); return; }
+    if(kstrcmp(line,"pwd")==0) { cmd_pwd(); return; }
+    if(kstrcmp(line,"ls")==0) { cmd_ls(""); return; }
+    if(kstarts(line,"ls ")) { cmd_ls(line+3); return; }
+    if(kstarts(line,"cat ")) { cmd_cat(line+4); return; }
+    if(kstarts(line,"write ")) { cmd_write_cmd(line+6); return; }
+    if(kstarts(line,"append ")) { cmd_append_cmd(line+7); return; }
+    if(kstarts(line,"mkdir ")) { cmd_mkdir(line+6); return; }
+    if(kstarts(line,"touch ")) { cmd_touch(line+6); return; }
+    if(kstarts(line,"rm ")) { cmd_rm(line+3); return; }
+    if(kstrcmp(line,"cd")==0) { cmd_cd("/"); return; }
+    if(kstarts(line,"cd ")) { cmd_cd(line+3); return; }
+    if(kstarts(line,"stat ")) { cmd_stat(line+5); return; }
     if(kstrcmp(line,"ticks")==0) { cmd_ticks(); return; }
     if(kstrcmp(line,"meminfo")==0) { cmd_meminfo(); return; }
     if(kstrcmp(line,"mmio")==0) { cmd_mmio(); return; }
