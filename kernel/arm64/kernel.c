@@ -3,9 +3,10 @@
 #include "gic.h"
 #include "timer.h"
 #include "kheap.h"
+#include "pmm.h"
 #include "mmu.h"
 #include "fs.h"
-#include "task.h"
+#include "sched.h"
 #include "wm.h"
 #include "klog.h"
 #include "drivers.h"
@@ -24,18 +25,20 @@ void kernel_main(void)
 {
     klog_init();
     uart_init();
-    kprintf("\nVancOs ARM64 kernel 0.9-arm64-dev\n");
+    kprintf("\nVancOs ARM64 kernel 0.10-arm64-dev\n");
     kprintf("PL011 UART @ 0x09000000\n");
     kprintf("Init: heap...\n");
     kheap_init();
+    kprintf("Init: PMM...\n");
+    pmm_init();
     kprintf("Init: ramfs...\n");
     fs_init();
-    kprintf("Init: tasks...\n");
-    task_init();
+    kprintf("Init: scheduler...\n");
+    sched_init();
+    kprintf("Init: MMU...\n");
+    mmu_init();
     kprintf("Init: wm...\n");
     wm_init();
-    kprintf("Init: MMU (status only)...\n");
-    mmu_init();
     kprintf("Init: GICv2...\n");
     gic_init();
     kprintf("Init: timer (100Hz)...\n");
@@ -50,7 +53,7 @@ void kernel_main(void)
     virtio_blk_init();
     kprintf("Init: virtio-rng...\n");
     virtio_rng_init();
-    kprintf("Init: syscall scaffold...\n");
+    kprintf("Init: syscall ABI...\n");
     syscall_init();
     kprintf("Init: virtio-gpu...\n");
     virtio_gpu_init();

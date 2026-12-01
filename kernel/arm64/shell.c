@@ -24,7 +24,9 @@ void cmd_stat(const char *path);
 void cmd_ps(void);
 void cmd_spawn_demo(void);
 void cmd_sleep(const char *arg);
-void task_yield(void);
+void cmd_spawn_user(void);
+void sched_yield(void);
+void cmd_pmm(void);
 void cmd_wm(const char *args);
 void cmd_windows(void);
 void wm_init(void);
@@ -64,10 +66,11 @@ static void cmd_help(void)
     kprintf("  cd [path]    - change directory\n");
     kprintf("  pwd          - print working directory\n");
     kprintf("  stat <path>  - file info\n");
-    kprintf("  ps           - task list\n");
-    kprintf("  spawn        - spawn demo task\n");
+    kprintf("  ps           - task list (preemptive scheduler)\n");
+    kprintf("  spawn        - spawn EL1 demo task\n");
+    kprintf("  spawnuser    - spawn EL0 user task (SVC test)\n");
     kprintf("  sleep <ms>   - sleep current task\n");
-    kprintf("  yield        - cooperative yield\n");
+    kprintf("  yield        - yield via SVC\n");
     kprintf("  wm ...       - window manager (new/list/draw/focus/write/close)\n");
     kprintf("  windows      - list windows\n");
     kprintf("  dmesg        - kernel log\n");
@@ -90,7 +93,8 @@ static void cmd_help(void)
     kprintf("  irq          - show IRQ controller status\n");
     kprintf("  timer        - timer status\n");
     kprintf("  heap         - kernel heap status\n");
-    kprintf("  mmu          - MMU/SCTLR status\n");
+    kprintf("  pmm          - physical page allocator status\n");
+    kprintf("  mmu          - MMU/SCTLR/user-page status\n");
     kprintf("  reboot       - PSCI system reset\n");
     kprintf("  poweroff     - PSCI system off\n");
     kprintf("  panic        - trigger exception test\n");
@@ -133,8 +137,9 @@ static void run_cmd(char *line)
 {
     while(*line==' ') line++;
     if(*line==0) return;
+    hist_add(line);
     if(kstrcmp(line,"help")==0) { cmd_help(); return; }
-    if(kstrcmp(line,"ver")==0) { kprintf("VancOs ARM64 kernel 0.9-arm64-dev\n"); return; }
+    if(kstrcmp(line,"ver")==0) { kprintf("VancOs ARM64 kernel 0.10-arm64-dev\n"); return; }
     if(kstrcmp(line,"uname")==0) { kprintf("VancOs arm64 aarch64 qemu-virt\n"); return; }
     if(kstrcmp(line,"cpuinfo")==0) { cmd_cpuinfo(); return; }
     if(kstrcmp(line,"uptime")==0) { cmd_uptime(); return; }
@@ -154,9 +159,10 @@ static void run_cmd(char *line)
     if(kstarts(line,"stat ")) { cmd_stat(line+5); return; }
     if(kstrcmp(line,"ps")==0) { cmd_ps(); return; }
     if(kstrcmp(line,"spawn")==0) { cmd_spawn_demo(); return; }
+    if(kstrcmp(line,"spawnuser")==0) { cmd_spawn_user(); return; }
     if(kstarts(line,"sleep ")) { cmd_sleep(line+6); return; }
     if(kstrcmp(line,"sleep")==0) { cmd_sleep("1000"); return; }
-    if(kstrcmp(line,"yield")==0) { task_yield(); return; }
+    if(kstrcmp(line,"yield")==0) { sched_yield(); return; }
     if(kstrcmp(line,"wm")==0) { cmd_wm(""); return; }
     if(kstarts(line,"wm ")) { cmd_wm(line+3); return; }
     if(kstrcmp(line,"windows")==0) { cmd_windows(); return; }
@@ -180,6 +186,7 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"irq")==0) { cmd_irq(); return; }
     if(kstrcmp(line,"timer")==0) { cmd_timer(); return; }
     if(kstrcmp(line,"heap")==0) { cmd_heap(); return; }
+    if(kstrcmp(line,"pmm")==0) { cmd_pmm(); return; }
     if(kstrcmp(line,"mmu")==0) { cmd_mmu(); return; }
     if(kstrcmp(line,"reboot")==0) { cmd_reboot(); return; }
     if(kstrcmp(line,"poweroff")==0) { cmd_poweroff(); return; }

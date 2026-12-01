@@ -15,13 +15,13 @@ build_s() { echo "== arm64 kernel: $1 =="; $CC --target=aarch64-unknown-none -ff
 
 build_s boot.S
 build_s vectors.S
-build_s ctx.S
 build_c uart.c
 build_c lib.c
 build_c klog.c
 build_c kheap.c
+build_c pmm.c
 build_c fs.c
-build_c task.c
+build_c sched.c
 build_c wm.c
 build_c mmu.c
 build_c mmio.c

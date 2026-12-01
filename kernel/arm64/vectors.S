@@ -1,11 +1,22 @@
 .section .text
 .global vectors
 .global vector_table_install
+.global sched_resume
 .extern exception_handler
 .extern irq_handler
 
+/* Trap frame layout (see trap.h):
+ *   x0..x30 : 0..240
+ *   elr     : 248
+ *   spsr    : 256
+ *   esr     : 264
+ *   far     : 272
+ *   sp_el0  : 280
+ *   ksp     : 288 (metadata only)
+ *   total   : 296
+ */
 .macro SAVE_REGS
-    sub sp, sp, #272
+    sub sp, sp, #296
     stp x0, x1, [sp, #0]
     stp x2, x3, [sp, #16]
     stp x4, x5, [sp, #32]
@@ -25,19 +36,22 @@
     mrs x1, spsr_el1
     mrs x2, esr_el1
     mrs x3, far_el1
+    mrs x4, sp_el0
     stp x30, x0, [sp, #240]
     stp x1, x2, [sp, #256]
-    str x3, [sp, #264]
+    stp x3, x4, [sp, #272]
+    str xzr, [sp, #288]
 .endm
 
 .macro RESTORE_REGS
     ldp x30, x0, [sp, #240]
     ldp x1, x2, [sp, #256]
-    ldr x3, [sp, #264]
+    ldp x3, x4, [sp, #272]
     msr elr_el1, x0
     msr spsr_el1, x1
     msr esr_el1, x2
     msr far_el1, x3
+    msr sp_el0, x4
     ldp x0, x1, [sp, #0]
     ldp x2, x3, [sp, #16]
     ldp x4, x5, [sp, #32]
@@ -53,8 +67,15 @@
     ldp x24, x25, [sp, #192]
     ldp x26, x27, [sp, #208]
     ldp x28, x29, [sp, #224]
-    add sp, sp, #272
+    add sp, sp, #296
 .endm
+
+/* Used by the scheduler: switch to another task's saved frame and return
+ * directly to its context. Never returns to the caller. */
+sched_resume:
+    mov sp, x0
+    RESTORE_REGS
+    eret
 
 .macro VEC_EXC label, type
 .balign 128
@@ -71,6 +92,7 @@
 .balign 128
 \label:
     SAVE_REGS
+    mov x0, sp
     bl irq_handler
     RESTORE_REGS
     eret

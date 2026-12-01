@@ -11,6 +11,9 @@ _start:
     and x1, x1, #0xFF
     cbnz x1, .Lpark
 
+    /* Kernel runs at EL1h (SP_EL1). EL0 tasks use SP_EL0; the vector entry
+     * points decide which stack/context an exception came from. */
+    msr spsel, #1
     ldr x0, =__stack_top
     mov sp, x0
 
