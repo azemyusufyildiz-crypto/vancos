@@ -7,6 +7,8 @@
 #include "fs.h"
 #include "task.h"
 #include "wm.h"
+#include "klog.h"
+#include "drivers.h"
 
 void shell_run(void);
 
@@ -14,8 +16,9 @@ static inline void enable_irqs(void) { __asm__ volatile("msr daifclr, #2" ::: "m
 
 void kernel_main(void)
 {
+    klog_init();
     uart_init();
-    kprintf("\nVancOs ARM64 kernel 0.6-arm64-dev\n");
+    kprintf("\nVancOs ARM64 kernel 0.7-arm64-dev\n");
     kprintf("PL011 UART @ 0x09000000\n");
     kprintf("Init: heap...\n");
     kheap_init();
@@ -31,8 +34,12 @@ void kernel_main(void)
     gic_init();
     kprintf("Init: timer (100Hz)...\n");
     timer_init(100);
+    kprintf("Init: RTC...\n");
+    rtc_init();
     kprintf("Init: enable IRQs...\n");
     enable_irqs();
+    kprintf("Init: virtio probe...\n");
+    virtio_probe();
     kprintf("Ready. Type 'help'.\n\n");
     shell_run();
 }

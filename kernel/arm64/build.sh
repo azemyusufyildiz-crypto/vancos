@@ -18,12 +18,14 @@ build_s vectors.S
 build_s ctx.S
 build_c uart.c
 build_c lib.c
+build_c klog.c
 build_c kheap.c
 build_c fs.c
 build_c task.c
 build_c wm.c
 build_c mmu.c
 build_c mmio.c
+build_c drivers.c
 build_c gic.c
 build_c timer.c
 build_c irq.c

@@ -24,11 +24,19 @@ void uart_init(void)
     UART_CR = (1u << 0) | (1u << 8) | (1u << 9); /* UARTEN, TXE, RXE */
 }
 
-void uart_putc(char c)
+#include "klog.h"
+
+void uart_putc_raw(char c)
 {
-    if (c == '\n') uart_putc('\r');
     while (UART_FR & FR_TXFF) { }
     UART_DR = (unsigned int)c;
+}
+
+void uart_putc(char c)
+{
+    klog_putc(c);
+    if (c == '\n') uart_putc_raw('\r');
+    uart_putc_raw(c);
 }
 
 void uart_puts(const char *s)

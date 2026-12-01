@@ -28,6 +28,10 @@ void task_yield(void);
 void cmd_wm(const char *args);
 void cmd_windows(void);
 void wm_init(void);
+void cmd_dmesg(void);
+void cmd_rtc(void);
+void cmd_date(void);
+void cmd_virtio(void);
 
 static void cmd_help(void)
 {
@@ -55,6 +59,10 @@ static void cmd_help(void)
     kprintf("  yield        - cooperative yield\n");
     kprintf("  wm ...       - window manager (new/list/draw/focus/write/close)\n");
     kprintf("  windows      - list windows\n");
+    kprintf("  dmesg        - kernel log\n");
+    kprintf("  rtc          - PL031 RTC registers\n");
+    kprintf("  date         - UTC date from PL031\n");
+    kprintf("  virtio       - scan virtio-mmio devices\n");
     kprintf("  ticks        - timer counter/frequency\n");
     kprintf("  meminfo      - basic memory info\n");
     kprintf("  mmio         - show key MMIO addresses\n");
@@ -93,7 +101,7 @@ static void run_cmd(char *line)
     while(*line==' ') line++;
     if(*line==0) return;
     if(kstrcmp(line,"help")==0) { cmd_help(); return; }
-    if(kstrcmp(line,"ver")==0) { kprintf("VancOs ARM64 kernel 0.6-arm64-dev\n"); return; }
+    if(kstrcmp(line,"ver")==0) { kprintf("VancOs ARM64 kernel 0.7-arm64-dev\n"); return; }
     if(kstrcmp(line,"uname")==0) { kprintf("VancOs arm64 aarch64 qemu-virt\n"); return; }
     if(kstrcmp(line,"cpuinfo")==0) { cmd_cpuinfo(); return; }
     if(kstrcmp(line,"uptime")==0) { cmd_uptime(); return; }
@@ -118,6 +126,10 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"wm")==0) { cmd_wm(""); return; }
     if(kstarts(line,"wm ")) { cmd_wm(line+3); return; }
     if(kstrcmp(line,"windows")==0) { cmd_windows(); return; }
+    if(kstrcmp(line,"dmesg")==0) { cmd_dmesg(); return; }
+    if(kstrcmp(line,"rtc")==0) { cmd_rtc(); return; }
+    if(kstrcmp(line,"date")==0) { cmd_date(); return; }
+    if(kstrcmp(line,"virtio")==0) { cmd_virtio(); return; }
     if(kstrcmp(line,"ticks")==0) { cmd_ticks(); return; }
     if(kstrcmp(line,"meminfo")==0) { cmd_meminfo(); return; }
     if(kstrcmp(line,"mmio")==0) { cmd_mmio(); return; }
