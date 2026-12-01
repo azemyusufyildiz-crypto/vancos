@@ -24,6 +24,8 @@ build_c gic.c
 build_c timer.c
 build_c irq.c
 build_c exception.c
+build_c psci.c
+build_c cpu.c
 build_c shell.c
 build_c kernel.c
 

@@ -7,6 +7,10 @@ void cmd_timer(void);
 
 void cmd_heap(void);
 void cmd_mmu(void);
+void cmd_cpuinfo(void);
+void cmd_uptime(void);
+void cmd_poweroff(void);
+void cmd_reboot(void);
 
 static void cmd_help(void)
 {
@@ -14,6 +18,8 @@ static void cmd_help(void)
     kprintf("  help     - show this help\n");
     kprintf("  ver      - version info\n");
     kprintf("  uname    - kernel/arch info\n");
+    kprintf("  cpuinfo  - CPU/system registers\n");
+    kprintf("  uptime   - uptime from timer ticks\n");
     kprintf("  echo ... - print text\n");
     kprintf("  clear    - clear screen\n");
     kprintf("  ticks    - timer counter/frequency\n");
@@ -23,6 +29,8 @@ static void cmd_help(void)
     kprintf("  timer    - timer status\n");
     kprintf("  heap     - kernel heap status\n");
     kprintf("  mmu      - MMU/SCTLR status\n");
+    kprintf("  reboot   - PSCI system reset\n");
+    kprintf("  poweroff - PSCI system off\n");
     kprintf("  panic    - trigger exception test\n");
     kprintf("  halt     - stop CPU (WFE loop)\n");
 }
@@ -54,6 +62,8 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"help")==0) { cmd_help(); return; }
     if(kstrcmp(line,"ver")==0) { kprintf("VancOs ARM64 kernel 0.2-arm64-dev\n"); return; }
     if(kstrcmp(line,"uname")==0) { kprintf("VancOs arm64 aarch64 qemu-virt\n"); return; }
+    if(kstrcmp(line,"cpuinfo")==0) { cmd_cpuinfo(); return; }
+    if(kstrcmp(line,"uptime")==0) { cmd_uptime(); return; }
     if(kstrcmp(line,"clear")==0) { uart_puts("\033[2J\033[H"); return; }
     if(kstrcmp(line,"ticks")==0) { cmd_ticks(); return; }
     if(kstrcmp(line,"meminfo")==0) { cmd_meminfo(); return; }
@@ -62,6 +72,8 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"timer")==0) { cmd_timer(); return; }
     if(kstrcmp(line,"heap")==0) { cmd_heap(); return; }
     if(kstrcmp(line,"mmu")==0) { cmd_mmu(); return; }
+    if(kstrcmp(line,"reboot")==0) { cmd_reboot(); return; }
+    if(kstrcmp(line,"poweroff")==0) { cmd_poweroff(); return; }
     if(kstrcmp(line,"halt")==0) { kprintf("Halting.\n"); for(;;) __asm__ volatile("wfe"); }
     if(kstrcmp(line,"panic")==0) { kprintf("Triggering exception...\n"); __asm__ volatile("brk #1"); return; }
     if(kstarts(line,"echo ")) { kprintf("%s\n", line+5); return; }
