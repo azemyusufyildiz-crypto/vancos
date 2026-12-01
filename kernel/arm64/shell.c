@@ -5,6 +5,9 @@ void cmd_mmio(void);
 void cmd_irq(void);
 void cmd_timer(void);
 
+void cmd_heap(void);
+void cmd_mmu(void);
+
 static void cmd_help(void)
 {
     kprintf("Commands:\n");
@@ -18,6 +21,8 @@ static void cmd_help(void)
     kprintf("  mmio     - show key MMIO addresses\n");
     kprintf("  irq      - show IRQ controller status\n");
     kprintf("  timer    - timer status\n");
+    kprintf("  heap     - kernel heap status\n");
+    kprintf("  mmu      - MMU/SCTLR status\n");
     kprintf("  panic    - trigger exception test\n");
     kprintf("  halt     - stop CPU (WFE loop)\n");
 }
@@ -55,6 +60,8 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"mmio")==0) { cmd_mmio(); return; }
     if(kstrcmp(line,"irq")==0) { cmd_irq(); return; }
     if(kstrcmp(line,"timer")==0) { cmd_timer(); return; }
+    if(kstrcmp(line,"heap")==0) { cmd_heap(); return; }
+    if(kstrcmp(line,"mmu")==0) { cmd_mmu(); return; }
     if(kstrcmp(line,"halt")==0) { kprintf("Halting.\n"); for(;;) __asm__ volatile("wfe"); }
     if(kstrcmp(line,"panic")==0) { kprintf("Triggering exception...\n"); __asm__ volatile("brk #1"); return; }
     if(kstarts(line,"echo ")) { kprintf("%s\n", line+5); return; }

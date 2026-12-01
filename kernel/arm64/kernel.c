@@ -2,6 +2,8 @@
 #include "lib.h"
 #include "gic.h"
 #include "timer.h"
+#include "kheap.h"
+#include "mmu.h"
 
 void shell_run(void);
 
@@ -10,8 +12,12 @@ static inline void enable_irqs(void) { __asm__ volatile("msr daifclr, #2" ::: "m
 void kernel_main(void)
 {
     uart_init();
-    kprintf("\nVancOs ARM64 kernel 0.2-arm64-dev\n");
+    kprintf("\nVancOs ARM64 kernel 0.3-arm64-dev\n");
     kprintf("PL011 UART @ 0x09000000\n");
+    kprintf("Init: heap...\n");
+    kheap_init();
+    kprintf("Init: MMU (status only)...\n");
+    mmu_init();
     kprintf("Init: GICv2...\n");
     gic_init();
     kprintf("Init: timer (100Hz)...\n");

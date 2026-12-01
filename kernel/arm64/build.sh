@@ -17,6 +17,8 @@ build_s boot.S
 build_s vectors.S
 build_c uart.c
 build_c lib.c
+build_c kheap.c
+build_c mmu.c
 build_c mmio.c
 build_c gic.c
 build_c timer.c
