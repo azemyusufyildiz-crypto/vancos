@@ -32,6 +32,11 @@ void cmd_dmesg(void);
 void cmd_rtc(void);
 void cmd_date(void);
 void cmd_virtio(void);
+void cmd_mem(const char *args);
+void cmd_hexdump(const char *args);
+void cmd_memtest(void);
+void cmd_blkread(const char *args);
+void cmd_rng(void);
 
 static void cmd_help(void)
 {
@@ -63,6 +68,11 @@ static void cmd_help(void)
     kprintf("  rtc          - PL031 RTC registers\n");
     kprintf("  date         - UTC date from PL031\n");
     kprintf("  virtio       - scan virtio-mmio devices\n");
+    kprintf("  blkread <s>  - read sector from virtio-blk (v1)\n");
+    kprintf("  rng          - virtio-rng status\n");
+    kprintf("  mem a [n]    - dump memory\n");
+    kprintf("  hexdump a n  - dump memory\n");
+    kprintf("  memtest      - simple RAM test\n");
     kprintf("  ticks        - timer counter/frequency\n");
     kprintf("  meminfo      - basic memory info\n");
     kprintf("  mmio         - show key MMIO addresses\n");
@@ -130,6 +140,11 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"rtc")==0) { cmd_rtc(); return; }
     if(kstrcmp(line,"date")==0) { cmd_date(); return; }
     if(kstrcmp(line,"virtio")==0) { cmd_virtio(); return; }
+    if(kstarts(line,"blkread ")) { cmd_blkread(line+8); return; }
+    if(kstrcmp(line,"rng")==0) { cmd_rng(); return; }
+    if(kstarts(line,"mem ")) { cmd_mem(line+4); return; }
+    if(kstarts(line,"hexdump ")) { cmd_hexdump(line+8); return; }
+    if(kstrcmp(line,"memtest")==0) { cmd_memtest(); return; }
     if(kstrcmp(line,"ticks")==0) { cmd_ticks(); return; }
     if(kstrcmp(line,"meminfo")==0) { cmd_meminfo(); return; }
     if(kstrcmp(line,"mmio")==0) { cmd_mmio(); return; }

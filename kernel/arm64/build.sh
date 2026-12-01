@@ -26,6 +26,9 @@ build_c wm.c
 build_c mmu.c
 build_c mmio.c
 build_c drivers.c
+build_c virtio_blk.c
+build_c virtio_rng.c
+build_c diag.c
 build_c gic.c
 build_c timer.c
 build_c irq.c

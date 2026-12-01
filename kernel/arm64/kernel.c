@@ -9,6 +9,9 @@
 #include "wm.h"
 #include "klog.h"
 #include "drivers.h"
+#include "virtio_blk.h"
+#include "virtio_rng.h"
+#include "diag.h"
 
 void shell_run(void);
 
@@ -40,6 +43,10 @@ void kernel_main(void)
     enable_irqs();
     kprintf("Init: virtio probe...\n");
     virtio_probe();
+    kprintf("Init: virtio-blk...\n");
+    virtio_blk_init();
+    kprintf("Init: virtio-rng...\n");
+    virtio_rng_init();
     kprintf("Ready. Type 'help'.\n\n");
     shell_run();
 }
