@@ -53,6 +53,7 @@ static void cmd_help(void)
     kprintf("  uptime       - uptime from timer ticks\n");
     kprintf("  echo ...     - print text\n");
     kprintf("  clear        - clear screen\n");
+    kprintf("  history      - command history\n");
     kprintf("  ls [path]    - list directory\n");
     kprintf("  cat <path>   - print file\n");
     kprintf("  write p txt  - write file (overwrite)\n");
@@ -98,6 +99,18 @@ static void cmd_help(void)
 
 extern char __bss_start[], __bss_end[], __stack_top[], __end[];
 
+#define HIST_MAX 16
+#define HIST_LEN 128
+static char history_buf[HIST_MAX][HIST_LEN];
+static int hist_count=0;
+static void hist_add(const char *line){
+    if(!line||!*line) return;
+    if(hist_count<HIST_MAX){ int i=0; while(line[i]&&i<HIST_LEN-1){history_buf[hist_count][i]=line[i];i++;} history_buf[hist_count][i]=0; hist_count++; }
+    else { for(int i=1;i<HIST_MAX;i++){ int j=0; while(history_buf[i][j]&&j<HIST_LEN-1){history_buf[i-1][j]=history_buf[i][j];j++;} history_buf[i-1][j]=0; }
+           int i=0; while(line[i]&&i<HIST_LEN-1){history_buf[HIST_MAX-1][i]=line[i];i++;} history_buf[HIST_MAX-1][i]=0; }
+}
+static void cmd_history(void){ for(int i=0;i<hist_count;i++) kprintf("  %d  %s\n", i+1, history_buf[i]); }
+
 static void cmd_meminfo(void)
 {
     kprintf("Memory (linker symbols):\n");
@@ -126,6 +139,7 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"cpuinfo")==0) { cmd_cpuinfo(); return; }
     if(kstrcmp(line,"uptime")==0) { cmd_uptime(); return; }
     if(kstrcmp(line,"clear")==0) { uart_puts("\033[2J\033[H"); return; }
+    if(kstrcmp(line,"history")==0) { cmd_history(); return; }
     if(kstrcmp(line,"pwd")==0) { cmd_pwd(); return; }
     if(kstrcmp(line,"ls")==0) { cmd_ls(""); return; }
     if(kstarts(line,"ls ")) { cmd_ls(line+3); return; }
