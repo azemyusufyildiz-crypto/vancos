@@ -10,7 +10,8 @@ ELF64, entry `0x40080000`.
 - **Builds cleanly** with `clang --target=aarch64-unknown-none` + `ld.lld`.
 - **QEMU smoke**: on this Termux device, `./kernel/arm64/build.sh` and `./kernel/arm64/test.sh` pass with `qemu-system-aarch64 11.1.3`.
 - **Timer IRQ/preemption (experimental)**: `enable_irqs()` is on; CNTP PPI30 is enabled in GIC. Handler flow: `tval reload -> gic_eoi -> sched_tick/schedule`. Shell polling tick removed. QEMU smoke covers `spawn/sleep/spawnuser/execelf`; no stress/long-run or real ARM hardware validation.
-- **ELF64 loader (experimental, minimal)**: `execelf` loads static `ET_EXEC` AArch64 segments from RAMFS; user stack is mapped as a separate RW+NX page. No W^X/arg/env/fork/wait/relocation/dynamic linker/process isolation. Known edge case: `[svc] bad syscall 7 (unknown)` may appear after `execelf`; debug in progress.
+- **ELF64 loader (experimental, minimal)**: `execelf` loads static `ET_EXEC` AArch64 segments from RAMFS; user stack is mapped as a separate RW+NX page. No arg/env/fork/wait/relocation/dynamic linker/process isolation. A known EL0 exception edge case may terminate the spawned ELF task after output; the kernel stays alive.
+- **Stage 01 hardening (experimental, smoke-tested)**: PMM stats + invalid/double-free checks; MMU user map/unmap/address validation and W^X rejection; EL0 sync faults terminate the offending task instead of halting the kernel; syscall ABI validation with `-errno` returns and explicit `ENOSYS` stubs (`mmap/munmap/brk/fork/exec/wait/spawn`); ELF64 loader validates magic/class/machine/phdr/bounds/alignment/overlap. No per-process TTBR0/ASID isolation yet.
 - **No real ARM hardware test**.
 - **Learning/experimental skeleton**; not a production OS. Virtio IRQ/timeout, RAMFS snapshot hardening, and SMP runtime scheduler are incomplete.
 
@@ -36,11 +37,21 @@ ELF64, entry `0x40080000`.
 - Present: surface registry, damage/commit, simple z-order/focus/visible/event queue, compose/flush, virtio-input poll hook, `vdinfo/vddemo/vdmove/vdclose/vdfocus`.
 - Missing: real IPC, shared memory buffers, client isolation/permission, full WM policy, GPU acceleration, stable API.
 
+## Stage 01 hardening (current pass)
+
+- **PMM**: allocation stats, invalid/double-free detection, range pre-validation before `pmm_free_pages`.
+- **MMU**: `mmu_map_user_page` returns errors; W^X rejected; `mmu_unmap_user_page`, `mmu_user_page_present`, `mmu_user_addr_valid(write-aware)`, `mmu_get_info`.
+- **Exceptions**: EL0 synchronous faults are dumped and terminate the offending task; kernel halts only on fatal/non-isolatable paths.
+- **Syscalls**: negative `-errno` returns, user pointer/path validation via MMU, `SYS_GETTIME`, explicit `ENOSYS` for `mmap/munmap/brk/fork/exec/wait/spawn`.
+- **ELF64**: validates ELF64/class/machine/type/phentsize/phnum/overflow/OOB/entry/alignment/overlap/PT_LOAD; static ET_EXEC only.
+- **Tests/docs**: `tests/kernel/run-smoke.sh`, `docs/kernel/stage01-audit.md`.
+
 ## Known gaps
 
+- Per-process TTBR0/ASID isolation is **not implemented**; user VA window is still shared (Stage 01 limitation).
 - PPI30 IRQ preemption works in QEMU smoke; missing stress/long-run, GIC/timer edge-case coverage, and real ARM hardware validation.
-- Known `execelf` edge case: `[svc] bad syscall 7 (unknown)` may appear after ELF exit.
-- ELF64 loader is minimal: static ET_EXEC only, no W^X/arg/env/fork/wait/relocation/dynamic linker/process isolation.
+- Known EL0 exception edge case may terminate spawned ELF task after output; root cause not fully isolated.
+- ELF64 loader is minimal: static ET_EXEC only, no arg/env/fork/wait/relocation/dynamic linker; partial-load rollback cleanup incomplete.
 - Secondary CPUs are online but idle; no per-CPU runqueue, IPI or balancing.
 - MMU is coarse (1 GB kernel block, 2 MB user L3); no per-process address spaces, no demand paging, no full W^X.
 - Virtio drivers poll used ring; no device IRQ, no GPU 3D/cursor, no PCI virtio, no block partition table.

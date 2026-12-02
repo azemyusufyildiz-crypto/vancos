@@ -211,7 +211,8 @@ tree. It is **not** a full ARM64 kernel boot.
 - Builds cleanly with `clang --target=aarch64-unknown-none` + `ld.lld`.
 - On this Termux device, `./kernel/arm64/build.sh` and `./kernel/arm64/test.sh` pass with `qemu-system-aarch64 11.1.3`.
 - PPI30 timer IRQ preemption is enabled experimentally in QEMU smoke; no stress/long-run or real ARM hardware validation.
-- Minimal ELF64 loader (`execelf`) prints `ELF OK` in QEMU smoke; a known `bad syscall 7` edge case remains.
+- Minimal ELF64 loader (`execelf`) prints `ELF OK` in QEMU smoke; a known EL0 exception edge case can still terminate the spawned ELF task after output (isolated, kernel stays alive).
+- **Stage 01 hardening (experimental, smoke-tested):** PMM stats + invalid/double-free checks; MMU user map/unmap/address validation and W^X rejection; EL0 sync faults terminate the offending task instead of halting the kernel; syscall ABI validation with `-errno` returns and explicit `ENOSYS` stubs (`mmap/munmap/brk/fork/exec/wait/spawn`); ELF64 loader checks magic/class/machine/phdr/bounds/alignment/overlap. No per-process TTBR0/ASID isolation yet.
 - Not a production OS; virtio/RAMFS/VancDisplay paths are best-effort/experimental.
 
 Details: [`kernel/arm64/README.md`](kernel/arm64/README.md)

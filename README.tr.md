@@ -210,7 +210,8 @@ Bu, deneysel `kernel/arm64` ağacından ayrı bir UEFI loader yoludur. **Tam ARM
 - `clang --target=aarch64-unknown-none` + `ld.lld` ile temiz derleniyor.
 - Bu Termux cihazında `qemu-system-aarch64 11.1.3` ile `./kernel/arm64/build.sh` ve `./kernel/arm64/test.sh` geçiyor.
 - PPI30 timer IRQ preemption QEMU smoke’ta açık/deneysel; kapsamlı stress ve gerçek ARM donanım testi yok.
-- Minimal ELF64 loader (`execelf`) QEMU smoke’ta `ELF OK` üretiyor; bilinen `bad syscall 7` kenar durumu var.
+- Minimal ELF64 loader (`execelf`) QEMU smoke’ta `ELF OK` üretiyor; çıktı sonrası bilinen bir EL0 exception kenar durumu ELF task’ını sonlandırabiliyor (izole, kernel ayakta kalıyor).
+- **Stage 01 sertleştirme (deneysel, smoke-tested):** PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması, `-errno` dönüşleri ve açık `ENOSYS` stub’ları (`mmap/munmap/brk/fork/exec/wait/spawn`); ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri. Per-process TTBR0/ASID izolasyonu henüz yok.
 - Üretim OS değildir; virtio/RAMFS/VancDisplay yolları best-effort/deneyseldir.
 
 Detaylar: [`kernel/arm64/README.md`](kernel/arm64/README.md)
