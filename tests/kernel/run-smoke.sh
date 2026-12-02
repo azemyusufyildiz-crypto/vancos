@@ -19,11 +19,13 @@ pmm
 syscall
 memtest
 spawnuser
-sleep 200
+spawnuser
+sleep 300
 ps
 execelf /bin/helloelf
-sleep 200
+sleep 300
 ps
+mmu
 vdinfo
 poweroff
 CMD
@@ -41,6 +43,7 @@ need "syscall test: mmap="
 need "memtest: OK"
 need "ELF OK"
 need "execelf: spawned pid="
+need "per-process TTBR0"
 need "VancDisplay (EXPERIMENTAL, not Wayland)"
 if grep -Fq "System halted." "$OUT"; then fail "kernel halted"; fi
 echo "STAGE01 smoke: PASS"

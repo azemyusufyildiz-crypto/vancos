@@ -29,8 +29,8 @@ typedef struct {
     unsigned long p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_align;
 } __attribute__((packed)) Elf64_Phdr;
 
-#define USER_L3_VA_BASE 0x10000000UL
-#define USER_L3_VA_SPAN 0x00200000UL
+#define USER_L3_VA_BASE MMU_USER_VA_BASE
+#define USER_L3_VA_SPAN MMU_USER_VA_SPAN
 #define ELF_MAX_PHNUM 16
 
 static inline void flush_code_page(void *p)
@@ -77,6 +77,12 @@ static int load_segment(unsigned long va, const char *data, unsigned long filesz
     return 0;
 }
 
+static void as_cleanup_and_restore(mmu_as_t *as, mmu_as_t *old)
+{
+    mmu_as_destroy(as);
+    mmu_as_switch(old);
+}
+
 int elf64_exec_ramfs(const char *path)
 {
     fs_node_t *n = fs_resolve(path);
@@ -92,36 +98,49 @@ int elf64_exec_ramfs(const char *path)
     if(__builtin_add_overflow(eh->e_phoff, (unsigned long)eh->e_phnum * eh->e_phentsize, &phend) || phend > (unsigned long)n->size) { kprintf("execelf: phdr OOB\n"); return -8; }
     if(eh->e_entry < USER_L3_VA_BASE || eh->e_entry >= USER_L3_VA_BASE + USER_L3_VA_SPAN) { kprintf("execelf: bad entry\n"); return -9; }
 
+    /* Create isolated process AS and load into it. */
+    mmu_as_t as;
+    kmemset(&as, 0, sizeof(as));
+    /* Temporary ASID 255 for load; sched_spawn_user_elf will own it as task AS. */
+    if(mmu_as_create(&as, 255) != 0) { kprintf("execelf: AS alloc failed\n"); return -19; }
+    mmu_as_t *old_as = mmu_current_as();
+    mmu_as_switch(&as);
+
     int have_load = 0;
     for(unsigned short i=0;i<eh->e_phnum;i++) {
         const Elf64_Phdr *ph = (const Elf64_Phdr*)(n->data + eh->e_phoff + i*eh->e_phentsize);
         if(ph->p_type != PT_LOAD) continue;
         have_load = 1;
-        if(ph->p_filesz > ph->p_memsz) { kprintf("execelf: bad filesz\n"); return -10; }
+        if(ph->p_filesz > ph->p_memsz) { as_cleanup_and_restore(&as, old_as); kprintf("execelf: bad filesz\n"); return -10; }
         unsigned long segend;
-        if(__builtin_add_overflow(ph->p_offset, ph->p_filesz, &segend) || segend > (unsigned long)n->size) { kprintf("execelf: seg OOB\n"); return -11; }
-        if(ph->p_align > 1 && (ph->p_vaddr % ph->p_align) != (ph->p_offset % ph->p_align)) { kprintf("execelf: bad align\n"); return -12; }
+        if(__builtin_add_overflow(ph->p_offset, ph->p_filesz, &segend) || segend > (unsigned long)n->size) { as_cleanup_and_restore(&as, old_as); kprintf("execelf: seg OOB\n"); return -11; }
+        if(ph->p_align > 1 && (ph->p_vaddr % ph->p_align) != (ph->p_offset % ph->p_align)) { as_cleanup_and_restore(&as, old_as); kprintf("execelf: bad align\n"); return -12; }
         if(load_segment(ph->p_vaddr, n->data + ph->p_offset, ph->p_filesz, ph->p_memsz, ph->p_flags) != 0) {
-            kprintf("execelf: load failed seg %u\n", i); return -13;
+            as_cleanup_and_restore(&as, old_as); kprintf("execelf: load failed seg %u\n", i); return -13;
         }
     }
-    if(!have_load) { kprintf("execelf: no PT_LOAD\n"); return -14; }
+    if(!have_load) { as_cleanup_and_restore(&as, old_as); kprintf("execelf: no PT_LOAD\n"); return -14; }
 
     __asm__ volatile("ic iallu\n\t dsb sy\n\t isb" ::: "memory");
     unsigned long stack_page = USER_L3_VA_BASE + USER_L3_VA_SPAN - 0x1000UL;
-    if(mmu_user_page_present(stack_page)) { kprintf("execelf: stack overlaps\n"); return -15; }
+    if(mmu_user_page_present(stack_page)) { as_cleanup_and_restore(&as, old_as); kprintf("execelf: stack overlaps\n"); return -15; }
     void *stack_pa = pmm_alloc_page();
-    if(!stack_pa) { kprintf("execelf: stack alloc failed\n"); return -16; }
+    if(!stack_pa) { as_cleanup_and_restore(&as, old_as); kprintf("execelf: stack alloc failed\n"); return -16; }
     kmemset(stack_pa, 0, 4096);
-    if(mmu_map_user_page(stack_page, (unsigned long)stack_pa, 1, 0) != 0) { pmm_free_page(stack_pa); return -17; }
+    if(mmu_map_user_page(stack_page, (unsigned long)stack_pa, 1, 0) != 0) { pmm_free_page(stack_pa); as_cleanup_and_restore(&as, old_as); return -17; }
 
-    kprintf("execelf: entry=%lx (stage01: static ET_EXEC, W^X, no per-process AS, no argv/env)\n", eh->e_entry);
+    kprintf("execelf: entry=%lx (stage02: static ET_EXEC, W^X, per-process TTBR0/ASID, no argv/env)\n", eh->e_entry);
     extern int sched_spawn_user_elf(const char *name, unsigned long entry, void *user_stack_pa, unsigned long user_sp);
     int id = sched_spawn_user_elf(path, eh->e_entry, stack_pa, stack_page + 0xFF0UL);
-    if(id < 0) { kprintf("execelf: spawn failed\n"); mmu_unmap_user_page(stack_page); pmm_free_page(stack_pa); return -18; }
+    if(id < 0) {
+        as_cleanup_and_restore(&as, old_as);
+        kprintf("execelf: spawn failed\n");
+        return -18;
+    }
     kprintf("execelf: spawned pid=%d\n", id);
     return id;
 }
+
 
 
 void cmd_execelf(const char *path)

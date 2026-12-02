@@ -3,6 +3,7 @@
 
 #include "lib.h"
 #include "trap.h"
+#include "mmu.h"
 
 typedef enum {
     TASK_UNUSED = 0,
@@ -15,9 +16,9 @@ typedef enum {
 #define TASK_MAX 8
 #define TASK_STACK 8192UL
 
-/* User VA region: two 4KB pages per task (code + stack). */
-#define USER_VA_BASE  0x10000000UL
-#define USER_VA_SPAN  0x00200000UL /* 2MB L3 window, experimental */
+/* User VA region: per-process AS, same VA window, isolated by TTBR0/ASID. */
+#define USER_VA_BASE  MMU_USER_VA_BASE
+#define USER_VA_SPAN  MMU_USER_VA_SPAN
 
 #define TASK_FD_MAX 8
 
@@ -38,6 +39,7 @@ typedef struct task {
     void *ustack_va;
     void *user_code_pa;
     void *user_stack_pa;
+    mmu_as_t as;
     task_fd_t fds[TASK_FD_MAX];
     trap_frame_t frame;
 } task_t;

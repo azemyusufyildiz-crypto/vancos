@@ -6,9 +6,10 @@
 #include "syscall.h"
 #include "fs.h"
 
-/* Preemptive round-robin scheduler driven by the CNTP timer IRQ.
- * Context is the saved exception frame, so EL1 kernel tasks and EL0 user
- * tasks share one switch path. */
+/* Preemptive RR scheduler. Stage 02: per-process user AS (TTBR0+ASID).
+ * Each user task gets its own L0/L1/L2/L3 and ASID; switch happens in
+ * sched_schedule before resuming the target frame. */
+
 
 #define SPSR_EL1H_DI 0x3C5UL /* EL1h, DAIF masked */
 #define SLICE_TICKS 10UL     /* 100ms at 100Hz */
@@ -26,6 +27,8 @@ void sched_init(void)
     tasks[0].id = 0;
     tasks[0].state = TASK_RUNNING;
     tasks[0].is_user = 0;
+    tasks[0].as = *mmu_kernel_as();
+    tasks[0].as.active = 1;
     for(int i=0;i<23 && "shell"[i];i++) tasks[0].name[i]="shell"[i];
     current_id = 0;
     need_switch = 0;
@@ -114,13 +117,23 @@ static int spawn_user_common(const char *name, unsigned long entry, const void *
     t->user_stack_pa = stack_pa;
     for(int i=0;i<23 && name[i];i++) t->name[i] = name[i];
 
-    unsigned long base = USER_VA_BASE + (unsigned long)t->id * 8192UL;
-    t->ustack_va = (void*)(base + 8192UL - 16UL);
-
-    if(mmu_map_user_page(base,      (unsigned long)code_pa,  0, 1) != 0 ||
-       mmu_map_user_page(base+4096, (unsigned long)stack_pa, 1, 0) != 0) {
+    /* Per-process AS: ASID=t->id+1, user VA fixed at base. */
+    if(mmu_as_create(&t->as, (unsigned int)(t->id + 1)) != 0) {
         kfree(stack); pmm_free_page(code_pa); pmm_free_page(stack_pa);
-        return -3;
+        kmemset(t, 0, sizeof(*t)); t->state = TASK_UNUSED; return -3;
+    }
+
+    unsigned long base = MMU_USER_VA_BASE;
+    t->ustack_va = (void*)(base + 8192UL - 16UL);
+    int m1 = mmu_as_map(&t->as, base,      (unsigned long)code_pa,  0, 1);
+    int m2 = (m1 == 0) ? mmu_as_map(&t->as, base+4096, (unsigned long)stack_pa, 1, 0) : -1;
+    if(m1 != 0 || m2 != 0) {
+        /* Destroy frees only PAs present in L3. */
+        mmu_as_destroy(&t->as);
+        if(m1 != 0) pmm_free_page(code_pa);
+        if(m2 != 0) pmm_free_page(stack_pa);
+        kfree(stack);
+        kmemset(t, 0, sizeof(*t)); t->state = TASK_UNUSED; return -4;
     }
 
     init_frame(t, entry, 0x0UL, (unsigned long)t->ustack_va, stack);
@@ -136,11 +149,7 @@ int sched_spawn_user(const char *name)
     code[3] = 0xD4000001u;
     code[4] = 0xD503205Fu;
     code[5] = 0x14000000u;
-    for(int i=0;i<TASK_MAX;i++) if(tasks[i].state==TASK_UNUSED || tasks[i].state==TASK_DONE) {
-        unsigned long base = USER_VA_BASE + (unsigned long)i * 8192UL;
-        return spawn_user_common(name, base, code, sizeof(code));
-    }
-    return -1;
+    return spawn_user_common(name, MMU_USER_VA_BASE, code, sizeof(code));
 }
 
 int sched_spawn_user_elf(const char *name, unsigned long entry, void *user_stack_pa, unsigned long user_sp)
@@ -153,11 +162,18 @@ int sched_spawn_user_elf(const char *name, unsigned long entry, void *user_stack
     t->id = (int)(t - tasks);
     t->state = TASK_READY;
     t->is_user = 1;
-    t->user_code_pa = 0; /* ELF loader owns mapped pages; minimal leak accepted in experimental path */
+    /* ELF pages are in current AS L3; take ownership by moving AS to task. */
+    mmu_as_t *cur = mmu_current_as();
+    t->as = *cur;
+    t->as.asid = (unsigned int)(t->id + 1); /* stable per-task ASID */
+    kmemset(cur, 0, sizeof(*cur));
+    cur->active = 0;
+    t->user_code_pa = 0; /* pages tracked in t->as.l3 and freed by mmu_as_destroy */
     t->user_stack_pa = user_stack_pa;
     for(int i=0;i<23 && name[i];i++) t->name[i] = name[i];
     t->ustack_va = (void*)user_sp;
     init_frame(t, entry, 0x0UL, user_sp, stack);
+    mmu_as_switch(mmu_kernel_as());
     __asm__ volatile("dsb ish\n\tic iallu\n\tdsb ish\n\tisb" ::: "memory");
     return t->id;
 }
@@ -219,23 +235,29 @@ void sched_schedule(trap_frame_t *tf)
 
     if(next == cur) {
         if(cur_was_done || cur_was_sleep) {
-            /* No other runnable task. Wake shell if sleeping, then resume it. */
             if(tasks[0].state == TASK_SLEEPING) tasks[0].state = TASK_READY;
             current_id = 0;
             tasks[0].state = TASK_RUNNING;
+            mmu_as_switch(mmu_kernel_as());
             void *dst0 = (void*)tasks[0].frame.ksp;
             if(dst0) { kmemcpy(dst0, &tasks[0].frame, TRAP_FRAME_SAVE_SIZE); sched_resume(dst0); }
             return;
         }
         cur->state = TASK_RUNNING;
+        if(cur->is_user && cur->as.active) mmu_as_switch(&cur->as);
+        else mmu_as_switch(mmu_kernel_as());
         return;
     }
 
     next->state = TASK_RUNNING;
     current_id = next->id;
 
+    /* Switch address space before resuming user/kernel task. */
+    if(next->is_user && next->as.active) mmu_as_switch(&next->as);
+    else mmu_as_switch(mmu_kernel_as());
+
     void *dst = (void*)next->frame.ksp;
-    if(!dst) { current_id = 0; tasks[0].state = TASK_RUNNING; return; }
+    if(!dst) { current_id = 0; tasks[0].state = TASK_RUNNING; mmu_as_switch(mmu_kernel_as()); return; }
     kmemcpy(dst, &next->frame, TRAP_FRAME_SAVE_SIZE);
     sched_resume(dst);
 }
@@ -285,10 +307,12 @@ void sched_exit_current(void)
     task_t *t = &tasks[current_id];
     for(int fd=3; fd<TASK_FD_MAX; fd++) { t->fds[fd].used = 0; t->fds[fd].node = 0; t->fds[fd].off = 0; }
     if(t->is_user) {
-        if(t->user_code_pa) pmm_free_page(t->user_code_pa);
-        if(t->user_stack_pa) pmm_free_page(t->user_stack_pa);
+        /* Destroy per-process AS; frees mapped user pages and page tables. */
+        mmu_as_destroy(&t->as);
+        /* PAs were tracked/freed by mmu_as_destroy via L3 entries. */
         t->user_code_pa = 0;
         t->user_stack_pa = 0;
+        t->ustack_va = 0;
     }
     t->state = TASK_DONE;
     need_switch = 1;
@@ -361,8 +385,8 @@ void cmd_spawn_demo(void)
 void cmd_spawn_user(void)
 {
     int id = sched_spawn_user("el0-demo");
-    kprintf(id < 0 ? "user spawn: failed\n" : "spawned EL0 task %d @ VA %lx\n",
-            id, USER_VA_BASE + (unsigned long)((id>0?id:0))*8192UL);
+    kprintf(id < 0 ? "user spawn: failed\n" : "spawned EL0 task %d @ VA %lx (ASID %d)\n",
+            id, MMU_USER_VA_BASE, id < 0 ? 0 : id + 1);
 }
 
 void cmd_sleep(const char *arg)

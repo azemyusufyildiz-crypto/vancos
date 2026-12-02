@@ -1,7 +1,22 @@
 #ifndef VANCOS_ARM64_MMU_H
 #define VANCOS_ARM64_MMU_H
 
+#include "lib.h"
+
 #define MMU_PAGE_SIZE 4096UL
+#define MMU_USER_VA_BASE 0x10000000UL
+#define MMU_USER_VA_SPAN 0x00200000UL
+#define MMU_USER_PAGES   (MMU_USER_VA_SPAN / MMU_PAGE_SIZE)
+
+typedef struct __attribute__((aligned(16))) {
+    unsigned long *l0;
+    unsigned long *l1;
+    unsigned long *l2;
+    unsigned long *l3;
+    unsigned int asid;
+    unsigned int mapped;
+    int active;
+} mmu_as_t;
 
 typedef struct {
     unsigned long sctlr;
@@ -10,9 +25,21 @@ typedef struct {
     unsigned long ttbr0;
     unsigned int user_mapped;
     unsigned int user_max;
+    unsigned int asid;
 } mmu_info_t;
 
 void mmu_init(void);
+mmu_as_t *mmu_kernel_as(void);
+mmu_as_t *mmu_current_as(void);
+int mmu_as_create(mmu_as_t *as, unsigned int asid);
+void mmu_as_destroy(mmu_as_t *as);
+int mmu_as_map(mmu_as_t *as, unsigned long va, unsigned long pa, int writable, int executable);
+int mmu_as_unmap(mmu_as_t *as, unsigned long va);
+int mmu_as_present(mmu_as_t *as, unsigned long va);
+int mmu_as_user_addr_valid(mmu_as_t *as, unsigned long va, unsigned long len, int write);
+void mmu_as_switch(mmu_as_t *as);
+
+/* Compatibility wrappers operating on current address space. */
 int mmu_map_user_page(unsigned long va, unsigned long pa, int writable, int executable);
 int mmu_unmap_user_page(unsigned long va);
 int mmu_user_page_present(unsigned long va);

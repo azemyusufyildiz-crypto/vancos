@@ -1,17 +1,13 @@
 #include "mmu.h"
-#include "lib.h"
+#include "pmm.h"
 
 /*
- * AArch64 MMU map for QEMU virt (VA == PA for kernel):
- *   L0[0] -> L1
- *   L1[0] -> L2 (device MMIO + user pages)
- *   L1[1] -> 1GB normal RAM block at 0x40000000 (kernel image/heap/stack)
- *
- *   L2[64..95]  : 2MB device-nGnRnE blocks (GIC/UART/RTC/virtio MMIO)
- *   L2[128]     -> L3 user page table for VA 0x10000000..0x101fffff
- *
- * Stage 01 limitation: single shared L3 user window, no per-process TTBR0/ASID.
- * APIs are hardened (validation, W^X, unmap, stats) to prepare isolation work.
+ * Stage 02 start: per-process user address spaces.
+ * - Kernel RAM identity map: L1[1] 1GB block 0x40000000, EL1-only.
+ * - Device MMIO: shared L2 table in L1[0], EL1-only, NX.
+ * - User: per-AS L3 table in L2[128], VA MMU_USER_VA_BASE..+SPAN.
+ * - TTBR0_EL1 = (ASID<<48) | L0_pa. ASIDs are small (1..255), kernel ASID 0.
+ * Limitation: 4KB pages only in user window, no demand paging/COW, single-core.
  */
 
 #define PTE_VALID     (1UL << 0)
@@ -27,105 +23,165 @@
 
 #define ATTR_DEVICE 0UL
 #define ATTR_NORMAL 1UL
-
-#define USER_L1_IDX 0UL
 #define USER_L2_IDX 128UL
-#define USER_VA_BASE 0x10000000UL
-#define USER_VA_SPAN 0x00200000UL
-#define USER_PAGES   (USER_VA_SPAN / MMU_PAGE_SIZE)
 
-static unsigned long l0[512] __attribute__((aligned(4096)));
-static unsigned long l1[512] __attribute__((aligned(4096)));
-static unsigned long l2[512] __attribute__((aligned(4096)));
-static unsigned long l3_user[512] __attribute__((aligned(4096)));
-static unsigned int user_pages;
+static unsigned long *kernel_l0;
+static unsigned long *kernel_l1;
+static unsigned long *kernel_l2_dev;
+static unsigned long *kernel_l3_user;
+static mmu_as_t kernel_as;
+static mmu_as_t *current_as;
 
 static inline void dsb_ish(void){ __asm__ volatile("dsb ish" ::: "memory"); }
 static inline void isb(void){ __asm__ volatile("isb" ::: "memory"); }
-static inline void flush_tlb(void){ __asm__ volatile("tlbi vmalle1" ::: "memory"); dsb_ish(); isb(); }
-static inline void flush_tlb_page(unsigned long va){ __asm__ volatile("tlbi vaae1is, %0" :: "r"(va>>12) : "memory"); dsb_ish(); isb(); }
+static inline void tlb_vmalle1(void){ __asm__ volatile("tlbi vmalle1" ::: "memory"); dsb_ish(); isb(); }
+static inline void tlb_asid(unsigned int asid){
+    unsigned long v = ((unsigned long)asid) << 48;
+    __asm__ volatile("tlbi aside1is, %0" :: "r"(v) : "memory");
+    dsb_ish(); isb();
+}
+static inline void tlb_page(unsigned long va, unsigned int asid){
+    unsigned long v = ((va >> 12) & 0x0000FFFFFFFFFFFFUL) | (((unsigned long)asid) << 48);
+    __asm__ volatile("tlbi vae1is, %0" :: "r"(v) : "memory");
+    dsb_ish(); isb();
+}
+
+static unsigned long *alloc_pt(void)
+{
+    void *p = pmm_alloc_page();
+    if(!p) return 0;
+    kmemset(p, 0, MMU_PAGE_SIZE);
+    return (unsigned long*)p;
+}
 
 static int user_va_idx(unsigned long va, unsigned long *idx_out)
 {
-    if(va < USER_VA_BASE || va >= USER_VA_BASE + USER_VA_SPAN) return -1;
+    if(va < MMU_USER_VA_BASE || va >= MMU_USER_VA_BASE + MMU_USER_VA_SPAN) return -1;
     if(va & (MMU_PAGE_SIZE - 1)) return -1;
-    *idx_out = (va - USER_VA_BASE) / MMU_PAGE_SIZE;
+    *idx_out = (va - MMU_USER_VA_BASE) / MMU_PAGE_SIZE;
     if(*idx_out >= 512) return -1;
     return 0;
 }
 
-void mmu_init(void)
+static void write_ttbr0(mmu_as_t *as)
 {
-    kmemset(l0, 0, sizeof(l0));
-    kmemset(l1, 0, sizeof(l1));
-    kmemset(l2, 0, sizeof(l2));
-    kmemset(l3_user, 0, sizeof(l3_user));
-    user_pages = 0;
-
-    l0[0] = (unsigned long)l1 | PTE_VALID | PTE_TABLE;
-    l1[0] = (unsigned long)l2 | PTE_VALID | PTE_TABLE;
-    /* Kernel RAM: 0x40000000-0x7fffffff, EL1 only, executable (stage01 limitation: coarse 1GB block). */
-    l1[1] = 0x40000000UL | PTE_VALID | PTE_AF | PTE_SH_INNER |
-            PTE_AP_RW_EL1 | PTE_ATTR(ATTR_NORMAL);
-
-    for(unsigned int i = 64; i < 96; i++) {
-        unsigned long pa = (unsigned long)i << 21;
-        l2[i] = pa | PTE_VALID | PTE_AF | PTE_AP_RW_EL1 |
-                PTE_ATTR(ATTR_DEVICE) | PTE_XN;
-    }
-    l2[USER_L2_IDX] = (unsigned long)l3_user | PTE_VALID | PTE_TABLE;
-
-    unsigned long mair = (0x00UL << (8*ATTR_DEVICE)) | (0xFFUL << (8*ATTR_NORMAL));
-    __asm__ volatile("msr mair_el1, %0" :: "r"(mair));
-    unsigned long tcr = 16UL;
-    tcr |= (0UL << 14); tcr |= (1UL << 8); tcr |= (1UL << 10); tcr |= (3UL << 12); tcr |= (2UL << 30);
-    __asm__ volatile("msr tcr_el1, %0" :: "r"(tcr));
-    __asm__ volatile("msr ttbr0_el1, %0" :: "r"((unsigned long)l0));
+    unsigned long val = ((unsigned long)as->asid << 48) | ((unsigned long)as->l0 & 0x0000FFFFFFFFFFFFUL);
+    dsb_ish();
+    __asm__ volatile("msr ttbr0_el1, %0" :: "r"(val));
     isb();
-    flush_tlb();
-    unsigned long sctlr;
-    __asm__ volatile("mrs %0, sctlr_el1" : "=r"(sctlr));
-    sctlr |= (1UL<<0) | (1UL<<2) | (1UL<<12);
-    __asm__ volatile("msr sctlr_el1, %0" :: "r"(sctlr));
-    isb();
+    tlb_asid(as->asid);
 }
 
-int mmu_map_user_page(unsigned long va, unsigned long pa, int writable, int executable)
+mmu_as_t *mmu_kernel_as(void) { return &kernel_as; }
+mmu_as_t *mmu_current_as(void) { return current_as ? current_as : &kernel_as; }
+
+int mmu_as_create(mmu_as_t *as, unsigned int asid)
 {
+    if(!as || asid == 0 || asid > 255) return -1;
+    unsigned long *l0 = alloc_pt();
+    unsigned long *l1 = alloc_pt();
+    unsigned long *l2 = alloc_pt();
+    unsigned long *l3 = alloc_pt();
+    if(!l0 || !l1 || !l2 || !l3) {
+        if(l0) pmm_free_page(l0); if(l1) pmm_free_page(l1);
+        if(l2) pmm_free_page(l2); if(l3) pmm_free_page(l3);
+        return -2;
+    }
+    l0[0] = (unsigned long)l1 | PTE_VALID | PTE_TABLE;
+    l1[0] = (unsigned long)l2 | PTE_VALID | PTE_TABLE;
+    l1[1] = 0x40000000UL | PTE_VALID | PTE_AF | PTE_SH_INNER | PTE_AP_RW_EL1 | PTE_ATTR(ATTR_NORMAL);
+    /* Share kernel device L2 table for MMIO/GIC/UART/virtio. */
+    for(unsigned int i=64;i<96;i++) l2[i] = kernel_l2_dev[i];
+    l2[USER_L2_IDX] = (unsigned long)l3 | PTE_VALID | PTE_TABLE;
+
+    as->l0 = l0; as->l1 = l1; as->l2 = l2; as->l3 = l3;
+    as->asid = asid;
+    as->mapped = 0;
+    as->active = 1;
+    return 0;
+}
+
+void mmu_as_destroy(mmu_as_t *as)
+{
+    if(!as || !as->active) return;
+    if(current_as == as) {
+        current_as = &kernel_as;
+        write_ttbr0(&kernel_as);
+    }
+    /* Free user-mapped physical pages tracked in L3 entries. */
+    for(unsigned int i=0;i<512;i++) {
+        unsigned long pte = as->l3[i];
+        if(!(pte & PTE_VALID)) continue;
+        unsigned long pa = pte & 0x0000FFFFFFFFF000UL;
+        pmm_free_page((void*)pa);
+        as->l3[i] = 0;
+    }
+    tlb_asid(as->asid);
+    pmm_free_page(as->l3);
+    pmm_free_page(as->l2);
+    pmm_free_page(as->l1);
+    pmm_free_page(as->l0);
+    as->l0 = as->l1 = as->l2 = as->l3 = 0;
+    as->mapped = 0;
+    as->active = 0;
+}
+
+void mmu_as_switch(mmu_as_t *as)
+{
+    if(!as || !as->active) as = &kernel_as;
+    if(current_as == as) return;
+    current_as = as;
+    write_ttbr0(as);
+}
+
+int mmu_as_map(mmu_as_t *as, unsigned long va, unsigned long pa, int writable, int executable)
+{
+    if(!as || !as->active) return -1;
     unsigned long idx;
     if(user_va_idx(va, &idx) != 0) return -1;
     if(pa & (MMU_PAGE_SIZE - 1)) return -2;
-    if(writable && executable) return -3; /* W^X */
+    if(writable && executable) return -3;
     unsigned long ap = writable ? PTE_AP_RW_ALL : PTE_AP_RO_ALL;
     unsigned long xn = executable ? 0UL : PTE_XN;
-    if(!(l3_user[idx] & PTE_VALID)) user_pages++;
-    l3_user[idx] = (pa & ~0xFFFUL) | PTE_VALID | PTE_PAGE | PTE_AF |
-                   ap | PTE_SH_INNER | PTE_ATTR(ATTR_NORMAL) | xn;
-    flush_tlb_page(va);
+    unsigned long old = as->l3[idx];
+    unsigned long pte = (pa & ~0xFFFUL) | PTE_VALID | PTE_PAGE | PTE_AF |
+                        ap | PTE_SH_INNER | PTE_ATTR(ATTR_NORMAL) | xn;
+    if(old & PTE_VALID) {
+        unsigned long old_pa = old & 0x0000FFFFFFFFF000UL;
+        if(old_pa != (pa & ~0xFFFUL)) return -4; /* different PA needs unmap */
+        as->l3[idx] = pte; /* permission/protection update */
+    } else {
+        as->mapped++;
+        as->l3[idx] = pte;
+    }
+    if(current_as == as) tlb_page(va, as->asid);
     return 0;
 }
 
-int mmu_unmap_user_page(unsigned long va)
+int mmu_as_unmap(mmu_as_t *as, unsigned long va)
 {
+    if(!as || !as->active) return -1;
     unsigned long idx;
     if(user_va_idx(va, &idx) != 0) return -1;
-    if(!(l3_user[idx] & PTE_VALID)) return -2;
-    l3_user[idx] = 0;
-    if(user_pages) user_pages--;
-    flush_tlb_page(va);
+    if(!(as->l3[idx] & PTE_VALID)) return -2;
+    as->l3[idx] = 0;
+    if(as->mapped) as->mapped--;
+    if(current_as == as) tlb_page(va, as->asid);
     return 0;
 }
 
-int mmu_user_page_present(unsigned long va)
+int mmu_as_present(mmu_as_t *as, unsigned long va)
 {
+    if(!as || !as->active) return 0;
     unsigned long idx;
     unsigned long page = va & ~(MMU_PAGE_SIZE - 1);
     if(user_va_idx(page, &idx) != 0) return 0;
-    return (l3_user[idx] & PTE_VALID) ? 1 : 0;
+    return (as->l3[idx] & PTE_VALID) ? 1 : 0;
 }
 
-int mmu_user_addr_valid(unsigned long va, unsigned long len, int write)
+int mmu_as_user_addr_valid(mmu_as_t *as, unsigned long va, unsigned long len, int write)
 {
+    if(!as || !as->active) return 0;
     if(len == 0) return 1;
     unsigned long end;
     if(__builtin_add_overflow(va, len, &end)) return 0;
@@ -134,7 +190,7 @@ int mmu_user_addr_valid(unsigned long va, unsigned long len, int write)
     for(unsigned long p = start; ; p += MMU_PAGE_SIZE) {
         unsigned long idx;
         if(user_va_idx(p, &idx) != 0) return 0;
-        unsigned long pte = l3_user[idx];
+        unsigned long pte = as->l3[idx];
         if(!(pte & PTE_VALID)) return 0;
         if(write) {
             unsigned long ap = pte & (3UL << 6);
@@ -145,15 +201,69 @@ int mmu_user_addr_valid(unsigned long va, unsigned long len, int write)
     return 1;
 }
 
+void mmu_init(void)
+{
+    kernel_l0 = alloc_pt();
+    kernel_l1 = alloc_pt();
+    kernel_l2_dev = alloc_pt();
+    kernel_l3_user = alloc_pt();
+    if(!kernel_l0 || !kernel_l1 || !kernel_l2_dev || !kernel_l3_user) {
+        for(;;) __asm__ volatile("wfe");
+    }
+
+    kernel_l0[0] = (unsigned long)kernel_l1 | PTE_VALID | PTE_TABLE;
+    kernel_l1[0] = (unsigned long)kernel_l2_dev | PTE_VALID | PTE_TABLE;
+    kernel_l1[1] = 0x40000000UL | PTE_VALID | PTE_AF | PTE_SH_INNER | PTE_AP_RW_EL1 | PTE_ATTR(ATTR_NORMAL);
+    for(unsigned int i=64;i<96;i++) {
+        unsigned long pa = (unsigned long)i << 21;
+        kernel_l2_dev[i] = pa | PTE_VALID | PTE_AF | PTE_AP_RW_EL1 | PTE_ATTR(ATTR_DEVICE) | PTE_XN;
+    }
+    kernel_l2_dev[USER_L2_IDX] = (unsigned long)kernel_l3_user | PTE_VALID | PTE_TABLE;
+
+    kernel_as.l0 = kernel_l0; kernel_as.l1 = kernel_l1; kernel_as.l2 = kernel_l2_dev; kernel_as.l3 = kernel_l3_user;
+    kernel_as.asid = 0; kernel_as.mapped = 0; kernel_as.active = 1;
+    current_as = &kernel_as;
+
+    unsigned long mair = (0x00UL << (8*ATTR_DEVICE)) | (0xFFUL << (8*ATTR_NORMAL));
+    __asm__ volatile("msr mair_el1, %0" :: "r"(mair));
+    unsigned long tcr = 16UL;       /* T0SZ */
+    tcr |= (0UL << 14);             /* TG0 4KB */
+    tcr |= (1UL << 8);              /* IRGN0 */
+    tcr |= (1UL << 10);             /* ORGN0 */
+    tcr |= (3UL << 12);             /* SH0 */
+    tcr |= (1UL << 23);             /* EPD1 disable TTBR1 walks */
+    tcr |= (2UL << 30);             /* IPS 40-bit */
+    __asm__ volatile("msr tcr_el1, %0" :: "r"(tcr));
+    write_ttbr0(&kernel_as);
+    tlb_vmalle1();
+
+    unsigned long sctlr;
+    __asm__ volatile("mrs %0, sctlr_el1" : "=r"(sctlr));
+    sctlr |= (1UL<<0) | (1UL<<2) | (1UL<<12);
+    __asm__ volatile("msr sctlr_el1, %0" :: "r"(sctlr));
+    isb();
+}
+
+int mmu_map_user_page(unsigned long va, unsigned long pa, int writable, int executable)
+{ return mmu_as_map(mmu_current_as(), va, pa, writable, executable); }
+int mmu_unmap_user_page(unsigned long va)
+{ return mmu_as_unmap(mmu_current_as(), va); }
+int mmu_user_page_present(unsigned long va)
+{ return mmu_as_present(mmu_current_as(), va); }
+int mmu_user_addr_valid(unsigned long va, unsigned long len, int write)
+{ return mmu_as_user_addr_valid(mmu_current_as(), va, len, write); }
+
 void mmu_get_info(mmu_info_t *out)
 {
     if(!out) return;
+    mmu_as_t *as = mmu_current_as();
     __asm__ volatile("mrs %0, sctlr_el1" : "=r"(out->sctlr));
     __asm__ volatile("mrs %0, mair_el1"  : "=r"(out->mair));
     __asm__ volatile("mrs %0, tcr_el1"   : "=r"(out->tcr));
     __asm__ volatile("mrs %0, ttbr0_el1" : "=r"(out->ttbr0));
-    out->user_mapped = user_pages;
+    out->user_mapped = as ? as->mapped : 0;
     out->user_max = 512;
+    out->asid = as ? as->asid : 0;
 }
 
 void cmd_mmu(void)
@@ -165,6 +275,6 @@ void cmd_mmu(void)
     kprintf("  MAIR:  %lx  TCR: %lx  TTBR0: %lx\n", i.mair, i.tcr, i.ttbr0);
     kprintf("  kernel: 0x40000000 1G normal EL1-only (coarse)\n");
     kprintf("  device: 0x08000000-0x0bffffff device EL1-only NX\n");
-    kprintf("  user:   %lx..%lx L3 pages %u/%u mapped (shared window, stage01 limitation)\n",
-            USER_VA_BASE, USER_VA_BASE + USER_VA_SPAN - 1, i.user_mapped, i.user_max);
+    kprintf("  user:   %lx..%lx L3 pages %u/%u mapped (ASID=%u, per-process TTBR0)\n",
+            MMU_USER_VA_BASE, MMU_USER_VA_BASE + MMU_USER_VA_SPAN - 1, i.user_mapped, i.user_max, i.asid);
 }

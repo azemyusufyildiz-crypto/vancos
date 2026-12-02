@@ -121,7 +121,7 @@ static void cmd_help(void)
     kprintf("  timer        - timer status\n");
     kprintf("  heap         - kernel heap status\n");
     kprintf("  pmm          - physical page allocator status\n");
-    kprintf("  mmu          - MMU/SCTLR/user-page status\n");
+    kprintf("  mmu          - MMU/SCTLR/TTBR0/ASID/user-page status\n");
     kprintf("  reboot       - PSCI system reset\n");
     kprintf("  poweroff     - PSCI system off\n");
     kprintf("  panic        - trigger exception test\n");
