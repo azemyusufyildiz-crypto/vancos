@@ -3,7 +3,8 @@
 
 #include "trap.h"
 
-/* VancOs ARM64 syscall ABI (SVC #0, arguments x0-x3, return x0). */
+/* VancOs ARM64 syscall ABI (SVC #0, x0=syscall, x1-x4=args, x0=return).
+ * Errors return negative -ERRNO values. Stage 01: partial, single-core. */
 #define SYS_WRITE   0UL   /* x1=fd, x2=buf, x3=len */
 #define SYS_EXIT    1UL   /* x1=status */
 #define SYS_GETPID  2UL
@@ -13,6 +14,20 @@
 #define SYS_OPEN    6UL   /* x1=path, x2=flags */
 #define SYS_CLOSE   7UL   /* x1=fd */
 #define SYS_READ    8UL   /* x1=fd, x2=buf, x3=len */
+#define SYS_MMAP    9UL   /* not implemented in Stage 01 */
+#define SYS_MUNMAP  10UL  /* not implemented in Stage 01 */
+#define SYS_BRK     11UL  /* not implemented in Stage 01 */
+#define SYS_GETTIME 12UL  /* x1=user timespec* optional; returns ticks/ms for now */
+#define SYS_FORK    13UL  /* future-compatible, ENOSYS */
+#define SYS_EXEC    14UL  /* future-compatible, ENOSYS */
+#define SYS_WAIT    15UL  /* future-compatible, ENOSYS */
+#define SYS_SPAWN   16UL  /* future-compatible, ENOSYS */
+
+#define SYS_EPERM   1UL
+#define SYS_ENOENT  2UL
+#define SYS_EFAULT  14UL
+#define SYS_EINVAL  22UL
+#define SYS_ENOSYS  38UL
 
 unsigned long syscall_dispatch(unsigned long n, unsigned long a0,
                                unsigned long a1, unsigned long a2,

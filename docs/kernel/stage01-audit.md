@@ -1,0 +1,85 @@
+# VancOs ARM64 Kernel - Stage 01 Audit
+
+Date: 2026-12-02
+Scope: `kernel/arm64` (active ARM-only kernel path in this repo). Legacy/compat x64 paths were inspected only for repository awareness; Stage 01 work targets ARM64 kernel.
+
+## Summary
+
+Stage 01 goal is stabilization and process isolation. The current ARM64 kernel boots in QEMU and has experimental building blocks, but most isolation/security requirements are incomplete. This document records the pre-change audit baseline.
+
+## Repository / Build / Test
+
+| Area | Status | Evidence | Notes |
+|---|---|---|---|
+| Kernel source structure | Partially implemented | `kernel/arm64/*.c,h,S` | Flat structure; no `mm/`, `proc/`, `arch/` separation yet. |
+| Build system | Partially implemented | `kernel/arm64/build.sh`, `kernel/arm64/linker.ld` | Simple clang+ld.lld script; builds kernel.if; no dedicated test targets. |
+| QEMU smoke test | Partially implemented | `kernel/arm64/test.sh` | Boots and checks command presence; not a pass/fail isolation suite. |
+| Docs | Missing | `docs/kernel/` absent before Stage 01 | Only README-level notes existed. |
+| Kernel test suite | Missing | `tests/kernel/` absent before Stage 01 | No dedicated memory/process/ELF/isolation tests. |
+
+## Boot / CPU / Exceptions
+
+| Subsystem | Status | Evidence | Risk / Gap |
+|---|---|---|---|
+| ARM64 boot | Partially implemented | `boot.S`, `linker.ld` | CPU0 continues, others WFE; BSS zeroed; FP enabled. No memory map handoff from boot env. |
+| Exception vectors | Partially implemented | `vectors.S` | 128-byte slots fixed; sync/irq share save/restore. No dedicated user fault recovery path. |
+| Exception handling | Unsafe | `exception.c` | SVC handled; other sync exceptions dump and halt whole system; EL0 faults not isolated. |
+| IRQ/timer/GIC | Partially implemented | `irq.c`, `gic.c`, `timer.c` | PPI30 preemption works in smoke tests; no stress/robustness evidence. |
+| SMP | Experimental/Missing runtime scheduler | `smp.c`, `boot.S` | Secondary CPUs can be started but park/idle; scheduler is single-core CPU0. |
+
+## Memory Management
+
+| Subsystem | Status | Evidence | Risk / Gap |
+|---|---|---|---|
+| PMM | Unsafe/Minimal | `pmm.c`, `pmm.h` | Fixed 32MB arena at `0x41000000`, bitmap alloc/free, no reserved regions, no double-free detection, no stats beyond used/free, no bounds/ownership metadata. |
+| MMU/VMM | Unsafe/Minimal | `mmu.c`, `mmu.h` | Identity map kernel 1GB block + device 2MB blocks + single shared L3 user window. No per-process address spaces, no unmap/permission-change API, no TLB maintenance for per-ASID, no page-table reclamation. |
+| W^X enforcement | Partially implemented | `mmu.c` takes writable/executable args; `elf64.c` clears X when W | Not enforced globally by MMU API; existing mappings not audited; device/user/kernel policy incomplete. |
+| Memory permissions | Unsafe | `mmu.c` | Kernel mapped as 1GB block EL1 RWX-ish normal block; no NX/kernel text separation; user pages share global L3 table. |
+| Kernel heap | Partially implemented | `kheap.c` | Boundary-tag first-fit, coalesces, frees; static 1MB arena; no double-free poisoning/debug assertions, no guard/canaries, no OOM stats beyond counters. |
+
+## Process / Scheduling / Syscalls
+
+| Subsystem | Status | Evidence | Risk / Gap |
+|---|---|---|---|
+| Process/task model | Partially implemented | `sched.h`, `sched.c` | Task slots contain frame/stack/user pages/fds; missing PID lifecycle/parent-child/zombie/resource ownership/exit status/full cleanup. |
+| Context switching | Partially implemented | `vectors.S`, `trap.h`, `sched.c` | Frame save/restore for GPR+ELR/SPSR/ESR/FAR/SP_EL0; FP/SIMD state not saved per task; no documented layout beyond trap.h. |
+| Scheduler | Partially implemented | `sched.c`, `timer.c`, `irq.c` | Preemptive RR, sleep/yield/exit; no priority/idle task abstraction/blocking states beyond sleeping; single-core; limited stats. |
+| Syscall ABI | Unsafe/Incomplete | `syscall.c`, `syscall.h` | SVC dispatch exists; only basic syscalls; arg validation incomplete; no consistent errno ABI; no mmap/munmap/brk/gettime; old/new write compat hack. |
+| User mode EL0 | Partially implemented | `sched.c`, `mmu.c`, `syscall.c` | spawnuser and ELF exec enter EL0; user VA window shared/global; no per-process TTBR0/ASID; no fault isolation. |
+
+## ELF / FS / Userland
+
+| Subsystem | Status | Evidence | Risk / Gap |
+|---|---|---|---|
+| ELF64 loader | Unsafe/Minimal | `elf64.c` | Validates basic magic/machine/type/phdr bounds; static ET_EXEC only; loads into shared user VA window; no overlap checks, no full alignment checks, no BSS semantics beyond memsz zero fill, no cleanup on failure, no user stack argc/argv/env layout. |
+| RAMFS | Experimental | `fs.c` | In-memory tree with virtio snapshot v2 checksum; fixed node/path limits; no VFS layer, no permissions, no persistent storage beyond snapshot image. |
+| FD model | Minimal | `sched.c`, `syscall.c` | Per-task fd table holds fs_node_t*; open/read/close minimal; no ownership/refcount; rm can create dangling fd risk; no errno/flags model. |
+
+## Drivers / Display
+
+| Subsystem | Status | Evidence | Risk / Gap |
+|---|---|---|---|
+| Virtio | Experimental | `virtio*.c` | Polling paths; limited error/timeout handling. |
+| VancDisplay/GUI | Experimental | `vancdisplay.c`, `gui.c`, `wm.c` | Native scaffold; no IPC/shared buffer/security/isolation contract. |
+
+## Highest-Priority Stage 01 Gaps
+
+1. No per-process address-space isolation (shared L3 user window, global user mappings).
+2. EL0 faults halt kernel (`exception.c`), violating user fault isolation.
+3. PMM/MMU lack reserved-region tracking, robust map/unmap/permission APIs, and safety checks.
+4. Syscall validation/ABI incomplete; missing required syscalls or stubs with clear not-implemented behavior.
+5. ELF loader accepts minimal cases but lacks strong validation/cleanup/permission discipline.
+6. No Stage 01 test suite/docs proving behavior.
+
+## Planned Stage 01 Increment (realistic)
+
+Given codebase size and safety constraints, Stage 01 will be implemented incrementally:
+
+- Add audit/docs and test harness.
+- Harden PMM/MMU APIs and add W^X/validation checks where feasible.
+- Isolate EL0 synchronous faults to terminating current task (single-core, shared user VA window remains a documented limitation until per-process TTBR0/ASID lands).
+- Improve syscall argument validation and add required syscall IDs/stubs with documented errors.
+- Harden ELF loader validation and cleanup.
+- Add QEMU-run kernel self-tests/smoke tests with explicit PASS/FAIL.
+
+Items not fully solvable in this pass will be reported honestly as partial/not implemented.

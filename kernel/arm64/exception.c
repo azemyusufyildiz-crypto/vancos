@@ -26,13 +26,18 @@ static const char *vec_name(unsigned long t)
     return "UNKNOWN";
 }
 
-static void dump_exception(unsigned long type, trap_frame_t *tf)
+static int is_el0_tf(const trap_frame_t *tf)
+{
+    return (tf->spsr & 0xFUL) == 0UL;
+}
+
+static void dump_exception(unsigned long type, trap_frame_t *tf, int fatal)
 {
     unsigned long ec = (tf->esr >> 26) & 0x3f;
-    /* ESR/FAR are only meaningful for synchronous exceptions. */
     int sync = (type == 0 || type == 4 || type == 8 || type == 12);
     uart_puts("\n*** EXCEPTION ***\n");
     uart_puts("type: "); uart_puts(vec_name(type)); uart_puts("\n");
+    uart_puts("pid:  "); puthex((unsigned long)sched_current_id()); uart_puts("\n");
     uart_puts("ELR:  "); puthex(tf->elr); uart_puts("\n");
     uart_puts("SPSR: "); puthex(tf->spsr); uart_puts("\n");
     if(sync) {
@@ -42,10 +47,10 @@ static void dump_exception(unsigned long type, trap_frame_t *tf)
     } else {
         uart_puts("ESR/FAR: (not valid for async exception)\n");
     }
+    uart_puts("x0:   "); puthex(tf->x[0]); uart_puts(" x1: "); puthex(tf->x[1]); uart_puts("\n");
     uart_puts("x30:  "); puthex(tf->x[30]); uart_puts("\n");
     uart_puts("SP0:  "); puthex(tf->sp_el0); uart_puts("\n");
-    uart_puts("System halted.\n");
-    for(;;) __asm__ volatile("wfe");
+    uart_puts(fatal ? "System halted.\n" : "User task terminated.\n");
 }
 
 void exception_handler(unsigned long type, trap_frame_t *tf)
@@ -61,5 +66,14 @@ void exception_handler(unsigned long type, trap_frame_t *tf)
         return;
     }
 
-    dump_exception(type, tf);
+    /* Stage 01: isolate recoverable EL0 faults to the offending process. */
+    if(is_el0_tf(tf) && (type == 8 || type == 9 || type == 10 || type == 11)) {
+        dump_exception(type, tf, 0);
+        sched_exit_current();
+        sched_schedule(tf);
+        return;
+    }
+
+    dump_exception(type, tf, 1);
+    for(;;) __asm__ volatile("wfe");
 }

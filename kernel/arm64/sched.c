@@ -117,8 +117,11 @@ static int spawn_user_common(const char *name, unsigned long entry, const void *
     unsigned long base = USER_VA_BASE + (unsigned long)t->id * 8192UL;
     t->ustack_va = (void*)(base + 8192UL - 16UL);
 
-    mmu_map_user_page(base,      (unsigned long)code_pa,  0, 1);
-    mmu_map_user_page(base+4096, (unsigned long)stack_pa, 1, 0);
+    if(mmu_map_user_page(base,      (unsigned long)code_pa,  0, 1) != 0 ||
+       mmu_map_user_page(base+4096, (unsigned long)stack_pa, 1, 0) != 0) {
+        kfree(stack); pmm_free_page(code_pa); pmm_free_page(stack_pa);
+        return -3;
+    }
 
     init_frame(t, entry, 0x0UL, (unsigned long)t->ustack_va, stack);
     return t->id;

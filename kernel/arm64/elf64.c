@@ -30,7 +30,8 @@ typedef struct {
 } __attribute__((packed)) Elf64_Phdr;
 
 #define USER_L3_VA_BASE 0x10000000UL
-#define USER_L3_VA_SPAN 0x00200000UL /* one L3 table / 2MB window */
+#define USER_L3_VA_SPAN 0x00200000UL
+#define ELF_MAX_PHNUM 16
 
 static inline void flush_code_page(void *p)
 {
@@ -41,43 +42,37 @@ static int load_segment(unsigned long va, const char *data, unsigned long filesz
                         unsigned int flags)
 {
     if(memsz < filesz) return -1;
-    if(va < USER_L3_VA_BASE || va + memsz > USER_L3_VA_BASE + USER_L3_VA_SPAN) return -1;
+    if(va < USER_L3_VA_BASE) return -1;
+    unsigned long endva;
+    if(__builtin_add_overflow(va, memsz, &endva)) return -1;
+    if(endva > USER_L3_VA_BASE + USER_L3_VA_SPAN) return -1;
     int writable = (flags & PF_W) != 0;
     int executable = (flags & PF_X) != 0;
-    /* Experimental W^X: never map writable+executable final pages. */
-    if(writable) executable = 0;
+    if(writable) executable = 0; /* W^X */
 
     unsigned long start = va & ~0xFFFUL;
-    unsigned long end = (va + memsz + 0xFFFUL) & ~0xFFFUL;
+    unsigned long end = (endva + 0xFFFUL) & ~0xFFFUL;
     for(unsigned long page=start; page<end; page+=4096UL) {
+        if(mmu_user_page_present(page)) return -5; /* overlap/re-map not allowed in stage01 */
         void *pg = pmm_alloc_page();
         if(!pg) return -2;
         kmemset(pg, 0, 4096);
-        /* Map writable during load; final permissions applied after copy. */
-        mmu_map_user_page(page, (unsigned long)pg, 1, 0);
+        if(mmu_map_user_page(page, (unsigned long)pg, 1, 0) != 0) { pmm_free_page(pg); return -3; }
 
-        unsigned long seg_lo = va;
-        unsigned long seg_hi = va + filesz;
-        unsigned long page_lo = page;
-        unsigned long page_hi = page + 4096UL;
+        unsigned long seg_lo = va, seg_hi = va + filesz;
+        unsigned long page_lo = page, page_hi = page + 4096UL;
         unsigned long lo = seg_lo > page_lo ? seg_lo : page_lo;
         unsigned long hi = seg_hi < page_hi ? seg_hi : page_hi;
-        if(hi > lo) {
-            kmemcpy((char*)pg + (lo - page), data + (lo - va), hi - lo);
-        }
+        if(hi > lo) kmemcpy((char*)pg + (lo - page), data + (lo - va), hi - lo);
 
         for(unsigned long off=0; off<4096; off+=64) {
             __asm__ volatile("dc cvau, %0" :: "r"((unsigned long)page + off) : "memory");
             __asm__ volatile("dc cvau, %0" :: "r"((unsigned long)((char*)pg + off)) : "memory");
         }
         __asm__ volatile("dsb ish" ::: "memory");
-        if(executable) {
-            for(unsigned long off=0; off<4096; off+=64) {
-                __asm__ volatile("ic ivau, %0" :: "r"((unsigned long)page + off) : "memory");
-            }
-        }
+        if(executable) for(unsigned long off=0; off<4096; off+=64) __asm__ volatile("ic ivau, %0" :: "r"((unsigned long)page + off) : "memory");
         __asm__ volatile("dsb ish\n\tisb" ::: "memory");
-        mmu_map_user_page(page, (unsigned long)pg, writable, executable);
+        if(mmu_map_user_page(page, (unsigned long)pg, writable, executable) != 0) { pmm_free_page(pg); return -4; }
     }
     return 0;
 }
@@ -89,34 +84,45 @@ int elf64_exec_ramfs(const char *path)
     if(n->size < (int)sizeof(Elf64_Ehdr)) { kprintf("execelf: too small\n"); return -2; }
     const Elf64_Ehdr *eh = (const Elf64_Ehdr*)n->data;
     if(eh->e_ident[0]!=0x7f || eh->e_ident[1]!='E' || eh->e_ident[2]!='L' || eh->e_ident[3]!='F') { kprintf("execelf: bad magic\n"); return -3; }
-    if(eh->e_machine != EM_AARCH64) { kprintf("execelf: not aarch64\n"); return -4; }
-    if(eh->e_type != ET_EXEC) { kprintf("execelf: only ET_EXEC supported\n"); return -5; }
-    if(eh->e_phoff + (unsigned long)eh->e_phnum * eh->e_phentsize > (unsigned long)n->size) { kprintf("execelf: bad phdr\n"); return -6; }
+    if(eh->e_ident[4]!=2) { kprintf("execelf: not ELF64\n"); return -4; }
+    if(eh->e_machine != EM_AARCH64) { kprintf("execelf: not aarch64\n"); return -5; }
+    if(eh->e_type != ET_EXEC) { kprintf("execelf: only static ET_EXEC supported\n"); return -6; }
+    if(eh->e_phentsize != sizeof(Elf64_Phdr) || eh->e_phnum == 0 || eh->e_phnum > ELF_MAX_PHNUM) { kprintf("execelf: bad phdr table\n"); return -7; }
+    unsigned long phend;
+    if(__builtin_add_overflow(eh->e_phoff, (unsigned long)eh->e_phnum * eh->e_phentsize, &phend) || phend > (unsigned long)n->size) { kprintf("execelf: phdr OOB\n"); return -8; }
+    if(eh->e_entry < USER_L3_VA_BASE || eh->e_entry >= USER_L3_VA_BASE + USER_L3_VA_SPAN) { kprintf("execelf: bad entry\n"); return -9; }
 
+    int have_load = 0;
     for(unsigned short i=0;i<eh->e_phnum;i++) {
         const Elf64_Phdr *ph = (const Elf64_Phdr*)(n->data + eh->e_phoff + i*eh->e_phentsize);
         if(ph->p_type != PT_LOAD) continue;
-        if(ph->p_filesz > ph->p_memsz) return -7;
-        if(ph->p_offset + ph->p_filesz > (unsigned long)n->size) return -8;
+        have_load = 1;
+        if(ph->p_filesz > ph->p_memsz) { kprintf("execelf: bad filesz\n"); return -10; }
+        unsigned long segend;
+        if(__builtin_add_overflow(ph->p_offset, ph->p_filesz, &segend) || segend > (unsigned long)n->size) { kprintf("execelf: seg OOB\n"); return -11; }
+        if(ph->p_align > 1 && (ph->p_vaddr % ph->p_align) != (ph->p_offset % ph->p_align)) { kprintf("execelf: bad align\n"); return -12; }
         if(load_segment(ph->p_vaddr, n->data + ph->p_offset, ph->p_filesz, ph->p_memsz, ph->p_flags) != 0) {
-            kprintf("execelf: load failed seg %u\n", i); return -9;
+            kprintf("execelf: load failed seg %u\n", i); return -13;
         }
     }
-    __asm__ volatile("ic iallu\n\t dsb sy\n\t isb" ::: "memory");
-    /* Minimal user stack: map one RW+NX page just below USER_L3_VA_SPAN top. */
-    unsigned long stack_page = USER_L3_VA_BASE + USER_L3_VA_SPAN - 0x1000UL;
-    void *stack_pa = pmm_alloc_page();
-    if(!stack_pa) { kprintf("execelf: stack alloc failed\n"); return -10; }
-    kmemset(stack_pa, 0, 4096);
-    mmu_map_user_page(stack_page, (unsigned long)stack_pa, 1, 0);
+    if(!have_load) { kprintf("execelf: no PT_LOAD\n"); return -14; }
 
-    kprintf("execelf: entry=%lx (exp: static ET_EXEC, no W+X final pages, no isolation)\n", eh->e_entry);
+    __asm__ volatile("ic iallu\n\t dsb sy\n\t isb" ::: "memory");
+    unsigned long stack_page = USER_L3_VA_BASE + USER_L3_VA_SPAN - 0x1000UL;
+    if(mmu_user_page_present(stack_page)) { kprintf("execelf: stack overlaps\n"); return -15; }
+    void *stack_pa = pmm_alloc_page();
+    if(!stack_pa) { kprintf("execelf: stack alloc failed\n"); return -16; }
+    kmemset(stack_pa, 0, 4096);
+    if(mmu_map_user_page(stack_page, (unsigned long)stack_pa, 1, 0) != 0) { pmm_free_page(stack_pa); return -17; }
+
+    kprintf("execelf: entry=%lx (stage01: static ET_EXEC, W^X, no per-process AS, no argv/env)\n", eh->e_entry);
     extern int sched_spawn_user_elf(const char *name, unsigned long entry, void *user_stack_pa, unsigned long user_sp);
     int id = sched_spawn_user_elf(path, eh->e_entry, stack_pa, stack_page + 0xFF0UL);
-    if(id < 0) { kprintf("execelf: spawn failed\n"); pmm_free_page(stack_pa); return -11; }
+    if(id < 0) { kprintf("execelf: spawn failed\n"); mmu_unmap_user_page(stack_page); pmm_free_page(stack_pa); return -18; }
     kprintf("execelf: spawned pid=%d\n", id);
     return id;
 }
+
 
 void cmd_execelf(const char *path)
 {
