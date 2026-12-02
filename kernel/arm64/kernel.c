@@ -23,6 +23,8 @@
 
 void shell_run(void);
 
+static inline void enable_irqs(void) { __asm__ volatile("msr daifclr, #2" ::: "memory"); }
+
 void kernel_main(void)
 {
     klog_init();
@@ -49,7 +51,7 @@ void kernel_main(void)
     kprintf("Init: RTC...\n");
     rtc_init();
     kprintf("Init: enable IRQs...\n");
-    /* enable_irqs(); -- disabled: 100Hz timer IRQ + UART output causes IRQ storm on QEMU; needs UART ring buffer or masked logging */
+    enable_irqs(); /* UART TX ring buffer makes timer IRQ logging safer */
     kprintf("Init: virtio probe...\n");
     virtio_probe();
     kprintf("Init: virtio-blk...\n");

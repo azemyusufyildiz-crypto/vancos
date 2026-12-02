@@ -77,15 +77,14 @@ sched_resume:
     RESTORE_REGS
     eret
 
+/* Each vector slot must be exactly 128 bytes. Stubs jump to shared handlers. */
 .macro VEC_EXC label, type
 .balign 128
 \label:
     SAVE_REGS
     mov x0, #\type
     mov x1, sp
-    bl exception_handler
-    RESTORE_REGS
-    eret
+    b exc_common
 .endm
 
 .macro VEC_IRQ label, type
@@ -93,9 +92,7 @@ sched_resume:
 \label:
     SAVE_REGS
     mov x0, sp
-    bl irq_handler
-    RESTORE_REGS
-    eret
+    b irq_common
 .endm
 
 .balign 2048
@@ -116,6 +113,16 @@ vectors:
     VEC_IRQ vec_a32_irq,  13
     VEC_IRQ vec_a32_fiq,  14
     VEC_EXC vec_a32_serr, 15
+
+exc_common:
+    bl exception_handler
+    RESTORE_REGS
+    eret
+
+irq_common:
+    bl irq_handler
+    RESTORE_REGS
+    eret
 
 vector_table_install:
     adr x0, vectors

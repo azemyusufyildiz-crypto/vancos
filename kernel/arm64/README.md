@@ -3,69 +3,49 @@
 Experimental AArch64 kernel tree for QEMU `virt`. Build target: extensionless
 ELF64, entry `0x40080000`.
 
+[English](README.md) | [Türkçe](README.tr.md)
+
 ## Status (honest)
 
 - **Builds cleanly** with `clang --target=aarch64-unknown-none` + `ld.lld`.
-- **QEMU smoke**: bu Termux cihazında `qemu-system-aarch64 11.1.3` ile `./kernel/arm64/test.sh` geçiyor (ver/help/poweroff/vdinfo akışı).
-- **Önemli sınırlama**: 100Hz timer IRQ + UART/kprintf yolu QEMU’da IRQ storm oluşturuyor; bu nedenle `kernel_main` içinde `enable_irqs()` geçici kapalı. Preemptive timer IRQ/scheduler runtime aktif değil; `sched_tick`/preempt path’leri kodda var ama doğrulanmadı.
-- **No real ARM hardware test** yapıldı.
-- **Learning/experimental kernel skeleton**; üretim OS değil. Virtio scanout/SMP wake/GUI/disk snapshot best-effort, QEMU altında tam doğrulanmadı.
+- **QEMU smoke**: on this Termux device, `./kernel/arm64/build.sh` and `./kernel/arm64/test.sh` pass with `qemu-system-aarch64 11.1.3`.
+- **Timer IRQ/preemption (experimental)**: `enable_irqs()` is on; CNTP PPI30 is enabled in GIC. Handler flow: `tval reload -> gic_eoi -> sched_tick/schedule`. Shell polling tick removed. QEMU smoke covers `spawn/sleep/spawnuser/execelf`; no stress/long-run or real ARM hardware validation.
+- **ELF64 loader (experimental, minimal)**: `execelf` loads static `ET_EXEC` AArch64 segments from RAMFS; user stack is mapped as a separate RW+NX page. No W^X/arg/env/fork/wait/relocation/dynamic linker/process isolation. Known edge case: `[svc] bad syscall 7 (unknown)` may appear after `execelf`; debug in progress.
+- **No real ARM hardware test**.
+- **Learning/experimental skeleton**; not a production OS. Virtio IRQ/timeout, RAMFS snapshot hardening, and SMP runtime scheduler are incomplete.
 
 ## Implemented
 
-- Boot: EL1h (`SP_EL1`) boot path, BSS clear, VBAR vector table.
-- Console: PL011 UART, `kprintf`, `klog`/`dmesg`.
-- Exceptions: full 296-byte trap frame, accurate ESR/FAR/SP_EL0 save+restore,
-  SVC dispatch, exception dump/halt.
-- Syscalls: SVC ABI (`x0` number, `x1`-`x4` args, `x0` return):
-  `write`, `exit`, `getpid`, `yield`, `sleep`, `meminfo`.
-- MMU: identity map (device MMIO + normal RAM), MAIR/TCR/SCTLR, plus a small
-  L3 user page table at `0x10000000` with EL0 code RO+X and stack RW+NX.
-- Memory: physical page allocator (`pmm`, 32 MB arena) and real boundary-tag
-  `kmalloc/kzalloc/kfree` with coalescing.
-- Scheduler: preemptive round-robin driven by the CNTP 100 Hz timer IRQ;
-  exception-frame context switch shared by EL1 kernel tasks and EL0 user
-  tasks; `ps/spawn/spawnuser/sleep/yield`.
-- EL0 tasks: `spawnuser` builds a tiny user code+stack image, maps user pages,
-  enters EL0 and exercises getpid/exit via SVC.
-- RAMFS/VFS: `ls/cat/write/append/mkdir/touch/rm/cd/pwd/stat` plus
-  `fssave/fsload` snapshot to virtio-blk sector 1 (raw format, not a real
-  on-disk filesystem).
-- Virtio-MMIO: shared v1/v2 transport and split virtqueues
-  (`virtio.c`) used by:
-  - virtio-blk: sector read/write (`blkread`).
-  - virtio-rng: real random bytes via virtqueue (`rng`).
-  - virtio-gpu: display-info query, 2D resource/create/attach/scanout/
-    transfer/flush; falls back to a software framebuffer when scanout setup
-    fails (`gpuinfo/gputest/fbclear/fbtext`).
-  - virtio-net: raw frame RX/TX probe (`netinfo/netrx/netsend`), no TCP/IP.
-  - virtio-input: event queue poll (`input`).
-- GUI: `gui` command runs a simple framebuffer event loop driven by
-  virtio-input (ESC exits). It is not a complete window system.
-- SMP: PSCI `CPU_ON` wakes CPU1-3 to per-CPU idle stacks (`smpstart/smpinfo`).
-  The scheduler still runs only on CPU0.
-- Diagnostics: `mem/hexdump/memtest`, `cpuinfo/uptime`, PL031 `rtc/date`,
-  PSCI `reboot/poweroff`.
+- **Boot**: EL1h (`SP_EL1`), BSS clear, VBAR vector table.
+- **Console**: PL011 UART, `kprintf`, `klog`/`dmesg`.
+- **Exceptions/SVC**: 296-byte trap frame, ESR/FAR/SP_EL0 save/restore, SVC dispatch. Unknown EL0 SVC terminates task (experimental hardening).
+- **Syscall ABI** (`x0` number, `x1-x4` args, `x0` return): `write`, `exit`, `getpid`, `yield`, `sleep`, `meminfo`.
+- **MMU**: identity map for device MMIO + normal RAM, MAIR/TCR/SCTLR; small L3 user page table at `0x10000000`, EL0 code RO+X, stack RW+NX.
+- **Memory**: PMM (32 MB arena) and boundary-tag `kmalloc/kzalloc/kfree` with coalescing.
+- **Scheduler**: CNTP 100 Hz PPI30 IRQ preemptive tick/schedule (experimental). Exception-frame context switch shared by EL1 kernel and EL0 user tasks; `ps/spawn/spawnuser/sleep/yield`.
+- **EL0/ELF64**: `spawnuser` runs a tiny demo image through EL0 SVC flow. `execelf /bin/helloelf` loads a static ET_EXEC AArch64 ELF from RAMFS, maps user stack, runs `ic iallu`, enters EL0.
+- **RAMFS/VFS**: `ls/cat/write/append/mkdir/touch/rm/cd/pwd/stat` + `fssave/fsload` (virtio-blk sector 1, raw snapshot; not a real FS).
+- **Virtio-MMIO**: v1/v2 transport and split virtqueues. blk/rng/gpu/net/input best-effort; used-ring polling, no device IRQ.
+- **GUI/VancDisplay**: `gui` simple framebuffer event loop; VancDisplay is not Wayland-compatible, experimental native scaffold (`vdinfo/vddemo/vdmove/vdclose/vdfocus`).
+- **SMP**: PSCI `CPU_ON` wakes CPU1-3 to idle; scheduler runs on CPU0.
+- **Diagnostics**: `mem/hexdump/memtest`, `cpuinfo/uptime`, PL031 `rtc/date`, PSCI `reboot/poweroff`.
 
 ## VancDisplay (EXPERIMENTAL)
 
-- `vancdisplay.c/h`: Wayland/libwayland uyumlu **değil**; VancOs native deneysel display scaffold.
-- Mevcut: surface registry, damage/commit, basit compose/flush (virtio-gpu/fb), input hook noktası, `vdinfo/vddemo` shell komutları.
-- Eksik: gerçek IPC protokolü, shared memory buffer, client isolation/permission, window manager policy, GPU acceleration, stabil API.
+- `vancdisplay.c/h`: **not** Wayland/libwayland compatible.
+- Present: surface registry, damage/commit, simple z-order/focus/visible/event queue, compose/flush, virtio-input poll hook, `vdinfo/vddemo/vdmove/vdclose/vdfocus`.
+- Missing: real IPC, shared memory buffers, client isolation/permission, full WM policy, GPU acceleration, stable API.
 
 ## Known gaps
 
-- IRQ/preemption kapalı workaround nedeniyle timer-driven preemptive scheduling runtime aktif değil.
-- No real ARM board validation.
-- No ELF user program loader: `spawnuser` runs a hand-built demo image.
+- PPI30 IRQ preemption works in QEMU smoke; missing stress/long-run, GIC/timer edge-case coverage, and real ARM hardware validation.
+- Known `execelf` edge case: `[svc] bad syscall 7 (unknown)` may appear after ELF exit.
+- ELF64 loader is minimal: static ET_EXEC only, no W^X/arg/env/fork/wait/relocation/dynamic linker/process isolation.
 - Secondary CPUs are online but idle; no per-CPU runqueue, IPI or balancing.
-- MMU is coarse (1 GB kernel block, one 2 MB user L3 region); no per-process
-  address spaces, no demand paging, no full W^X policy for kernel text.
-- Virtio drivers poll the used ring instead of using device IRQs; no virtio
-  GPU 3D/cursor, no PCI virtio, no block partition table.
-- `fssave/fsload` is a fixed-size raw snapshot, not ext4/FAT and not a journal.
-- Networking has no TCP/IP stack; USB and audio drivers are absent.
-- GUI event routing to `wm` windows is minimal.
+- MMU is coarse (1 GB kernel block, 2 MB user L3); no per-process address spaces, no demand paging, no full W^X.
+- Virtio drivers poll used ring; no device IRQ, no GPU 3D/cursor, no PCI virtio, no block partition table.
+- `fssave/fsload` is a raw fixed snapshot; no magic/version/checksum hardening.
+- No TCP/IP, USB, audio. GUI/VancDisplay event routing and policy are minimal.
 
 ## Build / Test
 
@@ -74,7 +54,7 @@ ELF64, entry `0x40080000`.
 ./kernel/arm64/test.sh   # SKIP when qemu-system-aarch64 is missing
 ```
 
-Optional device smoke on a machine that has QEMU AArch64:
+Optional device smoke:
 
 ```sh
 VANCOS_QEMU_EXTRA="-device virtio-gpu-device -device virtio-rng-device -device virtio-blk-device,drive=hd -drive file=disk.img,if=none,id=hd -device virtio-net-device -device virtio-mouse-device -device virtio-keyboard-device" \

@@ -32,6 +32,7 @@ build_c virtio_rng.c
 build_c virtio_net.c
 build_c virtio_input.c
 build_c vancdisplay.c
+build_c elf64.c
 build_c diag.c
 build_c syscall.c
 build_c virtio_gpu.c

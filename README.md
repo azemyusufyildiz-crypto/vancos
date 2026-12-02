@@ -6,142 +6,52 @@
 
 VancOs is an **ARM-first operating system experiment** derived from the PDOS source tree.
 
-This GitHub repository is the **VancOs ARM** repo (active/default, ARM-only). x64 yerel ağacı workspace'ten yedeklenip kaldırıldı; hybrid yerel ağaç varsa sadece **deneysel** yerel referanstır, GitHub ARM reposuna eklenmez.
+This GitHub repository is the **VancOs ARM** repo (active/default, ARM-only). The local x64 tree was backed up and removed from the workspace; any local hybrid tree is an **experimental** local reference only and must not be added to the GitHub ARM repo.
+
+[English](README.md) | [Türkçe](README.tr.md)
 
 ## VancOs Variants (3 OS trees)
 
 | Variant | Path (local workspace) | Status | Purpose |
 |---|---|---|---|
 | **VancOs ARM** | `vancos-dev` | **Active** | ARM64 toolchain/userland + `bootaa64.efi`. This is the main development repo. |
-| **VancOs x64** | local backup removed | Yedeklenip silindi | Yerel `../vancos-x64` yedek alındıktan sonra silindi; GitHub ARM reposunda yok. |
-| **VancOs Hybrid** | `../vancos-hybrid` (local) | **Deneysel** | Birleştirilmiş ARM+x64 yerel ağaç; GitHub ARM reposuna eklenmez, sadece deneysel yerel çalışma için tutulabilir. |
+| **VancOs x64** | local backup removed | Backed up/removed | Local `../vancos-x64` was backed up then removed; not in the GitHub ARM repo. |
+| **VancOs Hybrid** | `../vancos-hybrid` (local) | **Experimental** | Combined ARM+x64 local tree; not added to GitHub ARM repo, local experimental only. |
 
 > Nothing was deleted without backup. Pre-split backup: `/data/data/com.termux/files/usr/tmp/opencode/vancos-dev-backup-before-x64-split-20261201-013008.tar.gz`.
 
 > **Honest status summary**
-> - **Active:** VancOs ARM (`bios`, `pcomm`, `uemacs`, `cc64`, `pdas`, `pdld`, SDK, `bootaa64.efi`).
-> - **x64 local:** yedek alındı ve workspace'ten silindi.
-> - **Hybrid local:** deneysel olarak yerelde tutulabilir; GitHub ARM reposuna dahil edilmez.
-> - It is not a production/daily-use OS.
-> - Real ARM hardware validation is limited; most checks are build/static/host tests.
-> - Gaps are not hidden; see [Known Limitations & Gaps](#known-limitations--gaps).
+> - **Active:** VancOs ARM (`bios`, `pcomm`, `uemacs`, `cc64`, `pdas`, `pdld`, SDK `hello`, `bootaa64.efi`, rootfs).
+> - **Experimental:** `kernel/arm64` QEMU `virt` skeleton builds cleanly; on this Termux device `qemu-system-aarch64 11.1.3` smoke passes. PPI30 timer IRQ preemption and a minimal `execelf` path work in QEMU smoke; known `bad syscall 7` edge case remains, and there is no stress/real ARM hardware validation.
+> - **Not in this ARM-only repo:** x64 kernel/drivers/SMP/networking/ucabi bridge. The x64 local tree can be restored from backup; hybrid stays local/experimental only.
+> - **No claim of a complete ARM OS.**
 
----
+## What This Repo Is For
 
-## Table of Contents
+This repo is for:
 
-- [What Is VancOs?](#what-is-vancos)
-- [Releases](#releases)
-- [Architecture](#architecture)
-- [Memory Model and PDOS Heritage](#memory-model-and-pdos-heritage)
-- [Quick Start](#quick-start)
-- [Build Targets](#build-targets)
-- [Repository Layout](#repository-layout)
-- [ARM64 Side](#arm64-side)
-- [x86_64 Side](#x86_64-side)
-- [Drivers & Hardware Support](#drivers--hardware-support)
-- [SMP (Multicore)](#smp-multicore)
-- [Networking](#networking)
-- [A<->B Bridge / UCABI](#ab-bridge--ucabi)
-- [cc64 Compiler](#cc64-compiler)
-- [Testing & Validation](#testing--validation)
-- [Known Limitations & Gaps](#known-limitations--gaps)
-- [Suggested Focus](#suggested-focus)
-- [Security / License Note](#security--license-note)
-- [License](#license)
+- Building/running PDOS-like tools on ARM64
+- Experimentally validating the AArch64 UEFI boot path
+- Improving ARM userland and toolchain in small, testable steps
+- Documenting real status honestly as a learning/experimental platform
 
----
+This repo is **not** for:
 
-## What Is VancOs?
-
-VancOs is inspired by PDOS but moves in a different direction:
-
-- **Hybrid structure:** ARM64 tools + x86_64 kernel in the same repository.
-- **Two release targets:** ARM-only or ARM+x64 Hybrid.
-- **Extensionless ELF64:** VancOs executables are treated as extensionless ELF64; Windows PE output is a separate `cc64 -exe` target.
-- **Learning-focused:** Small working pieces and test scripts instead of big claims.
-- **Honest documentation:** When something is said to work, the environment where it was validated is stated.
-
-### Differences from PDOS
-
-| Area | PDOS | VancOs |
-|---|---|---|
-| Target | Classic single-target distribution approach | Two targets: ARM and Hybrid |
-| Executable format | Classic `.exe`-focused usage | Extensionless ELF64; cc64 has a separate PE target |
-| ARM64 side | - | Built natively on Termux/aarch64 with `clang`/`ld` |
-| x64 side | - | PVH/QEMU path and real OVMF UEFI boot path |
-| A<->B communication | - | `ucabi.h` wire ABI + `ucbridge` host shim + `pcomm bridge` |
-| Disk/FS | - | FAT16 read/write/grow/LFN/dir/delete/defrag test flows |
-| Scope | General-purpose distribution heritage | Learning/validation platform |
-
----
-
-## Releases
-
-VancOs ARM is the only target in this repository.
-
-| Release | Command | Status | Contents |
-|---|---|---|---|
-| **VancOs ARM** | `./build.sh`<br>`./build.sh --target arm`<br>`./build-arm.sh` | **Active (default)** | `bios`, `pcomm`, `uemacs`, `cc64`, `pdas`, `pdld`, SDK `hello`, `bootaa64.efi`, rootfs |
-
-This repo is ARM-only. x64 local tree was backed up and removed from workspace; hybrid local tree is experimental and not part of GitHub ARM repo.
-
----
-
-## Screenshot
-
-No current ARM64 QEMU screenshot is included yet; smoke test is text/serial based.
-
----
-
-## Architecture
-
-```text
-                        +---------------------------+
-                        |      VancOs ARM Repo      |
-                        +-------------+-------------+
-                                      |
-                         +------------v-------------+
-                         |        ARM64 Side        |
-                         |   tools + UEFI loader    |
-                         +------------+-------------+
-                                      |
-          +---------------------------+---------------------------+
-          |           |           |           |          |        |
-       bios        pcomm      uemacs       cc64      pdas/pdld   SDK
-                                      |
-                               bootaa64.efi
-                                      |
-                                 rootfs/efi
-```
-
-### Design Principles
-
-1. **Small, verifiable steps:** Targeted change + test.
-2. **ARM-first:** Default build and tests focus on ARM64.
-3. **No silent deletion:** x64/hybrid yedeklendi; x64 yerel ağaç yedekten sonra silindi, hybrid yerel ağaç deneysel tutulabilir.
-4. **Honest boundaries:** ARM userland/toolchain is active; full ARM kernel/OS is still incomplete.
-
----
-
-## Memory Model and PDOS Heritage
-
-This repo still carries PDOS/PDPCLIB heritage, including 16-bit memory model terminology in old sources.
-
-- **PDOS/16-bit heritage:** `tiny/small/medium/large/huge` memory models appear in legacy PDPCLIB/BIOS/generic code. This is historical context, not the target VancOs ARM runtime model.
-- **VancOs ARM current state:** ARM64 userland/tools built as native ELF64; `bootaa64.efi` loads an ELF payload via UEFI. A separate experimental kernel lives in `kernel/arm64` (MMU, PMM/heap, scheduler, EL0 SVC, virtio scaffolding), but it is not a production kernel and has no QEMU/runtime validation in this environment.
-- **Important:** Do not confuse old 16-bit “small memory model” text in legacy sources with a modern ARM kernel design.
+- A production-ready operating system
+- Claiming full hardware support
+- Adding x64/hybrid code to this ARM-only GitHub repo
 
 ---
 
 ## Quick Start
 
-### 1) Requirements
+### Requirements
 
-Typical Termux/aarch64 development environment:
+Typical tools for the ARM side:
 
 - `clang`
-- `ld.lld` / `lld`
+- `lld` / `ld.lld`
+- `llvm-objcopy` / `objcopy`
 - `make`
 - `python3`
 - `git`
@@ -150,7 +60,7 @@ Useful for inspection:
 
 - `llvm-readelf` / `readelf` / `objdump`
 
-### 2) Build
+### Build
 
 ```sh
 # Default: ARM
@@ -163,7 +73,7 @@ Useful for inspection:
 ./build.sh --help
 ```
 
-### 3) Basic Tests
+### Basic Tests
 
 ```sh
 # ARM UEFI loader checks
@@ -171,13 +81,56 @@ Useful for inspection:
 
 # ARM rootfs/userland checks
 ./rootfs/test.sh
+
+# Experimental ARM64 kernel build + QEMU smoke
+./kernel/arm64/build.sh
+./kernel/arm64/test.sh
 ```
 
 ---
 
-## Build Targets
+## Screenshot
 
-### What does the `arm` target do?
+<p align="center">
+  <img src="docs/assets/vancos-arm64-qemu-smoke.png" alt="VancOs ARM64 QEMU smoke" width="720">
+</p>
+
+<sub>QEMU `virt/cortex-a57`, serial smoke: `spawnuser`, `execelf /bin/helloelf`, `ps`, PPI30 timer IRQ preemption (experimental). The `bad syscall 7` line is a known debug edge case after ELF exit. This image is a rendered serial smoke capture, not a real framebuffer screenshot.</sub>
+
+---
+
+## Architecture
+
+```text
+                        +---------------------------+
+                        |      VancOs ARM Repo      |
+                        +-------------+-------------+
+                                      |
+                         +------------v-------------+
+                         |        ARM64 Side        |
+                         | tools + UEFI loader      |
+                         | + experimental kernel/arm64 |
+                         +--------------------------+
+```
+
+- **Historical two-target philosophy:** ARM-only or ARM+x64 Hybrid. This repo is ARM-only.
+- **Extensionless ELF64:** VancOs executables are extensionless ELF64; Windows PE output is a separate `cc64 -exe` target.
+- **Learning-focused:** Small working pieces and test scripts instead of big claims.
+- **Honest documentation:** When something is said to work, the environment where it was validated is stated.
+
+### Differences from PDOS
+
+| Area | PDOS | VancOs |
+|---|---|---|
+| Target | Classic single-target distribution approach | Historically two targets; this repo is ARM-only |
+| Executable format | Classic `.exe`-focused usage | Extensionless ELF64; cc64 has a separate PE target |
+| ARM64 side | - | Native build on Termux/aarch64 with `clang`/`ld` |
+| x64 side | - | Not in this ARM-only repo; local backup/experimental trees only |
+| Documentation | - | Honest status, limits, and test scope are explicit |
+
+---
+
+## Build Outputs
 
 `build.sh --target arm` (default) builds the ARM side and puts outputs into rootfs:
 
@@ -188,8 +141,6 @@ Useful for inspection:
 - produces `bootaa64.efi` via `boot/build.sh`
 - copies outputs into `rootfs/`, including `rootfs/efi/bootaa64.efi`
 
-### Important Build Outputs
-
 | Output | Location | Description |
 |---|---|---|
 | `bootaa64.efi` | `boot/` | AArch64 UEFI application |
@@ -197,6 +148,7 @@ Useful for inspection:
 | `pcomm` | `generic/` / `rootfs/dos/` | Command processor |
 | `cc64` | `cc64/` / `rootfs/dos/` | C compiler |
 | `pdas` / `pdld` | `pdas/`, `pdld/`, `rootfs/dos/` | Assembler/linker |
+| `kernel.elf` | `kernel/arm64/` | Experimental ARM64 kernel ELF64 |
 | `rootfs/` | repo root | Build output / test working area |
 
 ---
@@ -250,6 +202,22 @@ tree. It is **not** a full ARM64 kernel boot.
 
 ---
 
+## Experimental ARM64 Kernel (`kernel/arm64`)
+
+`kernel/arm64` is an experimental AArch64 kernel tree for QEMU `virt`.
+
+### Honest Status
+
+- Builds cleanly with `clang --target=aarch64-unknown-none` + `ld.lld`.
+- On this Termux device, `./kernel/arm64/build.sh` and `./kernel/arm64/test.sh` pass with `qemu-system-aarch64 11.1.3`.
+- PPI30 timer IRQ preemption is enabled experimentally in QEMU smoke; no stress/long-run or real ARM hardware validation.
+- Minimal ELF64 loader (`execelf`) prints `ELF OK` in QEMU smoke; a known `bad syscall 7` edge case remains.
+- Not a production OS; virtio/RAMFS/VancDisplay paths are best-effort/experimental.
+
+Details: [`kernel/arm64/README.md`](kernel/arm64/README.md)
+
+---
+
 ## cc64 Compiler
 
 `cc64/` is the C compiler used in VancOs. Some parts are generated C, so large permanent changes should be made carefully.
@@ -271,15 +239,13 @@ tree. It is **not** a full ARM64 kernel boot.
 
 ## Testing & Validation
 
-### Main Test Commands
-
 | Command | Scope | Dependency |
 |---|---|---|
 | `./build.sh` | ARM build | clang/make/binutils |
 | `./boot/test.sh` | AArch64 UEFI loader/PE checks | build outputs |
 | `./rootfs/test.sh` | ARM rootfs tools, cc64 ARM64 backend | build outputs |
 | `./kernel/arm64/build.sh` | Experimental ARM64 kernel build | clang/lld |
-| `./kernel/arm64/test.sh` | ARM64 kernel smoke (skips if QEMU absent) | `qemu-system-aarch64` |
+| `./kernel/arm64/test.sh` | ARM64 kernel QEMU smoke (SKIP if absent) | `qemu-system-aarch64` |
 
 ### Validation Interpretation
 
@@ -296,10 +262,10 @@ This list is intentionally detailed.
 
 ### ARM OS maturity
 
-- **No production ARM64 kernel yet.** `kernel/arm64` is an experimental skeleton: it has an MMU, page/heap allocators, preemptive scheduler, EL0 SVC demo and best-effort virtio drivers, but it is not a complete OS.
-- **No runtime validation here.** `qemu-system-aarch64` is missing on this device; `kernel/arm64/test.sh` skips with a reason. Virtio scanout/SMP/GUI/disk paths are unverified at runtime.
-- **AArch64 UEFI boot is limited.** `bootaa64.efi` loads a small BIOS/ELF flow; it is separate from `kernel/arm64`.
-- **Real hardware validation missing.** Most checks are static/host/build tests.
+- **No production ARM64 kernel yet.** `kernel/arm64` is an experimental skeleton: MMU, page/heap allocators, preemptive scheduler, EL0 SVC demo and best-effort virtio drivers, but not a complete OS.
+- **No real hardware validation.** QEMU smoke is useful but not sufficient.
+- **AArch64 UEFI boot is limited.** `bootaa64.efi` loads a small BIOS/ELF flow; separate from `kernel/arm64`.
+- **ELF64 loader is minimal.** Static `ET_EXEC`, no W^X/arg/env/fork/wait/relocation/dynamic linker/process isolation; known `bad syscall 7` edge case.
 
 ### Toolchain / userland
 
@@ -321,11 +287,12 @@ This list is intentionally detailed.
 | **1** | **ARM build/test reliability** | ARM is the only target in this repo now. | Fast iteration, fewer regressions. |
 | **2** | **ARM userland/toolchain quality** | `bios/pcomm/uemacs/cc64/pdas/pdld` are the main deliverables. | More usable ARM release. |
 | **3** | **AArch64 boot smoke tests** | Add QEMU AArch64+OVMF smoke tests where available; skip with reason otherwise. | Real confidence beyond static checks. |
-| **4** | **QEMU validation of `kernel/arm64`** | The experimental kernel builds but has no runtime smoke result here. | Turns scaffolding into verified behavior. |
+| **4** | **QEMU validation of `kernel/arm64`** | Experimental kernel is growing; edge cases and stress remain. | Verified behavior, not just scaffolding. |
 
-**Recommendation:** Start with **#1 + #2**, then add **#3**, then **#4** on a host with `qemu-system-aarch64`. Do not pull x64/hybrid back into this repo; keep them local/experimental only.
+**Recommendation:** Start with **#1 + #2**, then add **#3**, then **#4**. Do not pull x64/hybrid back into this repo; keep them local/experimental only.
 
 ---
+
 ## Security / License Note
 
 VancOs source code may be visible; that does not automatically mean every use is permitted.

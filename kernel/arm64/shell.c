@@ -38,6 +38,7 @@ void cmd_date(void);
 void cmd_virtio(void);
 void cmd_mem(const char *args);
 void cmd_hexdump(const char *args);
+void cmd_execelf(const char *path);
 void cmd_vdinfo(void);
 void cmd_vddemo(void);
 void cmd_memtest(void);
@@ -109,6 +110,10 @@ static void cmd_help(void)
     kprintf("  gui          - framebuffer input event loop (ESC exits)\n");
     kprintf("  vdinfo       - VancDisplay status (EXPERIMENTAL)\n");
     kprintf("  vddemo       - VancDisplay demo (EXPERIMENTAL)\n");
+    kprintf("  vdmove id x y- move surface (EXPERIMENTAL)\n");
+    kprintf("  vdclose id   - close surface (EXPERIMENTAL)\n");
+    kprintf("  vdfocus id   - raise/focus surface (EXPERIMENTAL)\n");
+    kprintf("  execelf p    - load static ELF64 from RAMFS (EXPERIMENTAL)\n");
     kprintf("  ticks        - timer counter/frequency\n");
     kprintf("  meminfo      - basic memory info\n");
     kprintf("  mmio         - show key MMIO addresses\n");
@@ -223,6 +228,10 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"poweroff")==0) { cmd_poweroff(); return; }
     if(kstrcmp(line,"vdinfo")==0) { cmd_vdinfo(); return; }
     if(kstrcmp(line,"vddemo")==0) { cmd_vddemo(); return; }
+    if(kstarts(line,"vdmove ")) { /* vdmove id x y */ unsigned id=0,x=0,y=0; const char *p=line+7; while(*p==' ')p++; while(*p>='0'&&*p<='9'){id=id*10+(*p-'0');p++;} while(*p==' ')p++; int sx=0,sy=0,neg=0; if(*p=='-'){neg=1;p++;} while(*p>='0'&&*p<='9'){sx=sx*10+(*p-'0');p++;} if(neg)sx=-sx; while(*p==' ')p++; neg=0; if(*p=='-'){neg=1;p++;} while(*p>='0'&&*p<='9'){sy=sy*10+(*p-'0');p++;} if(neg)sy=-sy; extern int vd_surface_move(unsigned int,int,int); kprintf(vd_surface_move(id,sx,sy)==0?"vd: moved\n":"vd: not found\n"); return; }
+    if(kstarts(line,"vdclose ")) { unsigned id=0; const char *p=line+8; while(*p>='0'&&*p<='9'){id=id*10+(*p-'0');p++;} extern int vd_surface_destroy(unsigned int); kprintf(vd_surface_destroy(id)==0?"vd: closed\n":"vd: not found\n"); return; }
+    if(kstarts(line,"vdfocus ")) { unsigned id=0; const char *p=line+8; while(*p>='0'&&*p<='9'){id=id*10+(*p-'0');p++;} extern int vd_surface_raise(unsigned int); kprintf(vd_surface_raise(id)==0?"vd: focused\n":"vd: not found\n"); return; }
+    if(kstarts(line,"execelf ")) { cmd_execelf(line+8); return; }
     if(kstrcmp(line,"halt")==0) { kprintf("Halting.\n"); for(;;) __asm__ volatile("wfe"); }
     if(kstrcmp(line,"panic")==0) { kprintf("Triggering exception...\n"); __asm__ volatile("brk #1"); return; }
     if(kstarts(line,"echo ")) { kprintf("%s\n", line+5); return; }
@@ -235,6 +244,8 @@ void shell_run(void)
     unsigned int n=0;
     kprintf("vancos-arm64# ");
     for(;;){
+        uart_flush();
+        /* Timer preemption is IRQ-driven (PPI30). */
         char c = uart_getc();
         if(c=='\r'||c=='\n'){ uart_puts("\n"); line[n]=0; run_cmd(line); n=0; kprintf("vancos-arm64# "); }
         else if(c==0x7f||c==0x08){ if(n>0){ n--; uart_puts("\b \b"); } }

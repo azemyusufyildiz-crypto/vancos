@@ -216,6 +216,9 @@ void fs_init(void)
     fs_mkdir("/home");
     fs_write("/etc/motd", "Welcome to VancOs ARM64\n", 24, 0);
     fs_write("/etc/version", "0.4-arm64-dev\n", 14, 0);
+    { static const unsigned char elf_demo[] = { 0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0xb7, 0x00, 0x01, 0x00, 0x00, 0x00, 0x78, 0x00, 0x02, 0x10, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x38, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x10, 0x00, 0x00, 0x00, 0x00, 0xa8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xa8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0xd2, 0x01, 0x14, 0x80, 0xd2, 0x41, 0x00, 0xa2, 0xf2, 0xe2, 0x00, 0x80, 0xd2, 0x01, 0x00, 0x00, 0xd4, 0x20, 0x00, 0x80, 0xd2, 0x01, 0x00, 0x80, 0xd2, 0x01, 0x00, 0x00, 0xd4, 0x1f, 0x20, 0x03, 0xd5, 0x1f, 0x20, 0x03, 0xd5, 0x45, 0x4c, 0x46, 0x20, 0x4f, 0x4b, 0x0a, 0x00 };
+      fs_mkdir("/bin");
+      fs_write("/bin/helloelf", (const char*)elf_demo, sizeof(elf_demo), 0); }
 }
 
 /* --- Persistent snapshot on virtio-blk sector 1 (experimental) --- */
@@ -223,7 +226,8 @@ void fs_init(void)
 #define FS_IMG_SECTORS 32UL
 #define FS_IMG_SIZE (FS_IMG_SECTORS * 512UL)
 #define FS_MAGIC "VANCOSFS"
-#define FS_VERSION 1u
+#define FS_VERSION 2u
+#define FS_HDR_SIZE 24u /* magic8 + count4 + version4 + checksum4 + payload_size4 */
 
 static unsigned char fs_img[FS_IMG_SIZE] __attribute__((aligned(16)));
 static size_t img_off;
@@ -284,21 +288,34 @@ static void emit_node(fs_node_t *n, const char *parent_path)
     for(fs_node_t *c=n->child; c; c=c->next) emit_node(c, path);
 }
 
+static unsigned int fs_checksum(const unsigned char *p, size_t n)
+{
+    /* Simple FNV-1a 32-bit; experimental integrity, not cryptographic. */
+    unsigned int h = 2166136261u;
+    for(size_t i=0;i<n;i++){ h ^= p[i]; h *= 16777619u; }
+    return h;
+}
+
 int fs_save(void)
 {
     if(!virtio_blk_ready()) return -1;
 
     kmemset(fs_img, 0, sizeof(fs_img));
-    img_off = 0;
+    img_off = FS_HDR_SIZE;
     img_overflow = 0;
 
     unsigned int count = count_nodes(root);
     unsigned int version = FS_VERSION;
-    img_put(FS_MAGIC, 8);
-    img_put(&count, 4);
-    img_put(&version, 4);
     emit_node(root, "");
     if(img_overflow) return -2;
+
+    unsigned int payload_size = (unsigned int)(img_off - FS_HDR_SIZE);
+    unsigned int csum = fs_checksum(fs_img + FS_HDR_SIZE, payload_size);
+    kmemcpy(fs_img, FS_MAGIC, 8);
+    kmemcpy(fs_img + 8, &count, 4);
+    kmemcpy(fs_img + 12, &version, 4);
+    kmemcpy(fs_img + 16, &csum, 4);
+    kmemcpy(fs_img + 20, &payload_size, 4);
 
     for(unsigned long s=0; s<FS_IMG_SECTORS; s++) {
         if(virtio_blk_write(FS_IMG_SECTOR + s, fs_img + s*512UL, 1) != 0) return -3;
@@ -318,17 +335,22 @@ int fs_load(void)
 
     unsigned int count = *(unsigned int*)(fs_img + 8);
     unsigned int version = *(unsigned int*)(fs_img + 12);
+    unsigned int csum = *(unsigned int*)(fs_img + 16);
+    unsigned int payload_size = *(unsigned int*)(fs_img + 20);
     if(version != FS_VERSION || count > 256) return -4;
+    if(payload_size > FS_IMG_SIZE - FS_HDR_SIZE) return -4;
+    if(fs_checksum(fs_img + FS_HDR_SIZE, payload_size) != csum) return -9;
 
-    size_t off = 16;
+    size_t off = FS_HDR_SIZE;
+    size_t end = FS_HDR_SIZE + payload_size;
     fs_clear();
     for(unsigned int i=0; i<count; i++) {
-        if(off + 72 > FS_IMG_SIZE) return -5;
+        if(off + 72 > end) return -5;
         const char *path = (const char*)(fs_img + off);
         unsigned char type = fs_img[off + 64];
         unsigned int size = *(unsigned int*)(fs_img + off + 68);
         off += 72;
-        if(size > FS_IMG_SIZE - off) return -6;
+        if(off + size > end) return -6;
 
         if(type == FS_DIR) {
             if(fs_mkdir(path) != 0 && fs_cd(path) != 0) return -7;

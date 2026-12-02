@@ -15,6 +15,9 @@ static const char *svc_name(unsigned long n)
         case SYS_YIELD:   return "yield";
         case SYS_SLEEP:   return "sleep";
         case SYS_MEMINFO: return "meminfo";
+        case SYS_OPEN:    return "open";
+        case SYS_CLOSE:   return "close";
+        case SYS_READ:    return "read";
         default: return "unknown";
     }
 }
@@ -40,11 +43,16 @@ unsigned long syscall_dispatch(unsigned long n, unsigned long a0,
     (void)a2; (void)a3;
 
     if(n == SYS_WRITE) {
-        const char *s = (const char*)a0;
-        if(tf && is_el0(tf) && !valid_user_range(a0, a1))
+        /* Compat: old ABI (buf,len) or new (fd,buf,len). */
+        unsigned long fd, buf, len;
+        if(a0 == 1 || a0 == 2) { fd=a0; buf=a1; len=a2; }
+        else { fd=1; buf=a0; len=a1; }
+        (void)fd;
+        if(tf && is_el0(tf) && !valid_user_range(buf, len))
             return (unsigned long)-1; /* EFAULT */
-        for(unsigned long i=0;i<a1;i++) uart_putc(s[i]);
-        return a1;
+        const char *s = (const char*)buf;
+        for(unsigned long i=0;i<len;i++) uart_putc(s[i]);
+        return len;
     }
 
     if(n == SYS_GETPID)
@@ -72,6 +80,24 @@ unsigned long syscall_dispatch(unsigned long n, unsigned long a0,
         return 0;
     }
 
+    if(n == SYS_OPEN) {
+        if(!tf || !is_el0(tf)) return (unsigned long)-1;
+        if(!valid_user_range(a0, 1)) return (unsigned long)-1;
+        extern int sched_fd_open(const char *path);
+        return (unsigned long)(long)sched_fd_open((const char*)a0);
+    }
+    if(n == SYS_CLOSE) {
+        if(!tf || !is_el0(tf)) return (unsigned long)-1;
+        extern int sched_fd_close(int fd);
+        return (unsigned long)(long)sched_fd_close((int)a0);
+    }
+    if(n == SYS_READ) {
+        if(!tf || !is_el0(tf)) return (unsigned long)-1;
+        if(!valid_user_range(a1, a2)) return (unsigned long)-1;
+        extern int sched_fd_read(int fd, void *buf, unsigned long len);
+        return (unsigned long)(long)sched_fd_read((int)a0, (void*)a1, a2);
+    }
+
     if(n == SYS_YIELD) {
         sched_schedule(tf);
         return 0;
@@ -80,17 +106,32 @@ unsigned long syscall_dispatch(unsigned long n, unsigned long a0,
     if(n == SYS_EXIT) {
         sched_exit_current();
         sched_schedule(tf);
-        return 0;
+        return tf->x[0];
     }
 
+    /* Experimental: stale I-cache on QEMU can trigger SVC EC on a non-SVC insn.
+     * Safer fallback: terminate EL0 task instead of executing random data. */
+    if(tf && is_el0(tf) && tf->elr >= USER_VA_BASE && tf->elr < USER_VA_BASE + USER_VA_SPAN) {
+        unsigned int ins = *(volatile unsigned int*)tf->elr;
+        if((ins & 0xffe0001f) != 0xd4000001) {
+            sched_exit_current();
+            sched_schedule(tf);
+            return 0;
+        }
+    }
     kprintf("[svc] bad syscall %lu (%s)\n", n, svc_name(n));
+    if(tf && is_el0(tf)) {
+        sched_exit_current();
+        sched_schedule(tf);
+        return tf->x[0];
+    }
     return (unsigned long)-1; /* ENOSYS */
 }
 
 void syscall_init(void)
 {
     /* VBAR/SVC routing is installed by vectors.S before kernel_main. */
-    kprintf("syscall: SVC ABI write/getpid/exit/yield/sleep/meminfo\n");
+    kprintf("syscall: SVC ABI write/getpid/exit/yield/sleep/meminfo/open/close/read\n");
 }
 
 void cmd_syscall_test(void)

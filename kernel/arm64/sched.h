@@ -17,7 +17,15 @@ typedef enum {
 
 /* User VA region: two 4KB pages per task (code + stack). */
 #define USER_VA_BASE  0x10000000UL
-#define USER_VA_SPAN  (TASK_MAX * 2UL * 4096UL)
+#define USER_VA_SPAN  0x00200000UL /* 2MB L3 window, experimental */
+
+#define TASK_FD_MAX 8
+
+typedef struct task_fd {
+    void *node; /* fs_node_t* */
+    unsigned long off;
+    int used;
+} task_fd_t;
 
 typedef struct task {
     int id;
@@ -30,8 +38,13 @@ typedef struct task {
     void *ustack_va;
     void *user_code_pa;
     void *user_stack_pa;
+    task_fd_t fds[TASK_FD_MAX];
     trap_frame_t frame;
 } task_t;
+
+int sched_fd_open(const char *path);
+int sched_fd_close(int fd);
+int sched_fd_read(int fd, void *buf, unsigned long len);
 
 void sched_init(void);
 void sched_tick(void);
@@ -41,6 +54,7 @@ void sched_clear_need_switch(void);
 void sched_exit_current(void);
 int sched_spawn_kernel(const char *name, void (*entry)(void*), void *arg);
 int sched_spawn_user(const char *name);
+int sched_spawn_user_elf(const char *name, unsigned long entry, void *user_stack_pa, unsigned long user_sp);
 int sched_current_id(void);
 
 /* Called from syscall context (has a trap frame). */

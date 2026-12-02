@@ -18,9 +18,12 @@ void timer_init(unsigned int hz)
     g_interval = frq / hz;
     if(g_interval==0) g_interval=1;
     g_ticks=0;
-    gic_enable_int(30);
+    /* Program timer, clear condition, then enable PPI30 in GIC.
+     * Handler must reload tval before EOI to deassert level-sensitive PPI. */
+    write_cntp_ctl(0); /* disable while configuring */
     write_cntp_tval(g_interval);
-    write_cntp_ctl(1); /* ENABLE, unmask */
+    write_cntp_ctl(1); /* ENABLE, IMASK clear */
+    gic_enable_int(30);
 }
 
 void timer_handle_irq(void)

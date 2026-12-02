@@ -4,6 +4,7 @@
 #include "mmu.h"
 #include "pmm.h"
 #include "syscall.h"
+#include "fs.h"
 
 /* Preemptive round-robin scheduler driven by the CNTP timer IRQ.
  * Context is the saved exception frame, so EL1 kernel tasks and EL0 user
@@ -53,6 +54,7 @@ static void init_frame(task_t *t, unsigned long elr, unsigned long spsr,
     t->frame.spsr = spsr;
     t->frame.sp_el0 = sp_el0;
     t->frame.ksp = frame_base;
+    kmemcpy((void*)frame_base, &t->frame, TRAP_FRAME_SAVE_SIZE);
 }
 
 int sched_spawn_kernel(const char *name, void (*entry)(void*), void *arg)
@@ -82,7 +84,7 @@ static void flush_code(void *p)
                      "isb" :: "r"(p) : "memory");
 }
 
-int sched_spawn_user(const char *name)
+static int spawn_user_common(const char *name, unsigned long entry, const void *code_src, unsigned long code_len)
 {
     task_t *t = slot_alloc();
     if(!t) return -1;
@@ -98,6 +100,11 @@ int sched_spawn_user(const char *name)
 
     kmemset(code_pa, 0, 4096);
     kmemset(stack_pa, 0, 4096);
+    if(code_src && code_len) {
+        if(code_len > 4096) code_len = 4096;
+        kmemcpy(code_pa, code_src, code_len);
+    }
+    flush_code(code_pa);
 
     kmemset(t, 0, sizeof(*t));
     t->id = (int)(t - tasks);
@@ -110,20 +117,45 @@ int sched_spawn_user(const char *name)
     unsigned long base = USER_VA_BASE + (unsigned long)t->id * 8192UL;
     t->ustack_va = (void*)(base + 8192UL - 16UL);
 
-    /* EL0 demo: getpid, exit, then loop (exit should switch away first). */
-    unsigned int *code = (unsigned int*)code_pa;
-    code[0] = 0xD2800040u; /* movz x0, #2  (getpid) */
-    code[1] = 0xD4000001u; /* svc #0 */
-    code[2] = 0xD2800020u; /* movz x0, #1  (exit)   */
-    code[3] = 0xD4000001u; /* svc #0 */
-    code[4] = 0xD503205Fu; /* wfe */
-    code[5] = 0x14000000u; /* b . */
-    flush_code(code_pa);
-
     mmu_map_user_page(base,      (unsigned long)code_pa,  0, 1);
     mmu_map_user_page(base+4096, (unsigned long)stack_pa, 1, 0);
 
-    init_frame(t, base, 0x0UL, (unsigned long)t->ustack_va, stack);
+    init_frame(t, entry, 0x0UL, (unsigned long)t->ustack_va, stack);
+    return t->id;
+}
+
+int sched_spawn_user(const char *name)
+{
+    unsigned int code[6];
+    code[0] = 0xD2800040u;
+    code[1] = 0xD4000001u;
+    code[2] = 0xD2800020u;
+    code[3] = 0xD4000001u;
+    code[4] = 0xD503205Fu;
+    code[5] = 0x14000000u;
+    for(int i=0;i<TASK_MAX;i++) if(tasks[i].state==TASK_UNUSED || tasks[i].state==TASK_DONE) {
+        unsigned long base = USER_VA_BASE + (unsigned long)i * 8192UL;
+        return spawn_user_common(name, base, code, sizeof(code));
+    }
+    return -1;
+}
+
+int sched_spawn_user_elf(const char *name, unsigned long entry, void *user_stack_pa, unsigned long user_sp)
+{
+    task_t *t = slot_alloc();
+    if(!t) return -1;
+    void *stack = kmalloc(TASK_STACK);
+    if(!stack) return -2;
+    kmemset(t, 0, sizeof(*t));
+    t->id = (int)(t - tasks);
+    t->state = TASK_READY;
+    t->is_user = 1;
+    t->user_code_pa = 0; /* ELF loader owns mapped pages; minimal leak accepted in experimental path */
+    t->user_stack_pa = user_stack_pa;
+    for(int i=0;i<23 && name[i];i++) t->name[i] = name[i];
+    t->ustack_va = (void*)user_sp;
+    init_frame(t, entry, 0x0UL, user_sp, stack);
+    __asm__ volatile("dsb ish\n\tic iallu\n\tdsb ish\n\tisb" ::: "memory");
     return t->id;
 }
 
@@ -131,8 +163,10 @@ static void wake_sleepers(void)
 {
     unsigned long now = timer_ticks();
     for(int i=0;i<TASK_MAX;i++) {
-        if(tasks[i].state == TASK_SLEEPING && now >= tasks[i].wake_tick)
+        if(tasks[i].state == TASK_SLEEPING && now >= tasks[i].wake_tick) {
             tasks[i].state = TASK_READY;
+            need_switch = 1;
+        }
     }
 }
 
@@ -160,6 +194,11 @@ static task_t *pick_next(void)
     return &tasks[0];
 }
 
+void sched_idle_wfe(void)
+{
+    for(;;) __asm__ volatile("wfe");
+}
+
 /* Called from an exception handler with tf pointing at the saved frame. */
 void sched_schedule(trap_frame_t *tf)
 {
@@ -167,6 +206,8 @@ void sched_schedule(trap_frame_t *tf)
     kmemcpy(&cur->frame, tf, TRAP_FRAME_SAVE_SIZE);
     cur->frame.ksp = (unsigned long)tf;
 
+    int cur_was_done = (cur->state == TASK_DONE);
+    int cur_was_sleep = (cur->state == TASK_SLEEPING);
     if(cur->state == TASK_RUNNING) cur->state = TASK_READY;
     wake_sleepers();
 
@@ -174,6 +215,15 @@ void sched_schedule(trap_frame_t *tf)
     need_switch = 0;
 
     if(next == cur) {
+        if(cur_was_done || cur_was_sleep) {
+            /* No other runnable task. Wake shell if sleeping, then resume it. */
+            if(tasks[0].state == TASK_SLEEPING) tasks[0].state = TASK_READY;
+            current_id = 0;
+            tasks[0].state = TASK_RUNNING;
+            void *dst0 = (void*)tasks[0].frame.ksp;
+            if(dst0) { kmemcpy(dst0, &tasks[0].frame, TRAP_FRAME_SAVE_SIZE); sched_resume(dst0); }
+            return;
+        }
         cur->state = TASK_RUNNING;
         return;
     }
@@ -184,14 +234,53 @@ void sched_schedule(trap_frame_t *tf)
     void *dst = (void*)next->frame.ksp;
     if(!dst) { current_id = 0; tasks[0].state = TASK_RUNNING; return; }
     kmemcpy(dst, &next->frame, TRAP_FRAME_SAVE_SIZE);
-
-    /* Never returns: restores the new frame and ERETs from vector context. */
     sched_resume(dst);
+}
+
+int sched_fd_open(const char *path)
+{
+    task_t *t = &tasks[current_id];
+    fs_node_t *n = fs_resolve(path);
+    if(!n || n->type != FS_FILE) return -1;
+    for(int fd=3; fd<TASK_FD_MAX; fd++) {
+        if(!t->fds[fd].used) {
+            t->fds[fd].used = 1;
+            t->fds[fd].node = n;
+            t->fds[fd].off = 0;
+            return fd;
+        }
+    }
+    return -1;
+}
+
+int sched_fd_close(int fd)
+{
+    task_t *t = &tasks[current_id];
+    if(fd < 3 || fd >= TASK_FD_MAX || !t->fds[fd].used) return -1;
+    t->fds[fd].used = 0;
+    t->fds[fd].node = 0;
+    t->fds[fd].off = 0;
+    return 0;
+}
+
+int sched_fd_read(int fd, void *buf, unsigned long len)
+{
+    task_t *t = &tasks[current_id];
+    if(fd < 3 || fd >= TASK_FD_MAX || !t->fds[fd].used) return -1;
+    fs_node_t *n = (fs_node_t*)t->fds[fd].node;
+    if(!n || n->type != FS_FILE) return -1;
+    if(t->fds[fd].off >= n->size) return 0;
+    unsigned long avail = n->size - t->fds[fd].off;
+    if(len > avail) len = avail;
+    kmemcpy(buf, n->data + t->fds[fd].off, len);
+    t->fds[fd].off += len;
+    return (int)len;
 }
 
 void sched_exit_current(void)
 {
     task_t *t = &tasks[current_id];
+    for(int fd=3; fd<TASK_FD_MAX; fd++) { t->fds[fd].used = 0; t->fds[fd].node = 0; t->fds[fd].off = 0; }
     if(t->is_user) {
         if(t->user_code_pa) pmm_free_page(t->user_code_pa);
         if(t->user_stack_pa) pmm_free_page(t->user_stack_pa);
@@ -234,7 +323,7 @@ static void task_trampoline(void)
 
 void cmd_ps(void)
 {
-    kprintf("ID STATE    U TICKS  NAME\n");
+    kprintf("ID STATE   U TICKS NAME\n");
     for(int i=0;i<TASK_MAX;i++) {
         if(tasks[i].state == TASK_UNUSED) continue;
         const char *st="unused";
@@ -245,7 +334,7 @@ void cmd_ps(void)
             case TASK_DONE: st="done"; break;
             default: break;
         }
-        kprintf("%d  %-7s %d %5lu  %s%s\n", tasks[i].id, st, tasks[i].is_user,
+        kprintf("%d  %s  %d %lu  %s%s\n", tasks[i].id, st, tasks[i].is_user,
                 tasks[i].ticks_run, tasks[i].name, i==current_id?" *":"");
     }
 }

@@ -1,0 +1,62 @@
+# VancOs ARM64 Kernel (`kernel/arm64`)
+
+[English](README.md) | [Türkçe](README.tr.md)
+
+QEMU `virt` için deneysel AArch64 kernel ağacı. Build hedefi: uzantısız
+ELF64, giriş `0x40080000`.
+
+## Durum (dürüst)
+
+- **Temiz derleniyor**: `clang --target=aarch64-unknown-none` + `ld.lld`.
+- **QEMU smoke**: bu Termux cihazında `qemu-system-aarch64 11.1.3` ile `./kernel/arm64/build.sh` ve `./kernel/arm64/test.sh` geçiyor.
+- **Timer IRQ/preemption (deneysel)**: `enable_irqs()` açık; CNTP PPI30 GIC’te etkin. Handler akışı `tval reload -> gic_eoi -> sched_tick/schedule`. Shell polling tick kaldırıldı. QEMU smoke’ta `spawn/sleep/spawnuser/execelf` çalışıyor; kapsamlı stress/uzun koşu ve gerçek ARM donanım doğrulaması yok.
+- **ELF64 loader (deneysel, minimal)**: RAMFS’ten statik `ET_EXEC` AArch64 segmentlerini yükleyen `execelf` var; user stack ayrı RW+NX sayfa olarak map ediliyor. W^X/arg/env/fork/wait/relocation/dinamik linker/process isolation yok. Bilinen kenar durumu: `execelf` sonrası `[svc] bad syscall 7 (unknown)` görülebiliyor; debug sürüyor.
+- **Gerçek ARM donanım testi yok**.
+- **Öğrenme/deneysel iskelet**; üretim OS değil. Virtio IRQ/timeout, RAMFS snapshot sağlamlaştırması, SMP runtime scheduler tamamlanmadı.
+
+## Uygulananlar
+
+- **Boot**: EL1h (`SP_EL1`), BSS temizleme, VBAR vektör tablosu.
+- **Konsol**: PL011 UART, `kprintf`, `klog`/`dmesg`.
+- **Exception/SVC**: 296-byte trap frame, ESR/FAR/SP_EL0 kaydet/yükle, SVC dispatch. EL0 bilinmeyen SVC task’ı sonlandırır (deneysel hardening).
+- **Syscall ABI** (`x0` numara, `x1-x4` arg, `x0` dönüş): `write`, `exit`, `getpid`, `yield`, `sleep`, `meminfo`.
+- **MMU**: cihaz MMIO + normal RAM identity map, MAIR/TCR/SCTLR; `0x10000000` bölgesinde küçük L3 user page table, EL0 code RO+X, stack RW+NX.
+- **Bellek**: PMM (32 MB arena) ve boundary-tag `kmalloc/kzalloc/kfree` (coalescing).
+- **Scheduler**: CNTP 100 Hz PPI30 IRQ ile preemptive tick/schedule (deneysel). Exception-frame context switch EL1 kernel ve EL0 user task’ları paylaşır; `ps/spawn/spawnuser/sleep/yield`.
+- **EL0/ELF64**: `spawnuser` küçük demo image ile EL0 SVC akışını test eder. `execelf /bin/helloelf` RAMFS’ten statik ET_EXEC AArch64 ELF yükler, user stack map eder, `ic iallu` sonrası EL0’a girer.
+- **RAMFS/VFS**: `ls/cat/write/append/mkdir/touch/rm/cd/pwd/stat` + `fssave/fsload` (virtio-blk sector 1, ham snapshot; gerçek FS değil).
+- **Virtio-MMIO**: v1/v2 transport ve split virtqueue. blk/rng/gpu/net/input best-effort; used-ring polling, device IRQ yok.
+- **GUI/VancDisplay**: `gui` basit framebuffer event loop; VancDisplay Wayland uyumlu değil, deneysel native scaffold (`vdinfo/vddemo/vdmove/vdclose/vdfocus`).
+- **SMP**: PSCI `CPU_ON` CPU1-3 idle; scheduler CPU0’da.
+- **Tanılama**: `mem/hexdump/memtest`, `cpuinfo/uptime`, PL031 `rtc/date`, PSCI `reboot/poweroff`.
+
+## VancDisplay (DENEYSEL)
+
+- `vancdisplay.c/h`: Wayland/libwayland uyumlu **değil**.
+- Mevcut: surface registry, damage/commit, basit z-order/focus/visible/event queue, compose/flush, virtio-input poll hook, `vdinfo/vddemo/vdmove/vdclose/vdfocus`.
+- Eksik: gerçek IPC, shared memory buffer, client isolation/permission, tam WM policy, GPU acceleration, stabil API.
+
+## Bilinen boşluklar
+
+- PPI30 IRQ preemption QEMU smoke’ta çalışıyor; stress/uzun koşu, GIC/timer kenar durumları ve gerçek ARM donanım doğrulaması eksik.
+- `execelf` sonrası bilinen kenar durumu: `[svc] bad syscall 7 (unknown)`.
+- ELF64 loader minimal: statik ET_EXEC, W^X/arg/env/fork/wait/relocation/dinamik linker/process isolation yok.
+- Secondary CPU’lar idle; per-CPU runqueue/IPI/balancing yok.
+- MMU kaba (1 GB kernel block, 2 MB user L3); process adres alanı/demand paging/tam W^X yok.
+- Virtio sürücüleri used-ring poll ediyor; device IRQ, GPU 3D/cursor, PCI virtio, block partition yok.
+- `fssave/fsload` ham sabit snapshot; magic/version/checksum yok.
+- TCP/IP, USB, audio yok. GUI/VancDisplay event routing ve policy minimal.
+
+## Build / Test
+
+```sh
+./kernel/arm64/build.sh
+./kernel/arm64/test.sh   # qemu-system-aarch64 yoksa SKIP
+```
+
+Opsiyonel cihaz smoke:
+
+```sh
+VANCOS_QEMU_EXTRA="-device virtio-gpu-device -device virtio-rng-device -device virtio-blk-device,drive=hd -drive file=disk.img,if=none,id=hd -device virtio-net-device -device virtio-mouse-device -device virtio-keyboard-device" \
+  ./kernel/arm64/test.sh
+```

@@ -12,10 +12,12 @@ void irq_handler(trap_frame_t *tf)
 
     if(id == 30) {
         timer_handle_irq();
+        gic_eoi(iar);
         sched_tick();
+        if(tf && sched_need_switch()) sched_schedule(tf);
+        return;
     } else if(id == 1023) {
         return;
     }
     gic_eoi(iar);
-    if(id == 30 && tf && sched_need_switch()) sched_schedule(tf);
 }
