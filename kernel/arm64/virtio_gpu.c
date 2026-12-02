@@ -94,6 +94,8 @@ static unsigned char cmd_resp[512] __attribute__((aligned(16)));
 
 int virtio_gpu_active(void) { return gpu_ready; }
 int virtio_gpu_scanout_active(void) { return scanout_ready; }
+unsigned int virtio_gpu_fb_w(void) { return fb_w; }
+unsigned int virtio_gpu_fb_h(void) { return fb_h; }
 
 static int gpu_cmd(unsigned int reqlen, unsigned int *resp_type)
 {

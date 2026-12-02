@@ -38,6 +38,8 @@ void cmd_date(void);
 void cmd_virtio(void);
 void cmd_mem(const char *args);
 void cmd_hexdump(const char *args);
+void cmd_vdinfo(void);
+void cmd_vddemo(void);
 void cmd_memtest(void);
 void cmd_blkread(const char *args);
 void cmd_rng(void);
@@ -105,6 +107,8 @@ static void cmd_help(void)
     kprintf("  fbclear      - clear software framebuffer\n");
     kprintf("  fbtext <txt> - draw text on framebuffer\n");
     kprintf("  gui          - framebuffer input event loop (ESC exits)\n");
+    kprintf("  vdinfo       - VancDisplay status (EXPERIMENTAL)\n");
+    kprintf("  vddemo       - VancDisplay demo (EXPERIMENTAL)\n");
     kprintf("  ticks        - timer counter/frequency\n");
     kprintf("  meminfo      - basic memory info\n");
     kprintf("  mmio         - show key MMIO addresses\n");
@@ -217,6 +221,8 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"mmu")==0) { cmd_mmu(); return; }
     if(kstrcmp(line,"reboot")==0) { cmd_reboot(); return; }
     if(kstrcmp(line,"poweroff")==0) { cmd_poweroff(); return; }
+    if(kstrcmp(line,"vdinfo")==0) { cmd_vdinfo(); return; }
+    if(kstrcmp(line,"vddemo")==0) { cmd_vddemo(); return; }
     if(kstrcmp(line,"halt")==0) { kprintf("Halting.\n"); for(;;) __asm__ volatile("wfe"); }
     if(kstrcmp(line,"panic")==0) { kprintf("Triggering exception...\n"); __asm__ volatile("brk #1"); return; }
     if(kstarts(line,"echo ")) { kprintf("%s\n", line+5); return; }

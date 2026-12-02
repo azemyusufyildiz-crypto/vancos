@@ -6,12 +6,10 @@ ELF64, entry `0x40080000`.
 ## Status (honest)
 
 - **Builds cleanly** with `clang --target=aarch64-unknown-none` + `ld.lld`.
-- **Runtime is not verified here**: this Termux device has no
-  `qemu-system-aarch64`, so `test.sh` prints `SKIP`. No real ARM hardware test
-  was performed either.
-- This is a **learning/experimental kernel skeleton**, not a finished OS.
-  Virtio scanout, SMP wake, GUI event loop and disk snapshot are implemented
-  as best-effort code paths that still need QEMU validation.
+- **QEMU smoke**: bu Termux cihazında `qemu-system-aarch64 11.1.3` ile `./kernel/arm64/test.sh` geçiyor (ver/help/poweroff/vdinfo akışı).
+- **Önemli sınırlama**: 100Hz timer IRQ + UART/kprintf yolu QEMU’da IRQ storm oluşturuyor; bu nedenle `kernel_main` içinde `enable_irqs()` geçici kapalı. Preemptive timer IRQ/scheduler runtime aktif değil; `sched_tick`/preempt path’leri kodda var ama doğrulanmadı.
+- **No real ARM hardware test** yapıldı.
+- **Learning/experimental kernel skeleton**; üretim OS değil. Virtio scanout/SMP wake/GUI/disk snapshot best-effort, QEMU altında tam doğrulanmadı.
 
 ## Implemented
 
@@ -49,9 +47,16 @@ ELF64, entry `0x40080000`.
 - Diagnostics: `mem/hexdump/memtest`, `cpuinfo/uptime`, PL031 `rtc/date`,
   PSCI `reboot/poweroff`.
 
+## VancDisplay (EXPERIMENTAL)
+
+- `vancdisplay.c/h`: Wayland/libwayland uyumlu **değil**; VancOs native deneysel display scaffold.
+- Mevcut: surface registry, damage/commit, basit compose/flush (virtio-gpu/fb), input hook noktası, `vdinfo/vddemo` shell komutları.
+- Eksik: gerçek IPC protokolü, shared memory buffer, client isolation/permission, window manager policy, GPU acceleration, stabil API.
+
 ## Known gaps
 
-- No runtime QEMU smoke result on this device; no real ARM board validation.
+- IRQ/preemption kapalı workaround nedeniyle timer-driven preemptive scheduling runtime aktif değil.
+- No real ARM board validation.
 - No ELF user program loader: `spawnuser` runs a hand-built demo image.
 - Secondary CPUs are online but idle; no per-CPU runqueue, IPI or balancing.
 - MMU is coarse (1 GB kernel block, one 2 MB user L3 region); no per-process

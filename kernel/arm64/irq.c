@@ -13,15 +13,9 @@ void irq_handler(trap_frame_t *tf)
     if(id == 30) {
         timer_handle_irq();
         sched_tick();
-        if((timer_ticks() % 100) == 0) uart_puts(".");
     } else if(id == 1023) {
         return;
-    } else {
-        kprintf("\n[irq] unexpected INTID %u\n", id);
     }
-
     gic_eoi(iar);
-
-    /* Timer slice expired: switch from the saved exception frame. */
-    if(tf && sched_need_switch()) sched_schedule(tf);
+    if(id == 30 && tf && sched_need_switch()) sched_schedule(tf);
 }

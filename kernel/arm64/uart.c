@@ -26,6 +26,9 @@ void uart_init(void)
 
 #include "klog.h"
 
+static inline unsigned long irq_save(void){ unsigned long daif; __asm__ volatile("mrs %0, daif":"=r"(daif)); __asm__ volatile("msr daifset,#2":::"memory"); return daif; }
+static inline void irq_restore(unsigned long daif){ __asm__ volatile("msr daif,%0"::"r"(daif):"memory"); }
+
 void uart_putc_raw(char c)
 {
     while (UART_FR & FR_TXFF) { }
@@ -34,9 +37,11 @@ void uart_putc_raw(char c)
 
 void uart_putc(char c)
 {
+    unsigned long f = irq_save();
     klog_putc(c);
     if (c == '\n') uart_putc_raw('\r');
     uart_putc_raw(c);
+    irq_restore(f);
 }
 
 void uart_puts(const char *s)

@@ -19,7 +19,7 @@ void gic_init(void)
     for(int i=0;i<32;i++){ GICD_IPRIORITY[i]=0xA0A0A0A0u; GICD_ITARGETSR[i]=0x01010101u; }
     GICD_CTLR = 1;
     GICC_PMR = 0xFF;
-    GICC_CTLR = 1;
+    GICC_CTLR = 1; /* EOImode=0: EOIR drops+deactivates */
 }
 
 /* GICC is banked per CPU; secondary CPUs must enable their own interface. */

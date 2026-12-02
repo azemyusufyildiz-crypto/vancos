@@ -6,22 +6,22 @@
 
 VancOs is an **ARM-first operating system experiment** derived from the PDOS source tree.
 
-This GitHub repository is the **VancOs ARM** repo (active/default). The x64 and hybrid trees are kept as separate local trees/workspaces.
+This GitHub repository is the **VancOs ARM** repo (active/default, ARM-only). x64 yerel ağacı workspace'ten yedeklenip kaldırıldı; hybrid yerel ağaç varsa sadece **deneysel** yerel referanstır, GitHub ARM reposuna eklenmez.
 
 ## VancOs Variants (3 OS trees)
 
 | Variant | Path (local workspace) | Status | Purpose |
 |---|---|---|---|
 | **VancOs ARM** | `vancos-dev` | **Active** | ARM64 toolchain/userland + `bootaa64.efi`. This is the main development repo. |
-| **VancOs x64** | `../vancos-x64` | Split/experimental | x86_64 kernel, QEMU/OVMF compat, ucabi/bridge work, kept separate from ARM. |
-| **VancOs Hybrid** | `../vancos-hybrid` | Restored/experimental | Combined ARM+x64 tree (pre-split backup restored) for intentional hybrid work. |
+| **VancOs x64** | local backup removed | Yedeklenip silindi | Yerel `../vancos-x64` yedek alındıktan sonra silindi; GitHub ARM reposunda yok. |
+| **VancOs Hybrid** | `../vancos-hybrid` (local) | **Deneysel** | Birleştirilmiş ARM+x64 yerel ağaç; GitHub ARM reposuna eklenmez, sadece deneysel yerel çalışma için tutulabilir. |
 
 > Nothing was deleted without backup. Pre-split backup: `/data/data/com.termux/files/usr/tmp/opencode/vancos-dev-backup-before-x64-split-20261201-013008.tar.gz`.
 
 > **Honest status summary**
 > - **Active:** VancOs ARM (`bios`, `pcomm`, `uemacs`, `cc64`, `pdas`, `pdld`, SDK, `bootaa64.efi`).
-> - **Split out:** x64 kernel/compat/ucabi -> `../vancos-x64`.
-> - **Restored:** hybrid combined tree -> `../vancos-hybrid`.
+> - **x64 local:** yedek alındı ve workspace'ten silindi.
+> - **Hybrid local:** deneysel olarak yerelde tutulabilir; GitHub ARM reposuna dahil edilmez.
 > - It is not a production/daily-use OS.
 > - Real ARM hardware validation is limited; most checks are build/static/host tests.
 > - Gaps are not hidden; see [Known Limitations & Gaps](#known-limitations--gaps).
@@ -32,7 +32,6 @@ This GitHub repository is the **VancOs ARM** repo (active/default). The x64 and 
 
 - [What Is VancOs?](#what-is-vancos)
 - [Releases](#releases)
-- [Screenshot](#screenshot-qemu-x64)
 - [Architecture](#architecture)
 - [Memory Model and PDOS Heritage](#memory-model-and-pdos-heritage)
 - [Quick Start](#quick-start)
@@ -85,13 +84,13 @@ VancOs ARM is the only target in this repository.
 |---|---|---|---|
 | **VancOs ARM** | `./build.sh`<br>`./build.sh --target arm`<br>`./build-arm.sh` | **Active (default)** | `bios`, `pcomm`, `uemacs`, `cc64`, `pdas`, `pdld`, SDK `hello`, `bootaa64.efi`, rootfs |
 
-The previous hybrid/x64 target was split out to `../vancos-x64` before removal from this repo. Use that separate tree if you intentionally want to revisit x64 kernel/OVMF/ucabi work.
+This repo is ARM-only. x64 local tree was backed up and removed from workspace; hybrid local tree is experimental and not part of GitHub ARM repo.
 
 ---
 
 ## Screenshot
 
-No current ARM runtime screenshot is included in this repo. The previous QEMU x64 screenshot was moved with the split x64 tree (`../vancos-x64`).
+No current ARM64 QEMU screenshot is included yet; smoke test is text/serial based.
 
 ---
 
@@ -120,7 +119,7 @@ No current ARM runtime screenshot is included in this repo. The previous QEMU x6
 
 1. **Small, verifiable steps:** Targeted change + test.
 2. **ARM-first:** Default build and tests focus on ARM64.
-3. **No silent deletion:** x64/hybrid was backed up and split to `../vancos-x64`.
+3. **No silent deletion:** x64/hybrid yedeklendi; x64 yerel ağaç yedekten sonra silindi, hybrid yerel ağaç deneysel tutulabilir.
 4. **Honest boundaries:** ARM userland/toolchain is active; full ARM kernel/OS is still incomplete.
 
 ---
@@ -218,7 +217,7 @@ Useful for inspection:
 | `rootfs/` | Build outputs and test root |
 | `docs/assets/` | README images |
 
-Split-out (not in this repo): `../vancos-x64` contains the previous x64 kernel, x64 compat, QEMU/OVMF scripts, and ucabi bridge.
+Not in this ARM-only repo: x64 artifacts live only in backups/local experimental trees; do not re-add to GitHub ARM repo without explicit decision.
 
 ---
 
@@ -266,7 +265,7 @@ tree. It is **not** a full ARM64 kernel boot.
 - `cc64.c` is generated: large structural fixes may require upstream source.
 - ARM64: fixed frame assumptions, NaN float condition limits, no NEON/SIMD.
 - PE/DLL/callback execution on real Windows was not validated in this environment.
-- Old x64/Win64-specific cc64 test files were moved to `../vancos-x64/rootfs-cc64-x64-tests`.
+- Old x64/Win64-specific cc64 test files are kept in x64 backup/local experimental tree, not in this ARM-only repo.
 
 ---
 
@@ -310,8 +309,8 @@ This list is intentionally detailed.
 
 ### Split-out x64/hybrid
 
-- **x64 kernel, drivers, SMP, networking, ucabi bridge are not in this repo anymore.** They were intentionally split to `../vancos-x64` with backup.
-- If those areas are needed again, work in `../vancos-x64` as a separate OS/tree.
+- **x64 kernel, drivers, SMP, networking, ucabi bridge are not in this ARM-only repo.** x64 local tree was backed up and removed from workspace.
+- If those areas are needed again, restore from backup into a separate local tree; do not merge into this ARM-only GitHub repo.
 
 ---
 
@@ -324,7 +323,7 @@ This list is intentionally detailed.
 | **3** | **AArch64 boot smoke tests** | Add QEMU AArch64+OVMF smoke tests where available; skip with reason otherwise. | Real confidence beyond static checks. |
 | **4** | **QEMU validation of `kernel/arm64`** | The experimental kernel builds but has no runtime smoke result here. | Turns scaffolding into verified behavior. |
 
-**Recommendation:** Start with **#1 + #2**, then add **#3**, then **#4** on a host with `qemu-system-aarch64`. Do not pull x64/hybrid back into this repo; keep it separate.
+**Recommendation:** Start with **#1 + #2**, then add **#3**, then **#4** on a host with `qemu-system-aarch64`. Do not pull x64/hybrid back into this repo; keep them local/experimental only.
 
 ---
 ## Security / License Note

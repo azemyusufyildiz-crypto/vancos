@@ -18,7 +18,6 @@ void timer_init(unsigned int hz)
     g_interval = frq / hz;
     if(g_interval==0) g_interval=1;
     g_ticks=0;
-    gic_enable_int(30); /* physical timer PPI, INTID 30 on QEMU virt/GICv2 usually 30? We'll also enable 30 */
     gic_enable_int(30);
     write_cntp_tval(g_interval);
     write_cntp_ctl(1); /* ENABLE, unmask */

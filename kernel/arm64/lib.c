@@ -6,8 +6,8 @@ size_t kstrlen(const char *s){ size_t n=0; while(s[n]) n++; return n; }
 int kstrcmp(const char *a,const char *b){ while(*a&&*b){ if(*a!=*b) return (unsigned char)*a-(unsigned char)*b; a++; b++; } return (unsigned char)*a-(unsigned char)*b; }
 int kstrncmp(const char *a,const char *b,size_t n){ for(size_t i=0;i<n;i++){ if(a[i]!=b[i]||!a[i]||!b[i]) return (unsigned char)a[i]-(unsigned char)b[i]; } return 0; }
 int kstarts(const char *s,const char *p){ while(*p){ if(*s++!=*p++) return 0; } return 1; }
-void *kmemset(void *d,int c,size_t n){ unsigned char *p=d; for(size_t i=0;i<n;i++) p[i]=(unsigned char)c; return d; }
-void *kmemcpy(void *d,const void *s,size_t n){ unsigned char *p=d; const unsigned char *q=s; for(size_t i=0;i<n;i++) p[i]=q[i]; return d; }
+void *kmemset(void *d,int c,size_t n){ volatile unsigned char *p=(volatile unsigned char*)d; for(size_t i=0;i<n;i++) p[i]=(unsigned char)c; return d; }
+void *kmemcpy(void *d,const void *s,size_t n){ volatile unsigned char *p=(volatile unsigned char*)d; const volatile unsigned char *q=(const volatile unsigned char*)s; for(size_t i=0;i<n;i++) p[i]=q[i]; return d; }
 char *kstrcpy(char *d, const char *s){ char *r=d; while((*d++=*s++) != 0) {} return r; }
 
 void kputhex64(unsigned long v)
@@ -41,6 +41,7 @@ void kprintf(const char *fmt, ...)
         fmt++;
         if(*fmt=='s'){ const char *s=va_arg(ap,const char*); uart_puts(s?s:"(null)"); }
         else if(*fmt=='c'){ uart_putc((char)va_arg(ap,int)); }
+        else if(*fmt=='u'){ putdec_unsigned((unsigned long)va_arg(ap,unsigned int)); }
         else if(*fmt=='d'){ putdec_signed(va_arg(ap,int)); }
         else if(*fmt=='l' && fmt[1]=='u'){ fmt++; putdec_unsigned(va_arg(ap,unsigned long)); }
         else if(*fmt=='l' && fmt[1]=='d'){ fmt++; putdec_signed(va_arg(ap,long)); }

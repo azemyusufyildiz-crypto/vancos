@@ -29,13 +29,19 @@ static const char *vec_name(unsigned long t)
 static void dump_exception(unsigned long type, trap_frame_t *tf)
 {
     unsigned long ec = (tf->esr >> 26) & 0x3f;
+    /* ESR/FAR are only meaningful for synchronous exceptions. */
+    int sync = (type == 0 || type == 4 || type == 8 || type == 12);
     uart_puts("\n*** EXCEPTION ***\n");
     uart_puts("type: "); uart_puts(vec_name(type)); uart_puts("\n");
     uart_puts("ELR:  "); puthex(tf->elr); uart_puts("\n");
     uart_puts("SPSR: "); puthex(tf->spsr); uart_puts("\n");
-    uart_puts("ESR:  "); puthex(tf->esr); uart_puts("\n");
-    uart_puts("EC:   "); puthex(ec); uart_puts("\n");
-    uart_puts("FAR:  "); puthex(tf->far); uart_puts("\n");
+    if(sync) {
+        uart_puts("ESR:  "); puthex(tf->esr); uart_puts("\n");
+        uart_puts("EC:   "); puthex(ec); uart_puts("\n");
+        uart_puts("FAR:  "); puthex(tf->far); uart_puts("\n");
+    } else {
+        uart_puts("ESR/FAR: (not valid for async exception)\n");
+    }
     uart_puts("x30:  "); puthex(tf->x[30]); uart_puts("\n");
     uart_puts("SP0:  "); puthex(tf->sp_el0); uart_puts("\n");
     uart_puts("System halted.\n");

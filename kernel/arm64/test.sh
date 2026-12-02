@@ -25,8 +25,8 @@ if [ -n "${VANCOS_QEMU_EXTRA:-}" ]; then
 fi
 
 echo "== ARM64 kernel smoke test =="
-( printf 'help\nver\ncpuinfo\nsmpinfo\nmeminfo\nmmu\nvirtio\npwd\nls\nps\npmm\nheap\nspawnuser\nspawn\nsyscall\ngpuinfo\nwm new demo\nwm list\nrng\nnetinfo\nfssave\nfsload\npoweroff\n'; sleep 10 ) | \
-  timeout 30 "$QEMU" -machine virt -cpu cortex-a57 -m 256M -nographic -kernel "$K" "${EXTRA[@]}" -serial mon:stdio > "$OUT" 2>&1 || true
+( printf 'help\nver\ncpuinfo\nsmpinfo\nmeminfo\nmmu\nvirtio\npwd\nls\nps\npmm\nheap\nspawnuser\nspawn\nsyscall\ngpuinfo\nwm new demo\nwm list\nrng\nnetinfo\nvdinfo\nfssave\nfsload\npoweroff\n'; sleep 12 ) | \
+  timeout 30 "$QEMU" -machine virt -cpu cortex-a57 -m 256M -nographic -no-reboot -kernel "$K" "${EXTRA[@]}" -serial mon:stdio > "$OUT" 2>&1 || true
 
 for needle in "VancOs ARM64 kernel" "vancos-arm64#" "Commands:" "MMU (EL1)" "PMM arena" "Virtio-MMIO scan" "PL011"; do
     if grep -q "$needle" "$OUT"; then

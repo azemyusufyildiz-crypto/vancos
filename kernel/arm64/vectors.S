@@ -88,7 +88,7 @@ sched_resume:
     eret
 .endm
 
-.macro VEC_IRQ label
+.macro VEC_IRQ label, type
 .balign 128
 \label:
     SAVE_REGS
@@ -101,20 +101,20 @@ sched_resume:
 .balign 2048
 vectors:
     VEC_EXC vec_sp0_sync, 0
-    VEC_EXC vec_sp0_irq,  1
-    VEC_EXC vec_sp0_fiq,  2
+    VEC_IRQ vec_sp0_irq,  1
+    VEC_IRQ vec_sp0_fiq,  2
     VEC_EXC vec_sp0_serr, 3
     VEC_EXC vec_spx_sync, 4
-    VEC_IRQ vec_spx_irq
-    VEC_EXC vec_spx_fiq,  6
+    VEC_IRQ vec_spx_irq,  5
+    VEC_IRQ vec_spx_fiq,  6
     VEC_EXC vec_spx_serr, 7
     VEC_EXC vec_a64_sync, 8
-    VEC_IRQ vec_a64_irq
-    VEC_EXC vec_a64_fiq,  10
+    VEC_IRQ vec_a64_irq,  9
+    VEC_IRQ vec_a64_fiq,  10
     VEC_EXC vec_a64_serr, 11
     VEC_EXC vec_a32_sync, 12
-    VEC_EXC vec_a32_irq,  13
-    VEC_EXC vec_a32_fiq,  14
+    VEC_IRQ vec_a32_irq,  13
+    VEC_IRQ vec_a32_fiq,  14
     VEC_EXC vec_a32_serr, 15
 
 vector_table_install:

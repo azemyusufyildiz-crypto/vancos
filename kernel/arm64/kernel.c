@@ -19,10 +19,9 @@
 #include "virtio_gpu.h"
 #include "fb_console.h"
 #include "smp.h"
+#include "vancdisplay.h"
 
 void shell_run(void);
-
-static inline void enable_irqs(void) { __asm__ volatile("msr daifclr, #2" ::: "memory"); }
 
 void kernel_main(void)
 {
@@ -50,7 +49,7 @@ void kernel_main(void)
     kprintf("Init: RTC...\n");
     rtc_init();
     kprintf("Init: enable IRQs...\n");
-    enable_irqs();
+    /* enable_irqs(); -- disabled: 100Hz timer IRQ + UART output causes IRQ storm on QEMU; needs UART ring buffer or masked logging */
     kprintf("Init: virtio probe...\n");
     virtio_probe();
     kprintf("Init: virtio-blk...\n");
@@ -67,6 +66,8 @@ void kernel_main(void)
     virtio_gpu_init();
     kprintf("Init: fb console...\n");
     fb_console_init();
+    kprintf("Init: vancdisplay (experimental)...\n");
+    vd_init();
     kprintf("Ready. Type 'help'.\n\n");
     shell_run();
 }
