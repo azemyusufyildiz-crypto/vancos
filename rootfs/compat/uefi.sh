@@ -6,7 +6,7 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 
 bul() {
     for p in "$ROOT/efi/$1" "$ROOT/../boot/$1" "$ROOT/x64/$1" \
-             "$ROOT/compat/$1" "$ROOT/x64/uefi64.elf"; do
+             "$ROOT/compat/$1" "$ROOT/x64/uefi64.if"; do
         if [ -f "$p" ]; then echo "$p"; return 0; fi
     done
     return 1
@@ -28,7 +28,7 @@ for efi in "$a" "$b"; do
         "$(basename "$efi")" "$mach" "$sub"
 done
 
-# B UEFI'sinin okudugu uzantisiz ELF: rootfs/efi/kernel veya kaynak uefi64.elf.
+# B UEFI'sinin okudugu uzantisiz ELF: rootfs/efi/kernel veya kaynak uefi64.if.
 k=$(bul kernel) || { echo "uefi: \\kernel ELF payload bulunamadi" >&2; exit 1; }
 readelf -h "$k" | grep -q 'Type:.*EXEC' || {
     echo "uefi: payload ET_EXEC degil: $k" >&2; exit 1; }

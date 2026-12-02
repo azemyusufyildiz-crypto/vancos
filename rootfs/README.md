@@ -10,7 +10,7 @@ rootfs/
 ├── efi/
 │   ├── bootaa64.efi  # ikiz A UEFI kopyası
 │   ├── bootx64.efi   # ikiz B UEFI (x86_64 PE32+ ELF yükleyici)
-│   └── kernel        # B'nin uzantısız ELF payload'u (uefi64.elf kopyası)
+│   └── kernel        # B'nin uzantısız ELF payload'u (uefi64.if kopyası)
 ├── dos/
 │   ├── pcomm   # komut işlemcisi
 │   ├── uemacs  # editör

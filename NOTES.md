@@ -179,7 +179,7 @@ Mimari ayrıntıları `kernel/README.md`, tek komutluk derleme `kernel/build.sh`
   girişi `kernel/x64/bootx64.efi` (PE32+, Machine=0x8664, Subsystem=10).
   Artık PE iskeleti değil: ESP'den uzantısız `\kernel` ELF'ini okuyup
   PT_LOAD + bss yükler, ExitBootServices sonrası entry'a dallar.
-  Ayrıca ARM host'ta çapraz derlenen `kernel/x64/kernel.elf` var; PVH ile
+  Ayrıca ARM host'ta çapraz derlenen `kernel/x64/kernel.if` var; PVH ile
   long mode'a geçip **iki** gömülü ELF64'ü ring3'te çalıştırıyor
   (`write`/`exit`), PIT ile round-robin zamanlayıcı yapıyor.
 - **ARM üzerinde x64 derleyici:** `kernel/x64-compiler/x64cc` → uzantısız

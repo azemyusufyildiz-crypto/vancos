@@ -2,7 +2,7 @@
 
 [English](README.md) | [Türkçe](README.tr.md)
 
-QEMU `virt` için deneysel AArch64 kernel ağacı. Build hedefi: uzantısız
+QEMU `virt` için deneysel AArch64 kernel ağacı. Build hedefi: .if uzantılı
 ELF64, giriş `0x40080000`.
 
 ## Durum (dürüst)

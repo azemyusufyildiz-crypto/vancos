@@ -15,7 +15,7 @@ fi
 ../x64/mkdisk.sh >/dev/null
 
 out=$(timeout 20 qemu-system-x86_64 \
-      -kernel ../x64/kernel.elf -m 128 -nographic -no-reboot \
+      -kernel ../x64/kernel.if -m 128 -nographic -no-reboot \
       -drive file=../x64/disk.img,format=raw,if=ide,index=0 2>&1 || true)
 
 check() {

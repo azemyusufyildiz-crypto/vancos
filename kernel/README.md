@@ -7,7 +7,7 @@ iki çekirdek; aralarında QEMU tabanlı tek bir uyumluluk köprüsü. B, ARM
 ```
    A: ARM64 native              B: x86_64
    rootfs/bios                  kernel/vancos-x64.vhd (VancOs)
-   dos/pcomm, uemacs, cc64      kernel/x64/kernel.elf (çapraz derleme)
+   dos/pcomm, uemacs, cc64      kernel/x64/kernel.if (çapraz derleme)
    bootaa64.efi                 bootx64.efi
         |                            |
         +-------- QEMU köprüsü -------+
@@ -32,7 +32,7 @@ süreç/dosya düzeyindedir; paylaşılan syscall ABI yoktur.
 
 - **Çalışan sistem:** `kernel/vancos-x64.vhd` (orijinal x64 VancOs dağıtımı).
   QEMU system-mode ile boot olur ve `pcomm` kabuğuna düşer.
-- **Kendi çapraz derlenmiş ELF'imiz:** `kernel/x64/kernel.elf` — ARM host'ta
+- **Kendi çapraz derlenmiş ELF'imiz:** `kernel/x64/kernel.if` — ARM host'ta
   `clang --target=x86_64-none-elf` ile üretilir. Multiboot2 başlığı + PVH
   notu taşır; QEMU `-kernel` ile yüklenir. `pvh32.S` GDT → 4KB kimlik eşlemesi
   → PAE + `EFER.LME` (bit 8) + `CR0.PG` → 64-bit CS sırasını izler; serial
@@ -67,7 +67,7 @@ süreç/dosya düzeyindedir; paylaşılan syscall ABI yoktur.
   frame'leri gerçek syscall'lere çevirir; `pcomm bridge` testi çalıştırır.
   x64 çekirdeği `UC_SYS_*` sabitlerini doğrudan kullanır.
 - UEFI: `kernel/x64/bootx64.efi` → PE32+ x86_64, `Machine=0x8664`, `Subsystem=10`.
-  B tarafı ESP'den uzantısız `kernel` ELF'ini (`uefi64.elf`) yükleyip
+  B tarafı ESP'den `.if` uzantılı `kernel` ELF'ini (`uefi64.if`) yükleyip
   çalıştırıyor; A tarafı `boot/bootaa64.efi` aynı kaynak kodu `bios` ELF'iyle
   kullanıyor (`boot/test.sh` iki host testiyle doğrulanır; donanım testi yok).
 
@@ -106,7 +106,7 @@ rootfs/test.sh         # ARM64 uygulamaları + köprü komutları
 ## Dürüst sınırlar
 
 - x64 donanımda değil, **QEMU'da sanallaştırılmış** çalışır.
-- Kendi x64 `kernel.elf`'imiz long mode'a geçip ring3'te süreçleri çalıştırır;
+- Kendi x64 `kernel.if`'imiz long mode'a geçip ring3'te süreçleri çalıştırır;
   PIT ile preemptive round-robin, süreç başına `CR3`, `getpid`/`gettick`/`brk`,
   `fork`/`exec`/`wait`, RAM fs ve FAT16 disk (`open`/`read`/`write`/
   `close`/`lseek`, `exec` disk fallback), PIE ASLR ve #PF izolasyon testi var.

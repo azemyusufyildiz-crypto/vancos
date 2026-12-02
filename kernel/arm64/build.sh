@@ -2,7 +2,7 @@
 set -e
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 D="$ROOT/kernel/arm64"
-OUT="$D/kernel.elf"
+OUT="$D/kernel.if"
 CC=${CC:-clang}
 LD=${LD:-ld.lld}
 

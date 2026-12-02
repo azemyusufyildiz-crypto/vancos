@@ -7,7 +7,7 @@ kernel/x64/usertcp
 kernel/x64/userprog
 kernel/x64/userprog2
 kernel/x64/userbad
-kernel/x64/kernel.elf
+kernel/x64/kernel.if
 kernel/x64/disk.img
 kernel/x64/diskmsg.txt
 kernel/x64/hello64
@@ -42,4 +42,4 @@ compat/ucabi_check.o
 
 # arm64 kernel artifacts
 kernel/arm64/*.o
-kernel/arm64/kernel.elf
+kernel/arm64/kernel.if

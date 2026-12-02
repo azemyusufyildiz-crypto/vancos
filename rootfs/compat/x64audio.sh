@@ -2,8 +2,8 @@
 # SB16 DSP + ISA DMA5 16-bit PCM dogrulama (QEMU wav kaydi).
 set -e
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-KERNEL="$ROOT/x64/kernel.elf"
-[ -f "$KERNEL" ] || { echo "x64audio: kernel.elf yok (once build.sh)" >&2; exit 1; }
+KERNEL="$ROOT/x64/kernel.if"
+[ -f "$KERNEL" ] || { echo "x64audio: kernel.if yok (once build.sh)" >&2; exit 1; }
 command -v qemu-system-x86_64 >/dev/null 2>&1 || {
     echo "x64audio: qemu-system-x86_64 yok" >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || {

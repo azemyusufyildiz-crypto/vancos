@@ -3,7 +3,7 @@
 # Optional: VANCOS_QEMU_EXTRA="-device virtio-gpu-device -device virtio-rng-device ..."
 set -e
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-K="$ROOT/kernel/arm64/kernel.elf"
+K="$ROOT/kernel/arm64/kernel.if"
 QEMU="${QEMU:-qemu-system-aarch64}"
 
 if ! command -v "$QEMU" >/dev/null 2>&1; then

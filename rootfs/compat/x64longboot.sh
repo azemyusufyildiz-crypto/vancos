@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 
-out=$(timeout 12 qemu-system-x86_64 -kernel ../x64/kernel.elf -m 128 \
+out=$(timeout 12 qemu-system-x86_64 -kernel ../x64/kernel.if -m 128 \
       -nographic -no-reboot 2>&1 || true)
 
 if ! printf '%s\n' "$out" | grep -q 'VancOs x64 kernel: boot OK'; then
@@ -137,7 +137,7 @@ done
 
 # QEMU interrupt log'unda long-mode CR3 degerleri iki farkli olmali.
 qlog=$(mktemp)
-timeout 6 qemu-system-x86_64 -kernel ../x64/kernel.elf -m 128 \
+timeout 6 qemu-system-x86_64 -kernel ../x64/kernel.if -m 128 \
     -nographic -no-reboot -d int -D "$qlog" >/dev/null 2>&1 || true
 ncr3=$(grep 'CR0=80000011' "$qlog" | grep -o 'CR3=[0-9a-f]\{16\}' | sort -u | wc -l)
 rm -f "$qlog"

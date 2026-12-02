@@ -105,7 +105,7 @@ for tool in pdas pdld; do
 done
 [ -f "$ROOT/boot/bootaa64.efi" ] && cp "$ROOT/boot/bootaa64.efi" "$ROOT/rootfs/bootaa64.efi"
 [ -f "$ROOT/boot/bootaa64.efi" ] && cp "$ROOT/boot/bootaa64.efi" "$ROOT/rootfs/efi/bootaa64.efi"
-[ -f "$ROOT/kernel/arm64/kernel.elf" ] && cp "$ROOT/kernel/arm64/kernel.elf" "$ROOT/rootfs/efi/kernel"
+[ -f "$ROOT/kernel/arm64/kernel.if" ] && cp "$ROOT/kernel/arm64/kernel.if" "$ROOT/rootfs/efi/kernel"
 
 if [ "$TARGET" = "hybrid" ]; then
     echo "== HATA: hybrid kodu bu depodan ayrildi. =="
@@ -114,8 +114,8 @@ if [ "$TARGET" = "hybrid" ]; then
     exit 1
 else
     echo "== 11/12 ARM hedef dogrulama =="
-    if [ -f "$ROOT/kernel/arm64/kernel.elf" ]; then
-        llvm-readelf -h "$ROOT/kernel/arm64/kernel.elf" | grep -E 'Machine:|Entry point address:' || true
+    if [ -f "$ROOT/kernel/arm64/kernel.if" ]; then
+        llvm-readelf -h "$ROOT/kernel/arm64/kernel.if" | grep -E 'Machine:|Entry point address:' || true
     fi
-    echo "Bitti: ARM hedef (ARM64 araclar + bootaa64.efi + kernel.elf), rootfs"
+    echo "Bitti: ARM hedef (ARM64 araclar + bootaa64.efi + kernel.if), rootfs"
 fi

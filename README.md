@@ -114,7 +114,7 @@ Useful for inspection:
 ```
 
 - **Historical two-target philosophy:** ARM-only or ARM+x64 Hybrid. This repo is ARM-only.
-- **Extensionless ELF64:** VancOs executables are extensionless ELF64; Windows PE output is a separate `cc64 -exe` target.
+- **`.if` ELF64:** VancOs executables are `.if` ELF64 binary format; files use `.if` extension. Windows PE output is a separate `cc64 -exe` target.
 - **Learning-focused:** Small working pieces and test scripts instead of big claims.
 - **Honest documentation:** When something is said to work, the environment where it was validated is stated.
 
@@ -123,7 +123,7 @@ Useful for inspection:
 | Area | PDOS | VancOs |
 |---|---|---|
 | Target | Classic single-target distribution approach | Historically two targets; this repo is ARM-only |
-| Executable format | Classic `.exe`-focused usage | Extensionless ELF64; cc64 has a separate PE target |
+| Executable format | Classic `.exe`-focused usage | `.if` ELF64; cc64 has a separate PE target |
 | ARM64 side | - | Native build on Termux/aarch64 with `clang`/`ld` |
 | x64 side | - | Not in this ARM-only repo; local backup/experimental trees only |
 | Documentation | - | Honest status, limits, and test scope are explicit |
@@ -148,7 +148,7 @@ Useful for inspection:
 | `pcomm` | `generic/` / `rootfs/dos/` | Command processor |
 | `cc64` | `cc64/` / `rootfs/dos/` | C compiler |
 | `pdas` / `pdld` | `pdas/`, `pdld/`, `rootfs/dos/` | Assembler/linker |
-| `kernel.elf` | `kernel/arm64/` | Experimental ARM64 kernel ELF64 |
+| `kernel.if` | `kernel/arm64/` | Experimental ARM64 kernel ELF64 |
 | `rootfs/` | repo root | Build output / test working area |
 
 ---

@@ -114,7 +114,7 @@ ARM tarafı için tipik araçlar:
 ```
 
 - **İki hedef felsefesi (tarihsel):** ARM-only veya ARM+x64 Hybrid. Bu repo ARM-only’dir.
-- **Uzantısız ELF64:** VancOs çalıştırılabilirleri uzantısız ELF64; Windows PE çıktısı ayrı `cc64 -exe` hedefidir.
+- **`.if` uzantılı ELF64:** VancOs çalıştırılabilirleri `.if` uzantılı ELF64 binary formatı; dosyalar `.if` uzantısı kullanır. Windows PE çıktısı ayrı `cc64 -exe` hedefidir.
 - **Öğrenme odaklı:** Büyük iddialar yerine küçük çalışan parçalar ve test betikleri.
 - **Dürüst dokümantasyon:** “Çalışıyor” denilen şeyin hangi ortamda doğrulandığı yazılır.
 
@@ -123,7 +123,7 @@ ARM tarafı için tipik araçlar:
 | Alan | PDOS | VancOs |
 |---|---|---|
 | Hedef | Klasik tek hedefli dağıtım yaklaşımı | Tarihsel olarak iki hedef; bu repo ARM-only |
-| Çalıştırılabilir format | Klasik `.exe` odaklı kullanım | Uzantısız ELF64; cc64 ayrı PE hedefi |
+| Çalıştırılabilir format | Klasik `.exe` odaklı kullanım | `.if` uzantılı ELF64; cc64 ayrı PE hedefi |
 | ARM64 tarafı | - | Termux/aarch64 üzerinde `clang`/`ld` ile native build |
 | x64 tarafı | - | Bu ARM-only repoda yok; yerel yedek/deneysel ağaçlarda |
 | Dokümantasyon | - | Dürüst durum, sınırlar ve test kapsamı açık yazılır |
@@ -148,7 +148,7 @@ ARM tarafı için tipik araçlar:
 | `pcomm` | `generic/` / `rootfs/dos/` | Komut işlemci |
 | `cc64` | `cc64/` / `rootfs/dos/` | C derleyicisi |
 | `pdas` / `pdld` | `pdas/`, `pdld/`, `rootfs/dos/` | Assembler/linker |
-| `kernel.elf` | `kernel/arm64/` | Deneysel ARM64 kernel ELF64 |
+| `kernel.if` | `kernel/arm64/` | Deneysel ARM64 kernel ELF64 |
 | `rootfs/` | repo kökü | Build çıktısı / test çalışma alanı |
 
 ---

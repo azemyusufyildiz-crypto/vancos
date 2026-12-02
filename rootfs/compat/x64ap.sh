@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")"
 
-out=$(timeout 15 qemu-system-x86_64 -kernel ../x64/kernel.elf -m 128 -smp 2 \
+out=$(timeout 15 qemu-system-x86_64 -kernel ../x64/kernel.if -m 128 -smp 2 \
       -nographic -no-reboot 2>&1 || true)
 
 check()

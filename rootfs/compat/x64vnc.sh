@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 
 QEMU=$(command -v qemu-system-x86_64 || true)
 [ -n "$QEMU" ] || { echo "x64vnc: qemu-system-x86_64 yok" >&2; exit 1; }
-[ -f ../x64/kernel.elf ] || { echo "x64vnc: once build.sh" >&2; exit 1; }
+[ -f ../x64/kernel.if ] || { echo "x64vnc: once build.sh" >&2; exit 1; }
 
 PORT=${VNC_PORT:-5901}
 python3 - "$PORT" <<'PY'
@@ -51,7 +51,7 @@ U00E7 0x35
 U00C7 0x35
 EOF
 
-"$QEMU" -kernel ../x64/kernel.elf -m 128 \
+"$QEMU" -kernel ../x64/kernel.if -m 128 \
     -drive file="$T/disk.img",format=raw,if=ide,index=0 \
     -vnc 127.0.0.1:$((PORT - 5900)),websocket=on -k "$T/tr-unicode" \
     -monitor unix:$T/mon.sock,server,nowait > "$T/qemu.log" 2>&1 &

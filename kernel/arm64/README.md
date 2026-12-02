@@ -1,6 +1,6 @@
 # VancOs ARM64 Kernel (`kernel/arm64`)
 
-Experimental AArch64 kernel tree for QEMU `virt`. Build target: extensionless
+Experimental AArch64 kernel tree for QEMU `virt`. Build target: .if
 ELF64, entry `0x40080000`.
 
 [English](README.md) | [Türkçe](README.tr.md)

@@ -5,9 +5,9 @@ set -e
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 
 EFI="$ROOT/x64/bootx64.efi"
-PAYLOAD="$ROOT/x64/kernel.elf"
+PAYLOAD="$ROOT/x64/kernel.if"
 [ -f "$EFI" ] && [ -f "$PAYLOAD" ] || {
-    echo "ovmfvnc: bootx64.efi veya kernel.elf yok (once build.sh)" >&2
+    echo "ovmfvnc: bootx64.efi veya kernel.if yok (once build.sh)" >&2
     exit 1
 }
 

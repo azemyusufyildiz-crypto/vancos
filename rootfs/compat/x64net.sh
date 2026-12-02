@@ -2,8 +2,8 @@
 # PCI + NE2000 ISA + ARP + IPv4 + UDP dogrulama (QEMU user-mode ag).
 set -e
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-KERNEL="$ROOT/x64/kernel.elf"
-[ -f "$KERNEL" ] || { echo "x64net: kernel.elf yok (once build.sh)" >&2; exit 1; }
+KERNEL="$ROOT/x64/kernel.if"
+[ -f "$KERNEL" ] || { echo "x64net: kernel.if yok (once build.sh)" >&2; exit 1; }
 command -v qemu-system-x86_64 >/dev/null 2>&1 || {
     echo "x64net: qemu-system-x86_64 yok" >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || {
