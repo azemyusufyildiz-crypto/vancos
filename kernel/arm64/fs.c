@@ -124,8 +124,10 @@ int fs_write(const char *path, const char *data, size_t len, int append)
         char *buf = (char*)kmalloc(ncap);
         if(!buf) return -3;
         if(append && n->data && n->size) kmemcpy(buf, n->data, n->size);
+        char *old = n->data;
         n->data = buf;
         n->cap = ncap;
+        if(old) kfree(old);
     } else if(!append) {
         n->size = 0;
     }
@@ -154,6 +156,8 @@ int fs_rm(const char *path)
     if(c->type==FS_DIR && c->child) return -3; /* non-empty */
     if(prev) prev->next = c->next; else p->child = c->next;
     if(cwd==c) cwd=root;
+    if(c->data) kfree(c->data);
+    kfree(c);
     return 0;
 }
 
