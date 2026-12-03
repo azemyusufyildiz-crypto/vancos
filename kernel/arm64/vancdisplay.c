@@ -122,10 +122,16 @@ void vd_compose_all(void)
     for(int i=0;i<VD_MAX_SURFACES;i++) {
         vd_surface_t *s=&surfaces[i]; if(!s->used || !s->visible) continue;
         int32_t x=s->x, y=s->y;
-        uint32_t w=s->w, h=s->h;
-        if(x < 0) { w = (uint32_t)((int32_t)w + x); x=0; }
-        if(y < 0) { h = (uint32_t)((int32_t)h + y); y=0; }
-        virtio_gpu_fill_rect((unsigned)x,(unsigned)y,w,h,s->color);
+        int32_t w=(int32_t)s->w, h=(int32_t)s->h;
+        int32_t fbw=(int32_t)virtio_gpu_fb_w(), fbh=(int32_t)virtio_gpu_fb_h();
+        if(w <= 0 || h <= 0) { s->dirty=0; continue; }
+        if(x < 0) { w += x; x = 0; }
+        if(y < 0) { h += y; y = 0; }
+        if(x >= fbw || y >= fbh) { s->dirty=0; continue; }
+        if(x + w > fbw) w = fbw - x;
+        if(y + h > fbh) h = fbh - y;
+        if(w <= 0 || h <= 0) { s->dirty=0; continue; }
+        virtio_gpu_fill_rect((unsigned)x,(unsigned)y,(uint32_t)w,(uint32_t)h,s->color);
         s->dirty = 0;
     }
     virtio_gpu_flush();

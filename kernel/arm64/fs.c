@@ -39,10 +39,15 @@ static int child_add(fs_node_t *dir, fs_node_t *n)
 static int split_path(const char *path, char parts[][32], int maxp)
 {
     int n=0;
+    if(!path) return -1;
     while(*path=='/') path++;
-    while(*path && n<maxp) {
+    while(*path) {
+        if(n >= maxp) return -1; /* too many components */
         int i=0;
-        while(*path && *path!='/' && i<31) parts[n][i++]=*path++;
+        while(*path && *path!='/') {
+            if(i >= 31) return -1; /* component too long */
+            parts[n][i++] = *path++;
+        }
         parts[n][i]=0;
         if(i>0) n++;
         while(*path=='/') path++;
@@ -73,6 +78,7 @@ fs_node_t *fs_resolve(const char *path)
     if(kstrcmp(path, "/")==0) return root;
     char parts[16][32];
     int n = split_path(path, parts, 16);
+    if(n < 0) return 0;
     fs_node_t *cur = (path[0]=='/') ? root : cwd;
     for(int i=0;i<n;i++) {
         if(kstrcmp(parts[i], ".")==0) continue;
@@ -116,18 +122,24 @@ int fs_write(const char *path, const char *data, size_t len, int append)
     }
     fs_node_t *n = fs_resolve(path);
     if(!n || n->type!=FS_FILE) return -1;
-    size_t old = append ? n->size : 0;
-    size_t need = old + len + 1;
+    size_t oldsz = append ? (size_t)n->size : 0;
+    size_t need;
+    if(__builtin_add_overflow(oldsz, len, &need) || __builtin_add_overflow(need, 1, &need)) return -4;
+    if(need > (size_t)(16 * 1024 * 1024)) return -4; /* simple RAMFS cap */
     if(need > n->cap) {
         size_t ncap = n->cap ? n->cap * 2 : 64;
-        while(ncap < need) ncap *= 2;
+        while(ncap < need) {
+            size_t next;
+            if(__builtin_add_overflow(ncap, ncap, &next)) { ncap = need; break; }
+            ncap = next;
+        }
         char *buf = (char*)kmalloc(ncap);
         if(!buf) return -3;
         if(append && n->data && n->size) kmemcpy(buf, n->data, n->size);
-        char *old = n->data;
+        char *oldbuf = n->data;
         n->data = buf;
         n->cap = ncap;
-        if(old) kfree(old);
+        if(oldbuf) kfree(oldbuf);
     } else if(!append) {
         n->size = 0;
     }

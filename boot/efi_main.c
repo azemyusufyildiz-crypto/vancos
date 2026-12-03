@@ -571,27 +571,22 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st)
     file->Close(file);
     boot_free(filedata);
 
-    /* MapKey'i al, sonra boot servislerini birak. */
-    rc = bs->GetMemoryMap(&mapsz, 0, &mapkey, &desc, &ver);
-    if (rc != EFI_BUFFER_TOO_SMALL || mapsz == 0)
+    /* ExitBootServices can fail if map key changed; retry with fresh map. */
     {
-        return EFI_LOAD_ERROR;
-    }
-    mapsz += 4096;
-    if (bs->AllocatePool(1U, mapsz, (void **)&filedata) != EFI_SUCCESS)
-    {
-        return EFI_LOAD_ERROR;
-    }
-    rc = bs->GetMemoryMap(&mapsz, filedata, &mapkey, &desc, &ver);
-    if (rc != EFI_SUCCESS)
-    {
-        bs->FreePool(filedata);
-        return EFI_LOAD_ERROR;
-    }
-    if (bs->ExitBootServices(image_handle, mapkey) != EFI_SUCCESS)
-    {
-        bs->FreePool(filedata);
-        return EFI_LOAD_ERROR;
+        int tries;
+        for(tries = 0; tries < 5; tries++) {
+            mapsz = 0; mapkey = 0; desc = 0; ver = 0;
+            rc = bs->GetMemoryMap(&mapsz, 0, &mapkey, &desc, &ver);
+            if (rc != EFI_BUFFER_TOO_SMALL || mapsz == 0) return EFI_LOAD_ERROR;
+            mapsz += 4096 * 2;
+            if (bs->AllocatePool(1U, mapsz, (void **)&filedata) != EFI_SUCCESS) return EFI_LOAD_ERROR;
+            rc = bs->GetMemoryMap(&mapsz, filedata, &mapkey, &desc, &ver);
+            if (rc != EFI_SUCCESS) { bs->FreePool(filedata); return EFI_LOAD_ERROR; }
+            rc = bs->ExitBootServices(image_handle, mapkey);
+            if (rc == EFI_SUCCESS) { filedata = 0; break; }
+            bs->FreePool(filedata); filedata = 0;
+        }
+        if (tries >= 5) return EFI_LOAD_ERROR;
     }
 
 #if UCA_BOOT_FIXED_VADDR != 0

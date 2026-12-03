@@ -117,8 +117,8 @@ static int spawn_user_common(const char *name, unsigned long entry, const void *
     t->user_stack_pa = stack_pa;
     for(int i=0;i<23 && name[i];i++) t->name[i] = name[i];
 
-    /* Per-process AS: ASID=t->id+1, user VA fixed at base. */
-    if(mmu_as_create(&t->as, (unsigned int)(t->id + 1)) != 0) {
+    /* Per-process AS: allocate ASID from bitmap. */
+    if(mmu_as_create(&t->as, 0) != 0) {
         kfree(stack); pmm_free_page(code_pa); pmm_free_page(stack_pa);
         kmemset(t, 0, sizeof(*t)); t->state = TASK_UNUSED; return -3;
     }
@@ -166,15 +166,10 @@ int sched_spawn_user_elf(const char *name, unsigned long entry, void *user_stack
     mmu_as_t *cur = mmu_current_as();
     unsigned int load_asid = cur->asid;
     t->as = *cur;
-    t->as.asid = (unsigned int)(t->id + 1); /* stable per-task ASID */
+    /* Keep load ASID for now; mark ownership moved. */
     kmemset(cur, 0, sizeof(*cur));
     cur->active = 0;
-    /* Flush stale TLB entries from temporary load ASID. */
-    {
-        unsigned long v = ((unsigned long)load_asid) << 48;
-        __asm__ volatile("tlbi aside1is, %0" :: "r"(v) : "memory");
-        __asm__ volatile("dsb ish\n\tisb" ::: "memory");
-    }
+    (void)load_asid;
     t->user_code_pa = 0; /* pages tracked in t->as.l3 and freed by mmu_as_destroy */
     t->user_stack_pa = user_stack_pa;
     for(int i=0;i<23 && name[i];i++) t->name[i] = name[i];
@@ -392,8 +387,8 @@ void cmd_spawn_demo(void)
 void cmd_spawn_user(void)
 {
     int id = sched_spawn_user("el0-demo");
-    kprintf(id < 0 ? "user spawn: failed\n" : "spawned EL0 task %d @ VA %lx (ASID %d)\n",
-            id, MMU_USER_VA_BASE, id < 0 ? 0 : id + 1);
+    if(id < 0) kprintf("user spawn: failed\n");
+    else kprintf("spawned EL0 task %d @ VA %lx (ASID %u)\n", id, MMU_USER_VA_BASE, tasks[id].as.asid);
 }
 
 void cmd_sleep(const char *arg)
