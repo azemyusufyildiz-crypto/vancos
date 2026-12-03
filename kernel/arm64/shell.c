@@ -46,6 +46,7 @@ void cmd_mmutest(void);
 void cmd_mmaptest(void);
 void cmd_elftest(void);
 void cmd_fdt(void);
+int smp_tlb_shootdown_all(void);
 void cmd_blkread(const char *args);
 void cmd_rng(void);
 void cmd_netinfo(void);
@@ -110,6 +111,7 @@ static void cmd_help(void)
     kprintf("  mmaptest     - brk/mmap/munmap reclaim test\n");
     kprintf("  elftest      - failed ELF load rollback test\n");
     kprintf("  fdt          - boot DTB / memory map\n");
+    kprintf("  tlbshoot     - SGI TLB shootdown ack test\n");
     kprintf("  syscall      - syscall handler test (EL1 scaffold)\n");
     kprintf("  gpuinfo      - virtio-gpu/framebuffer info\n");
     kprintf("  gputest      - draw test pattern to software fb\n");
@@ -222,6 +224,7 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"mmaptest")==0) { cmd_mmaptest(); return; }
     if(kstrcmp(line,"elftest")==0) { cmd_elftest(); return; }
     if(kstrcmp(line,"fdt")==0) { cmd_fdt(); return; }
+    if(kstrcmp(line,"tlbshoot")==0) { int a=smp_tlb_shootdown_all(); kprintf("tlbshoot: %s (%d acks)\n", a<0?"FAIL":"PASS", a); return; }
     if(kstrcmp(line,"syscall")==0) { cmd_syscall_test(); return; }
     if(kstrcmp(line,"gpuinfo")==0) { cmd_gpuinfo(); return; }
     if(kstrcmp(line,"gputest")==0) { cmd_gputest(); return; }

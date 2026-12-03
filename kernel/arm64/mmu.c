@@ -1,5 +1,6 @@
 #include "mmu.h"
 #include "pmm.h"
+#include "smp.h"
 
 /*
  * Stage 02 start: per-process user address spaces.
@@ -139,6 +140,11 @@ void mmu_as_destroy(mmu_as_t *as)
         current_as = &kernel_as;
         write_ttbr0(&kernel_as);
     }
+    /* Invalidate first: no remote core may retain a translation while the
+     * backing page or the ASID is returned to the allocator. */
+    tlb_asid(as->asid);
+    smp_tlb_shootdown_all();
+
     /* Free user-mapped physical pages tracked in L3 entries. */
     for(unsigned int i=0;i<512;i++) {
         unsigned long pte = as->l3[i];
@@ -147,7 +153,6 @@ void mmu_as_destroy(mmu_as_t *as)
         pmm_free_page((void*)pa);
         as->l3[i] = 0;
     }
-    tlb_asid(as->asid);
     asid_free(as->asid);
     pmm_free_page(as->l3);
     pmm_free_page(as->l2);

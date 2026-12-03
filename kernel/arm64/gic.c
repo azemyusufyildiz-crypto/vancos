@@ -11,6 +11,7 @@
 #define GICC_PMR        (*(volatile uint32_t*)(GICC_BASE+0x004))
 #define GICC_IAR        (*(volatile uint32_t*)(GICC_BASE+0x00C))
 #define GICC_EOIR       (*(volatile uint32_t*)(GICC_BASE+0x010))
+#define GICD_SGIR       (*(volatile uint32_t*)(GICD_BASE+0xF00))
 
 void gic_init(void)
 {
@@ -20,6 +21,7 @@ void gic_init(void)
     GICD_CTLR = 1;
     GICC_PMR = 0xFF;
     GICC_CTLR = 1; /* EOImode=0: EOIR drops+deactivates */
+    GICD_ISENABLER0 = (1u << 0) | (1u << 30); /* SGI0 TLB IPI + PPI30 timer */
 }
 
 /* GICC is banked per CPU; secondary CPUs must enable their own interface. */
@@ -32,6 +34,13 @@ void gic_secondary_init(void)
 void gic_enable_int(unsigned int id)
 {
     GICD_ISENABLER0 = 1u << (id & 31);
+}
+
+void gic_send_sgi_broadcast(unsigned int id)
+{
+    /* Target-list filter 1 = all PEs except the caller. */
+    __asm__ volatile("dsb sy" ::: "memory");
+    GICD_SGIR = (1u << 24) | (id & 0xFu);
 }
 
 unsigned int gic_ack(void) { return GICC_IAR; }
