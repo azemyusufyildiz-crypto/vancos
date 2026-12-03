@@ -47,6 +47,29 @@ ELF64, giriş `0x40080000`.
 - **ELF64**: ELF64/class/machine/type/phentsize/phnum/overflow/OOB/entry/alignment/overlap/PT_LOAD doğrulaması; yalnız static ET_EXEC.
 - **Test/doküman**: `tests/kernel/run-smoke.sh` (tek CPU, map edilmemiş EL0 read -> task terminated dahil), `tests/kernel/run-smp.sh` (`-smp 4`, PSCI online + CPU’lar arası scheduling/fork/exec), `docs/kernel/stage01-audit.md`.
 
+## SMP çalışma zamanı scheduler’ı (bu geçiş)
+
+- `smpstart` PSCI `CPU_ON` ile CPU1-3’ü uyandırır. Her secondary `mmu_cpu_init`, `gic_secondary_init`, `timer_cpu_start` ve `sched_cpu_online` çağrısından sonra CPU0 ile aynı scheduler’a girer. `smpinfo` online mask’i gösterir; `sched_print_cpus()` her CPU’nun güncel task’ını dökümler.
+- Tüm CPU’lar IRQ-save spinlock ile korunan tek task tablosunu (`TASK_MAX=16`) paylaşır; her CPU’nun kendi `current_id`, `need_switch`, adres alanı ve idle task’ı vardır. `running_on`, `is_idle`, `affinity` task yerleşimini izler.
+- `sched_resume` SP’yi sonraki task’ın kalıcı kernel stack’ine çeker ve `sched_switch_complete` çağrısını orada yapar. Eski task’ın `running_on` alanı ancak bundan sonra temizlenir; CPU’lar arası stack yeniden kullanım yarışı önlenir. `TASK_EXITING`, task’ı kendi CPU’su geçişi bitene kadar hayatta tutar.
+- Her CPU kendi CNTP PPI30’unu programlar. `timer_ticks()` ortak CNTPCT sayacını kullanır, dolayısıyla uyku işlemleri tek duvar saatinı kullanır; CPU başına IRQ sayacı yalnızca istatistiktir.
+- PMM, kheap ve ASID ayırma IRQ-save spinlock kullanır. AS teardown async SGI TLB shootdown yapar ve scheduler/MMU kilidi tutulurken çağrılmaz.
+- `kprintf` mesajı 512 baytlık yerel buffer’a formatlayıp global console lock altında tek `uart_write` ile gönderir; UART TX ring’in ayrı kilidi var. Bu, CPU’lar arası satır iç içe geçmesini ve eski ring içeriğinin tekrar basılmasını (ikinci boot görüntüsünü) düzeltti. `mmutest`/`mmaptest` elle TTBR0 değişimi etrafında IRQ maskeliyor.
+- `build.sh` içinde `-mstrict-align` gerekli; olmadan `sched_init` içindeki hizasız 64-bit store QEMU’da data abort veriyordu.
+
+Bu cihazda doğrulama (`qemu-system-aarch64 11.1.3`, `virt/cortex-a57`, 256 MB):
+
+| Komut | Sonuç |
+|---|---|
+| `./build.sh` | PASS, uyarı yok |
+| `./test.sh` (1 CPU) | PASS |
+| `../../tests/kernel/run-smoke.sh` (1 CPU) | PASS |
+| `../../tests/kernel/run-smp.sh` (`-smp 4`) | PASS, 5 ardışık çalışmanın 5’i |
+
+`run-smp.sh`; CPU1-3 online, 3 ack’lı `tlbshoot`, `asidtest`, birden fazla CPU’da demo task (`[k* cpu*]`), status 42 ile `forkwait`, `spawntest`, `exectest` ve beklenmeyen exception/halt olmamasını doğrular.
+
+Kanıtlanmadı: gerçek ARM donanımı, uzun koşu/stress, per-CPU runqueue/work stealing/IPI preemption/load balancing, secondary CPU hata kurtarma.
+
 ## Bilinen boşluklar
 
 - Per-process TTBR0/ASID izolasyonu **deneysel**; generation/slot ve SMP TLB shootdown smoke-tested, tam kanıt değil. Eksik: COW/demand paging, süreçler arası bellek erişimi kanıt testleri, guard page, shared-memory primitive’leri.

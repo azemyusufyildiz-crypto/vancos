@@ -215,6 +215,27 @@ tree. It is **not** a full ARM64 kernel boot.
 - **Stage 01/02 hardening (experimental, smoke-tested):** PMM stats + invalid/double-free checks; MMU user map/unmap/address validation and W^X rejection; per-process user address spaces with a 16-bit generation/slot TTBR0/ASID scheme (generation rollover and wrap refusal while ASes are live are smoke-tested); SGI TLB shootdown for SMP ASID teardown (3 acks on 4 CPUs); EL0 sync faults terminate the offending task instead of halting the kernel; syscall ABI validation with `-errno` returns; anonymous `mmap/munmap/brk` inside a 1MB user window with rollback and reclaim tests; real `fork/wait/spawn/exec` for static `ET_EXEC` (fork copies every page, no COW; exec replaces the image in place at fixed VA; no argv/env); ELF64 loader checks magic/class/machine/phdr/bounds/alignment/overlap and rolled-back failed loads are smoke-tested; SMP runtime scheduling on all online CPUs from a shared locked task table (per-CPU current + idle task) with `tests/kernel/run-smp.sh` under `-smp 4`. Missing: COW/demand paging, argv/env, per-CPU runqueue/load balancing, guard pages, full resource ownership.
 - Not a production OS; virtio/RAMFS/VancDisplay paths are best-effort/experimental.
 
+### SMP runtime scheduler (details and validation)
+
+- **Task model**: one IRQ-save-spinlock-protected table (`TASK_MAX=16`) with `running_on`, `is_idle` and `affinity`; every CPU has its own `current_id`, `need_switch`, current address space and idle task. Secondary CPUs run `mmu_cpu_init`, `gic_secondary_init`, `timer_cpu_start` and `sched_cpu_online` before entering the scheduler.
+- **Safe switching**: `sched_resume` moves SP to the next task's persistent kernel stack and calls `sched_switch_complete` there; the outgoing task's `running_on` is cleared only after the switch finishes, preventing a cross-CPU stack-reuse race. `TASK_EXITING` keeps a task alive until its CPU has switched away so exit/reap is safe.
+- **Time and shared state**: each CPU programs its own CNTP PPI30, while `timer_ticks()` reads the shared CNTPCT counter, so sleeps use one wall clock. PMM, kheap and ASID allocation use IRQ-save spinlocks; AS teardown uses asynchronous SGI TLB shootdown and is never called while holding a scheduler/MMU lock.
+- **Console**: `kprintf` formats into a 512-byte local buffer and emits the whole line in one `uart_write` under a global console lock; the UART TX ring has its own lock. This fixed cross-CPU line interleaving and stale-ring replay that previously looked like a second boot. The `mmutest`/`mmaptest` diagnostics now mask IRQs around manual TTBR0 switches.
+- **Build requirement**: `-mstrict-align` stays enabled; without it an unaligned 64-bit store in `sched_init` produced a data abort on QEMU.
+
+Validation in this environment (`qemu-system-aarch64 11.1.3`, `virt/cortex-a57`, 256 MB, `-smp 4`):
+
+| Command | Result |
+|---|---|
+| `./kernel/arm64/build.sh` | PASS, no warnings |
+| `./kernel/arm64/test.sh` (1 CPU) | PASS |
+| `./tests/kernel/run-smoke.sh` (1 CPU) | PASS |
+| `./tests/kernel/run-smp.sh` (4 CPUs) | PASS, 5/5 consecutive runs |
+
+`run-smp.sh` checks CPU1-3 online, `tlbshoot` with 3 acks, `asidtest`, cross-CPU demo tasks (`[k* cpu*]`), `forkwait` status 42, `spawntest`, `exectest`, and the absence of unexpected exceptions/halts.
+
+Limits: no per-CPU runqueue, work stealing, IPI-based preemption or load balancing; no secondary-CPU failure recovery; QEMU-only smoke with no real hardware or long-run stress. COW/demand paging, argv/env, persistent VFS, full IRQ-driven Virtio and VancDisplay IPC/client isolation are still open.
+
 Details: [`kernel/arm64/README.md`](kernel/arm64/README.md)
 
 ---

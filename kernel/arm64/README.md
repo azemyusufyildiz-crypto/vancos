@@ -47,6 +47,29 @@ ELF64, entry `0x40080000`.
 - **ELF64**: validates ELF64/class/machine/type/phentsize/phnum/overflow/OOB/entry/alignment/overlap/PT_LOAD; static ET_EXEC only.
 - **Tests/docs**: `tests/kernel/run-smoke.sh` (single-CPU, includes unmapped EL0 read -> task terminated), `tests/kernel/run-smp.sh` (`-smp 4`, PSCI online + cross-CPU scheduling/fork/exec), `docs/kernel/stage01-audit.md`.
 
+## SMP runtime scheduler (current pass)
+
+- `smpstart` wakes CPU1-3 through PSCI `CPU_ON`. Each secondary calls `mmu_cpu_init`, `gic_secondary_init`, `timer_cpu_start` and `sched_cpu_online`, then joins the same scheduler as CPU0. `smpinfo` shows the online mask; `sched_print_cpus()` dumps each CPU's current task.
+- One IRQ-save-spinlock-protected task table (`TASK_MAX=16`) is shared by all CPUs; each CPU has its own `current_id`, `need_switch`, current AS and idle task. `running_on`, `is_idle` and `affinity` track task placement.
+- `sched_resume` moves SP to the next task's persistent kernel stack and calls `sched_switch_complete` there. The old task's `running_on` is cleared only after that, avoiding a cross-CPU stack-reuse race. `TASK_EXITING` keeps a task alive until its CPU finishes switching away.
+- Each CPU programs its own CNTP PPI30. `timer_ticks()` uses the shared CNTPCT counter, so sleeps use a common wall clock; per-CPU IRQ counts are statistics only.
+- PMM, kheap and ASID allocation use IRQ-save spinlocks. AS teardown uses asynchronous SGI TLB shootdown and is never called while a scheduler/MMU lock is held.
+- `kprintf` formats into a 512-byte local buffer and emits one `uart_write` under a global console lock; the UART TX ring has its own lock. This removed cross-CPU line interleaving and stale-ring replay (which looked like a second boot). `mmutest`/`mmaptest` mask IRQs around manual TTBR0 switches.
+- `-mstrict-align` is required in `build.sh`; without it an unaligned 64-bit store in `sched_init` caused a QEMU data abort.
+
+Validation on this device (`qemu-system-aarch64 11.1.3`, `virt/cortex-a57`, 256 MB):
+
+| Command | Result |
+|---|---|
+| `./build.sh` | PASS, no warnings |
+| `./test.sh` (1 CPU) | PASS |
+| `../../tests/kernel/run-smoke.sh` (1 CPU) | PASS |
+| `../../tests/kernel/run-smp.sh` (`-smp 4`) | PASS, 5/5 consecutive runs |
+
+`run-smp.sh` verifies CPU1-3 online, `tlbshoot` 3 acks, `asidtest`, demo tasks on multiple CPUs (`[k* cpu*]`), `forkwait` status 42, `spawntest`, `exectest`, and no unexpected exception/halt.
+
+Not proven: real ARM hardware, long-run/stress, per-CPU runqueues/work stealing/IPI preemption/load balancing, secondary-CPU failure recovery.
+
 ## Known gaps
 
 - Per-process TTBR0/ASID isolation is **experimental**; generation/slot and SMP TLB shootdown are smoke-tested, not a full proof. Missing: COW/demand paging, cross-process memory access proof tests, guard pages, shared-memory primitives.

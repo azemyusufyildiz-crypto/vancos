@@ -214,6 +214,27 @@ Bu, deneysel `kernel/arm64` ağacından ayrı bir UEFI loader yoludur. **Tam ARM
 - **Stage 01/02 sertleştirme (deneysel, smoke-tested):** PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; 16-bit generation/slot şemalı TTBR0/ASID ile per-process user address space (generation rollover ve canlı AS varken wrap reddi smoke-tested); SMP ASID teardown için SGI TLB shootdown (4 CPU’da 3 ack); EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması ve `-errno` dönüşleri; 1MB user penceresinde anonymous `mmap/munmap/brk`, rollback ve geri kazanım testleriyle; statik `ET_EXEC` üzerinde gerçek `fork/wait/spawn/exec` (fork tam sayfa kopyası, COW yok; exec sabit VA’da yerinde değiştirme; argv/env yok); ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri ve başarısız yüklemenin sayfa/ASID rollback’i smoke-tested; ortak kilitli task tablosundan tüm online CPU’larda SMP runtime scheduling (CPU başına current + idle task) ve `-smp 4` altında `tests/kernel/run-smp.sh`. Eksik: COW/demand paging, argv/env, per-CPU runqueue/load balancing, guard page, tam resource ownership.
 - Üretim OS değildir; virtio/RAMFS/VancDisplay yolları best-effort/deneyseldir.
 
+### SMP çalışma zamanı scheduler’ı (ayrıntılar ve doğrulama)
+
+- **Task modeli**: IRQ-save spinlock ile korunan tek tablo (`TASK_MAX=16`) ve `running_on`, `is_idle`, `affinity` alanları; her CPU’nun kendi `current_id`, `need_switch`, adres alanı ve idle task’ı var. Secondary CPU’lar scheduler’a girmeden önce `mmu_cpu_init`, `gic_secondary_init`, `timer_cpu_start` ve `sched_cpu_online` çalıştırır.
+- **Güvenli geçiş**: `sched_resume` SP’yi sonraki task’ın kalıcı kernel stack’ine çeker ve `sched_switch_complete` çağrısını orada yapar; çıkan task’ın `running_on` alanı geçiş tamamlanınca temizlenir, böylece CPU’lar arası stack yeniden kullanım yarışı önlenir. `TASK_EXITING` durumu, task’ı kendi CPU’su geçişi bitene kadar hayatta tutar; exit/reap güvenli olur.
+- **Zaman ve paylaşılan durum**: her CPU kendi CNTP PPI30’unu programlar, `timer_ticks()` ortak CNTPCT sayacını okur; uyku işlemleri tek duvar saatinı kullanır. PMM, kheap ve ASID ayırma IRQ-save spinlock kullanır; AS teardown async SGI TLB shootdown yapar ve scheduler/MMU kilidi tutulurken çağrılmaz.
+- **Konsol**: `kprintf` mesajı 512 baytlık yerel buffer’a formatlayıp tek `uart_write` ile, global console lock altında gönderir; UART TX ring’in ayrı kilidi var. Bu, CPU’lar arası satır iç içe geçmesini ve eski ring içeriğinin tekrar basılmasını (ikinci boot gibi görünen durumu) düzeltti. `mmutest`/`mmaptest` tanılama kodları elle TTBR0 değişimi etrafında artık IRQ maskeliyor.
+- **Derleme zorunluluğu**: `-mstrict-align` açık kalmalı; olmadan `sched_init` içindeki hizasız 64-bit store QEMU’da data abort üretiyordu.
+
+Bu ortamda doğrulama (`qemu-system-aarch64 11.1.3`, `virt/cortex-a57`, 256 MB, `-smp 4`):
+
+| Komut | Sonuç |
+|---|---|
+| `./kernel/arm64/build.sh` | PASS, uyarı yok |
+| `./kernel/arm64/test.sh` (1 CPU) | PASS |
+| `./tests/kernel/run-smoke.sh` (1 CPU) | PASS |
+| `./tests/kernel/run-smp.sh` (4 CPU) | PASS, 5 ardışık çalışmanın 5’i |
+
+`run-smp.sh`; CPU1-3 online, 3 ack’lı `tlbshoot`, `asidtest`, CPU’lar arası demo task’ları (`[k* cpu*]`), status 42 ile `forkwait`, `spawntest`, `exectest` ve beklenmeyen exception/halt olmamasını kontrol eder.
+
+Sınırlar: per-CPU runqueue, work stealing, IPI tabanlı preemption veya load balancing yok; secondary CPU hata kurtarması yok; yalnız QEMU smoke, gerçek donanım/uzun stress yok. COW/demand paging, argv/env, kalıcı VFS, tam IRQ-driven Virtio ve VancDisplay IPC/client izolasyonu hâlâ açık.
+
 Detaylar: [`kernel/arm64/README.md`](kernel/arm64/README.md)
 
 ---
