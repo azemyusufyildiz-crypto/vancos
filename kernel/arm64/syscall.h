@@ -14,9 +14,9 @@
 #define SYS_OPEN    6UL   /* x1=path, x2=flags */
 #define SYS_CLOSE   7UL   /* x1=fd */
 #define SYS_READ    8UL   /* x1=fd, x2=buf, x3=len */
-#define SYS_MMAP    9UL   /* not implemented in Stage 01 */
-#define SYS_MUNMAP  10UL  /* not implemented in Stage 01 */
-#define SYS_BRK     11UL  /* not implemented in Stage 01 */
+#define SYS_MMAP    9UL   /* x1=hint, x2=len, x3=prot, x4=flags; anonymous only */
+#define SYS_MUNMAP  10UL  /* x1=addr, x2=len */
+#define SYS_BRK     11UL  /* x1=new brk, 0=query */
 #define SYS_GETTIME 12UL  /* x1=user timespec* optional; returns ticks/ms for now */
 #define SYS_FORK    13UL  /* future-compatible, ENOSYS */
 #define SYS_EXEC    14UL  /* future-compatible, ENOSYS */
@@ -25,6 +25,7 @@
 
 #define SYS_EPERM   1UL
 #define SYS_ENOENT  2UL
+#define SYS_ENOMEM  12UL
 #define SYS_EFAULT  14UL
 #define SYS_EINVAL  22UL
 #define SYS_ENOSYS  38UL

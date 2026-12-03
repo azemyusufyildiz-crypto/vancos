@@ -3,4 +3,7 @@
 void cmd_mem(const char *args);
 void cmd_hexdump(const char *args);
 void cmd_memtest(void);
+void cmd_mmutest(void);
+void cmd_mmaptest(void);
+void cmd_elftest(void);
 #endif

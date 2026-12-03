@@ -11,6 +11,7 @@ if ! command -v "$QEMU" >/dev/null 2>&1; then echo "SKIP: qemu missing"; exit 0;
 (cd "$ROOT/kernel/arm64" && ./build.sh >/dev/null)
 
 CMDS=$(cat <<'CMD'
+
 help
 ver
 cpuinfo
@@ -18,6 +19,9 @@ mmu
 pmm
 syscall
 memtest
+mmutest
+mmaptest
+elftest
 spawnuser
 spawnuser
 sleep 300
@@ -41,8 +45,11 @@ need "VancOs ARM64 kernel"
 need "MMU (EL1):"
 need "PMM arena:"
 need "syscall test: getpid="
-need "syscall test: mmap="
+need "syscall test: fork="
 need "memtest: OK"
+need "mmutest: PASS"
+need "mmaptest: PASS"
+need "elftest: PASS"
 need "ELF OK"
 need "execelf: spawned pid="
 need "per-process TTBR0"

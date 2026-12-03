@@ -42,6 +42,9 @@ void cmd_execelf(const char *path);
 void cmd_vdinfo(void);
 void cmd_vddemo(void);
 void cmd_memtest(void);
+void cmd_mmutest(void);
+void cmd_mmaptest(void);
+void cmd_elftest(void);
 void cmd_blkread(const char *args);
 void cmd_rng(void);
 void cmd_netinfo(void);
@@ -102,6 +105,9 @@ static void cmd_help(void)
     kprintf("  mem a [n]    - dump memory\n");
     kprintf("  hexdump a n  - dump memory\n");
     kprintf("  memtest      - simple RAM test\n");
+    kprintf("  mmutest      - ASID isolation test\n");
+    kprintf("  mmaptest     - brk/mmap/munmap reclaim test\n");
+    kprintf("  elftest      - failed ELF load rollback test\n");
     kprintf("  syscall      - syscall handler test (EL1 scaffold)\n");
     kprintf("  gpuinfo      - virtio-gpu/framebuffer info\n");
     kprintf("  gputest      - draw test pattern to software fb\n");
@@ -210,6 +216,9 @@ static void run_cmd(char *line)
     if(kstarts(line,"mem ")) { cmd_mem(line+4); return; }
     if(kstarts(line,"hexdump ")) { cmd_hexdump(line+8); return; }
     if(kstrcmp(line,"memtest")==0) { cmd_memtest(); return; }
+    if(kstrcmp(line,"mmutest")==0) { cmd_mmutest(); return; }
+    if(kstrcmp(line,"mmaptest")==0) { cmd_mmaptest(); return; }
+    if(kstrcmp(line,"elftest")==0) { cmd_elftest(); return; }
     if(kstrcmp(line,"syscall")==0) { cmd_syscall_test(); return; }
     if(kstrcmp(line,"gpuinfo")==0) { cmd_gpuinfo(); return; }
     if(kstrcmp(line,"gputest")==0) { cmd_gputest(); return; }
@@ -228,7 +237,7 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"poweroff")==0) { cmd_poweroff(); return; }
     if(kstrcmp(line,"vdinfo")==0) { cmd_vdinfo(); return; }
     if(kstrcmp(line,"vddemo")==0) { cmd_vddemo(); return; }
-    if(kstarts(line,"vdmove ")) { /* vdmove id x y */ unsigned id=0,x=0,y=0; const char *p=line+7; while(*p==' ')p++; while(*p>='0'&&*p<='9'){id=id*10+(*p-'0');p++;} while(*p==' ')p++; int sx=0,sy=0,neg=0; if(*p=='-'){neg=1;p++;} while(*p>='0'&&*p<='9'){sx=sx*10+(*p-'0');p++;} if(neg)sx=-sx; while(*p==' ')p++; neg=0; if(*p=='-'){neg=1;p++;} while(*p>='0'&&*p<='9'){sy=sy*10+(*p-'0');p++;} if(neg)sy=-sy; extern int vd_surface_move(unsigned int,int,int); kprintf(vd_surface_move(id,sx,sy)==0?"vd: moved\n":"vd: not found\n"); return; }
+    if(kstarts(line,"vdmove ")) { /* vdmove id x y */ unsigned id=0; const char *p=line+7; while(*p==' ')p++; while(*p>='0'&&*p<='9'){id=id*10+(*p-'0');p++;} while(*p==' ')p++; int sx=0,sy=0,neg=0; if(*p=='-'){neg=1;p++;} while(*p>='0'&&*p<='9'){sx=sx*10+(*p-'0');p++;} if(neg)sx=-sx; while(*p==' ')p++; neg=0; if(*p=='-'){neg=1;p++;} while(*p>='0'&&*p<='9'){sy=sy*10+(*p-'0');p++;} if(neg)sy=-sy; extern int vd_surface_move(unsigned int,int,int); kprintf(vd_surface_move(id,sx,sy)==0?"vd: moved\n":"vd: not found\n"); return; }
     if(kstarts(line,"vdclose ")) { unsigned id=0; const char *p=line+8; while(*p>='0'&&*p<='9'){id=id*10+(*p-'0');p++;} extern int vd_surface_destroy(unsigned int); kprintf(vd_surface_destroy(id)==0?"vd: closed\n":"vd: not found\n"); return; }
     if(kstarts(line,"vdfocus ")) { unsigned id=0; const char *p=line+8; while(*p>='0'&&*p<='9'){id=id*10+(*p-'0');p++;} extern int vd_surface_raise(unsigned int); kprintf(vd_surface_raise(id)==0?"vd: focused\n":"vd: not found\n"); return; }
     if(kstarts(line,"execelf ")) { cmd_execelf(line+8); return; }

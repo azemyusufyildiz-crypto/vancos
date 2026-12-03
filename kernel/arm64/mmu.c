@@ -127,6 +127,7 @@ int mmu_as_create(mmu_as_t *as, unsigned int asid_hint)
     as->l0 = l0; as->l1 = l1; as->l2 = l2; as->l3 = l3;
     as->asid = (unsigned int)asid;
     as->mapped = 0;
+    as->brk = MMU_USER_BRK_BASE;
     as->active = 1;
     return 0;
 }
@@ -154,6 +155,7 @@ void mmu_as_destroy(mmu_as_t *as)
     pmm_free_page(as->l0);
     as->l0 = as->l1 = as->l2 = as->l3 = 0;
     as->mapped = 0;
+    as->brk = 0;
     as->active = 0;
     as->asid = 0;
 }
@@ -200,6 +202,28 @@ int mmu_as_unmap(mmu_as_t *as, unsigned long va)
     if(as->mapped) as->mapped--;
     if(current_as == as) tlb_page(va, as->asid);
     return 0;
+}
+
+int mmu_as_take_page(mmu_as_t *as, unsigned long va, unsigned long *pa_out)
+{
+    if(!as || !as->active) return -1;
+    unsigned long idx;
+    if(user_va_idx(va, &idx) != 0) return -1;
+    unsigned long pte = as->l3[idx];
+    if(!(pte & PTE_VALID)) return -2;
+    if(pa_out) *pa_out = pte & 0x0000FFFFFFFFF000UL;
+    as->l3[idx] = 0;
+    if(as->mapped) as->mapped--;
+    if(current_as == as) tlb_page(va, as->asid);
+    return 0;
+}
+
+unsigned int mmu_asid_in_use(void)
+{
+    unsigned int n = 0;
+    for(unsigned int i=1;i<ASID_MAX;i++)
+        if(asid_bitmap[i/32u] & (1u<<(i%32u))) n++;
+    return n;
 }
 
 int mmu_as_present(mmu_as_t *as, unsigned long va)
@@ -253,7 +277,7 @@ void mmu_init(void)
     kernel_l2_dev[USER_L2_IDX] = (unsigned long)kernel_l3_user | PTE_VALID | PTE_TABLE;
 
     kernel_as.l0 = kernel_l0; kernel_as.l1 = kernel_l1; kernel_as.l2 = kernel_l2_dev; kernel_as.l3 = kernel_l3_user;
-    kernel_as.asid = 0; kernel_as.mapped = 0; kernel_as.active = 1;
+    kernel_as.asid = 0; kernel_as.mapped = 0; kernel_as.brk = MMU_USER_BRK_BASE; kernel_as.active = 1;
     for(unsigned int i=0;i<ASID_MAX/32u;i++) asid_bitmap[i]=0;
     asid_bitmap[0] |= 1u; /* reserve ASID 0 */
     current_as = &kernel_as;

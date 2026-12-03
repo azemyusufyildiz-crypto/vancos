@@ -33,11 +33,6 @@ typedef struct {
 #define USER_L3_VA_SPAN MMU_USER_VA_SPAN
 #define ELF_MAX_PHNUM 16
 
-static inline void flush_code_page(void *p)
-{
-    __asm__ volatile("dc civac, %0\n\t" "ic ivau, %0\n\t" "dsb sy\n\t" "isb" :: "r"(p) : "memory");
-}
-
 static int load_segment(unsigned long va, const char *data, unsigned long filesz, unsigned long memsz,
                         unsigned int flags)
 {

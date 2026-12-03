@@ -43,11 +43,109 @@ static int user_cstr_ok(trap_frame_t *tf, unsigned long addr, unsigned long max)
     return 0;
 }
 
+#define MAP_FIXED 0x10UL
+
+static unsigned long page_up(unsigned long v)
+{
+    if(v > ~0UL - 0xFFFUL) return 0;
+    return (v + 0xFFFUL) & ~0xFFFUL;
+}
+
+static int mmap_range_free(mmu_as_t *as, unsigned long va, unsigned long len)
+{
+    for(unsigned long p=va; p<va+len; p+=MMU_PAGE_SIZE)
+        if(mmu_as_present(as, p)) return 0;
+    return 1;
+}
+
+static unsigned long mmap_find_free(mmu_as_t *as, unsigned long len,
+                                    unsigned long hint, int fixed)
+{
+    unsigned long lo = MMU_USER_MMAP_BASE;
+    unsigned long hi = MMU_USER_MMAP_END;
+    if(len > hi - lo) return 0;
+    if(fixed) {
+        if(hint < lo || hint > hi - len) return 0;
+        return mmap_range_free(as, hint, len) ? hint : 0;
+    }
+    if(hint && hint >= lo && hint <= hi - len && mmap_range_free(as, hint, len))
+        return hint;
+    for(unsigned long va = hi - len; ; va -= MMU_PAGE_SIZE) {
+        if(mmap_range_free(as, va, len)) return va;
+        if(va == lo) break;
+    }
+    return 0;
+}
+
+static int mmap_map_range(mmu_as_t *as, unsigned long va, unsigned long len,
+                          int writable, int executable)
+{
+    unsigned long p = va;
+    for(; p<va+len; p+=MMU_PAGE_SIZE) {
+        void *pa = pmm_alloc_page();
+        if(!pa) break;
+        kmemset(pa, 0, MMU_PAGE_SIZE);
+        if(mmu_as_map(as, p, (unsigned long)pa, writable, executable) != 0) {
+            pmm_free_page(pa);
+            break;
+        }
+    }
+    if(p == va + len) return 0;
+    /* Roll back pages mapped by this call only. */
+    for(unsigned long q=va; q<p; q+=MMU_PAGE_SIZE) {
+        unsigned long pa = 0;
+        if(mmu_as_take_page(as, q, &pa) == 0) pmm_free_page((void*)pa);
+    }
+    return -1;
+}
+
+static void mmap_unmap_range(mmu_as_t *as, unsigned long va, unsigned long len)
+{
+    for(unsigned long p=va; p<va+len; p+=MMU_PAGE_SIZE) {
+        unsigned long pa = 0;
+        if(mmu_as_take_page(as, p, &pa) == 0 && pa) pmm_free_page((void*)pa);
+    }
+}
+
+static unsigned long sys_brk(unsigned long newbrk)
+{
+    mmu_as_t *as = mmu_current_as();
+    if(!as || !as->active) return 0;
+    if(!as->brk) as->brk = MMU_USER_BRK_BASE;
+    if(newbrk == 0) return as->brk;
+    if(newbrk < MMU_USER_BRK_BASE || newbrk > MMU_USER_MMAP_END) return as->brk;
+
+    unsigned long old_end = page_up(as->brk);
+    unsigned long new_end = page_up(newbrk);
+    if(!old_end || !new_end) return as->brk;
+
+    if(newbrk > as->brk) {
+        unsigned long p = old_end;
+        for(; p<new_end; p+=MMU_PAGE_SIZE) {
+            if(mmu_as_present(as, p)) break;
+            void *pa = pmm_alloc_page();
+            if(!pa) break;
+            kmemset(pa, 0, MMU_PAGE_SIZE);
+            if(mmu_as_map(as, p, (unsigned long)pa, 1, 0) != 0) {
+                pmm_free_page(pa);
+                break;
+            }
+        }
+        if(p != new_end) {
+            mmap_unmap_range(as, old_end, p - old_end);
+            return as->brk;
+        }
+    } else if(newbrk < as->brk) {
+        mmap_unmap_range(as, new_end, old_end - new_end);
+    }
+    as->brk = newbrk;
+    return as->brk;
+}
+
 unsigned long syscall_dispatch(unsigned long n, unsigned long a0,
                                unsigned long a1, unsigned long a2,
                                unsigned long a3, trap_frame_t *tf)
 {
-    (void)a3;
     if(n == SYS_WRITE) {
         unsigned long fd, buf, len;
         if(a0 == 1 || a0 == 2) { fd=a0; buf=a1; len=a2; }
@@ -75,8 +173,44 @@ unsigned long syscall_dispatch(unsigned long n, unsigned long a0,
         }
         return ms;
     }
-    if(n == SYS_MMAP || n == SYS_MUNMAP || n == SYS_BRK)
-        return sys_err(SYS_ENOSYS);
+    if(n == SYS_MMAP || n == SYS_MUNMAP || n == SYS_BRK) {
+        if(tf && !is_el0(tf)) return sys_err(SYS_EPERM);
+        if(n == SYS_MMAP) {
+            unsigned long hint = a0, len = a1, prot = a2, flags = a3;
+            if(len == 0) return sys_err(SYS_EINVAL);
+            unsigned long rounded;
+            if(__builtin_add_overflow(len, 0xFFFUL, &rounded)) return sys_err(SYS_ENOMEM);
+            rounded &= ~0xFFFUL;
+            if(rounded > MMU_USER_MMAP_END - MMU_USER_MMAP_BASE) return sys_err(SYS_ENOMEM);
+            if(prot & ~7UL) return sys_err(SYS_EINVAL);
+            if(!prot) prot = 3UL; /* default read/write */
+            int writable = (prot & 2UL) != 0;
+            int executable = (prot & 4UL) != 0;
+            if(writable && executable) return sys_err(SYS_EINVAL);
+            mmu_as_t *as = mmu_current_as();
+            if(!as || !as->active) return sys_err(SYS_EINVAL);
+            unsigned long va = mmap_find_free(as, rounded, hint & ~0xFFFUL, (flags & MAP_FIXED) != 0);
+            if(!va) return sys_err(SYS_ENOMEM);
+            if(mmap_map_range(as, va, rounded, writable, executable) != 0)
+                return sys_err(SYS_ENOMEM);
+            return va;
+        }
+        if(n == SYS_MUNMAP) {
+            unsigned long addr = a0, len = a1;
+            if(len == 0) return 0;
+            unsigned long rounded;
+            if(__builtin_add_overflow(len, 0xFFFUL, &rounded)) return sys_err(SYS_EINVAL);
+            rounded &= ~0xFFFUL;
+            if(addr & 0xFFFUL) return sys_err(SYS_EINVAL);
+            if(addr < MMU_USER_MMAP_BASE || addr > MMU_USER_MMAP_END) return sys_err(SYS_EINVAL);
+            if(rounded > MMU_USER_MMAP_END - addr) return sys_err(SYS_EINVAL);
+            mmu_as_t *as = mmu_current_as();
+            if(!as || !as->active) return sys_err(SYS_EINVAL);
+            mmap_unmap_range(as, addr, rounded);
+            return 0;
+        }
+        return sys_brk(a0);
+    }
     if(n == SYS_FORK || n == SYS_EXEC || n == SYS_WAIT || n == SYS_SPAWN)
         return sys_err(SYS_ENOSYS);
 
@@ -136,7 +270,7 @@ unsigned long syscall_dispatch(unsigned long n, unsigned long a0,
 
 void syscall_init(void)
 {
-    kprintf("syscall: ABI v0.1-stage01 write/exit/getpid/yield/sleep/meminfo/open/close/read/gettime + stubs\n");
+    kprintf("syscall: ABI v0.1-stage02 write/exit/getpid/yield/sleep/meminfo/open/close/read/gettime/mmap/munmap/brk\n");
 }
 
 void cmd_syscall_test(void)
@@ -145,5 +279,5 @@ void cmd_syscall_test(void)
     syscall_dispatch(SYS_WRITE, (unsigned long)"hello-from-svc\n", 15, 0, 0, (trap_frame_t*)0);
     kprintf("syscall test: getpid=%lu\n", syscall_dispatch(SYS_GETPID, 0, 0, 0, 0, (trap_frame_t*)0));
     kprintf("syscall test: gettime=%lu ms\n", syscall_dispatch(SYS_GETTIME, 0, 0, 0, 0, (trap_frame_t*)0));
-    kprintf("syscall test: mmap=%ld (expect -ENOSYS)\n", (long)syscall_dispatch(SYS_MMAP, 0, 0, 0, 0, (trap_frame_t*)0));
+    kprintf("syscall test: fork=%ld (expect -ENOSYS)\n", (long)syscall_dispatch(SYS_FORK, 0, 0, 0, 0, (trap_frame_t*)0));
 }

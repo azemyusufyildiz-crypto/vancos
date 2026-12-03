@@ -10,8 +10,8 @@ ELF64, giriş `0x40080000`.
 - **Temiz derleniyor**: `clang --target=aarch64-unknown-none` + `ld.lld`.
 - **QEMU smoke**: bu Termux cihazında `qemu-system-aarch64 11.1.3` ile `./kernel/arm64/build.sh` ve `./kernel/arm64/test.sh` geçiyor.
 - **Timer IRQ/preemption (deneysel)**: `enable_irqs()` açık; CNTP PPI30 GIC’te etkin. Handler akışı `tval reload -> gic_eoi -> sched_tick/schedule`. Shell polling tick kaldırıldı. QEMU smoke’ta `spawn/sleep/spawnuser/execelf` çalışıyor; kapsamlı stress/uzun koşu ve gerçek ARM donanım doğrulaması yok.
-- **ELF64 loader (deneysel, minimal)**: RAMFS’ten statik `ET_EXEC` AArch64 segmentlerini yükleyen `execelf` var; user stack ayrı RW+NX sayfa olarak map ediliyor. arg/env/fork/wait/relocation/dinamik linker/process isolation yok. Çıktı sonrası bilinen bir EL0 exception kenar durumu ELF task’ını sonlandırabiliyor; kernel ayakta kalıyor.
-- **Stage 01/02 sertleştirme (deneysel, smoke-tested)**: PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; TTBR0/ASID ile ilk per-process user address space geçişi (smoke-tested, tam izolasyon kanıtı değil); EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması, `-errno` dönüşleri ve açık `ENOSYS` stub’ları (`mmap/munmap/brk/fork/exec/wait/spawn`); ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri. Eksik: ASID reuse/bitmap, SMP TLB shootdown, süreçler arası izolasyon kanıt testleri, guard page, tam cleanup/resource ownership.
+- **ELF64 loader (deneysel, minimal)**: RAMFS’ten statik `ET_EXEC` AArch64 segmentlerini yükleyen `execelf` var; user stack ayrı RW+NX sayfa olarak map ediliyor. argv/env/fork/wait/relocation/dinamik linker yok. İlk per-process TTBR0/ASID izolasyonu var; SMP altında kanıtlanmış değil. Çıktı sonrası bilinen bir EL0 exception kenar durumu ELF task’ını sonlandırabiliyor; kernel ayakta kalıyor.
+- **Stage 01/02 sertleştirme (deneysel, smoke-tested)**: PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; TTBR0/ASID bitmap’i ile per-process user address space (ayır/serbest bırak; aynı VA izolasyon smoke testi geçiyor, SMP izolasyon kanıtı değil); EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması ve `-errno` dönüşleri; 1MB user penceresinde anonymous `mmap/munmap/brk`, rollback/geri kazanım testleriyle; `fork/exec/wait/spawn` açık `ENOSYS`; ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri ve başarısız yüklemenin sayfa/ASID rollback’i. Eksik: ASID generation/rollover sertleştirmesi, SMP TLB shootdown, fork/exec/wait, guard page, tam resource ownership.
 - **Gerçek ARM donanım testi yok**.
 - **Öğrenme/deneysel iskelet**; üretim OS değil. Virtio IRQ/timeout, RAMFS snapshot sağlamlaştırması, SMP runtime scheduler tamamlanmadı.
 
@@ -43,7 +43,7 @@ ELF64, giriş `0x40080000`.
 - **MMU**: `mmu_map_user_page` hata döndürür; W^X reddedilir; `mmu_unmap_user_page`, `mmu_user_page_present`, `mmu_user_addr_valid(write-aware)`, `mmu_get_info`.
 - **Adres alanları**: ilk per-process user `L0/L1/L2/L3`, schedule’da TTBR0+ASID switch, izole AS’te ELF load, task exit’te `mmu_as_destroy` temizliği. Smoke-tested; tam izolasyon kanıtı değil.
 - **Exception**: EL0 sync fault’lar dump edilir ve ilgili task sonlandırılır; kernel yalnızca fatal/izole edilemeyen yollarda durur.
-- **Syscall**: negatif `-errno` dönüşleri, MMU üzerinden user pointer/path doğrulaması, `SYS_GETTIME`, `mmap/munmap/brk/fork/exec/wait/spawn` için açık `ENOSYS`.
+- **Syscall**: negatif `-errno` dönüşleri, MMU üzerinden user pointer/path doğrulaması, `SYS_GETTIME`, heap penceresinde anonymous `SYS_MMAP`/`SYS_MUNMAP`/`SYS_BRK`, `fork/exec/wait/spawn` için açık `ENOSYS`.
 - **ELF64**: ELF64/class/machine/type/phentsize/phnum/overflow/OOB/entry/alignment/overlap/PT_LOAD doğrulaması; yalnız static ET_EXEC.
 - **Test/doküman**: `tests/kernel/run-smoke.sh` (map edilmemiş EL0 read -> task terminated dahil), `docs/kernel/stage01-audit.md`.
 
@@ -52,7 +52,7 @@ ELF64, giriş `0x40080000`.
 - Per-process TTBR0/ASID izolasyonu **başlangıç/deneysel**; smoke-tested ama tam kanıt değil. Eksik: ASID reuse/bitmap, SMP TLB shootdown, süreçler arası bellek erişimi kanıt testleri, guard page, shared-memory primitive’leri.
 - PPI30 IRQ preemption QEMU smoke’ta çalışıyor; stress/uzun koşu, GIC/timer kenar durumları ve gerçek ARM donanım doğrulaması eksik.
 - Çıktı sonrası bilinen EL0 exception kenar durumu ELF task’ını sonlandırabiliyor; kök neden tam izole değil.
-- ELF64 loader minimal: static ET_EXEC, arg/env/fork/wait/relocation/dinamik linker yok; partial-load rollback temizliği eksik.
+- ELF64 loader minimal: static ET_EXEC, argv/env/fork/wait/relocation/dinamik linker yok; başarısız PT_LOAD smoke testte sayfa ve ASID’i geri alıyor, ancak tam transaction/resource ownership yok.
 - Secondary CPU’lar idle; per-CPU runqueue/IPI/balancing yok.
 - MMU kaba (1 GB kernel block, 2 MB user L3); process adres alanı/demand paging/tam W^X yok.
 - Virtio sürücüleri used-ring poll ediyor; device IRQ, GPU 3D/cursor, PCI virtio, block partition yok.

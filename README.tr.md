@@ -211,7 +211,7 @@ Bu, deneysel `kernel/arm64` ağacından ayrı bir UEFI loader yoludur. **Tam ARM
 - Bu Termux cihazında `qemu-system-aarch64 11.1.3` ile `./kernel/arm64/build.sh` ve `./kernel/arm64/test.sh` geçiyor.
 - PPI30 timer IRQ preemption QEMU smoke’ta açık/deneysel; kapsamlı stress ve gerçek ARM donanım testi yok.
 - Minimal ELF64 loader (`execelf`) QEMU smoke’ta `ELF OK` üretiyor; çıktı sonrası bilinen bir EL0 exception kenar durumu ELF task’ını sonlandırabiliyor (izole, kernel ayakta kalıyor).
-- **Stage 01/02 sertleştirme (deneysel, smoke-tested):** PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; TTBR0/ASID ile ilk per-process user address space geçişi (smoke-tested, tam izolasyon kanıtı değil); EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması, `-errno` dönüşleri ve açık `ENOSYS` stub’ları (`mmap/munmap/brk/fork/exec/wait/spawn`); ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri. Eksik: ASID reuse/bitmap, SMP TLB shootdown, süreçler arası izolasyon kanıt testleri, guard page, tam cleanup/resource ownership.
+- **Stage 01/02 sertleştirme (deneysel, smoke-tested):** PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; TTBR0/ASID bitmap’i ile per-process user address space (ASID ayır/serbest bırak; aynı VA izolasyon smoke testi geçiyor, SMP izolasyon kanıtı değil); EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması ve `-errno` dönüşleri; 1MB user penceresinde anonymous `mmap/munmap/brk`, rollback ve geri kazanım testleriyle; `fork/exec/wait/spawn` açık `ENOSYS`; ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri ve başarısız yüklemenin sayfa/ASID rollback’i smoke-tested. Eksik: ASID generation/rollover sertleştirmesi, SMP TLB shootdown, fork/exec/wait, guard page, tam resource ownership.
 - Üretim OS değildir; virtio/RAMFS/VancDisplay yolları best-effort/deneyseldir.
 
 Detaylar: [`kernel/arm64/README.md`](kernel/arm64/README.md)
@@ -265,7 +265,7 @@ Bu liste bilinçli olarak ayrıntılıdır.
 - **Üretim ARM64 kernel yok.** `kernel/arm64` deneysel iskelet: MMU, page/heap allocator, preemptive scheduler, EL0 SVC demo ve best-effort virtio sürücüleri var; tam OS değil.
 - **Gerçek donanım doğrulaması yok.** QEMU smoke yararlıdır ama yeterli değildir.
 - **AArch64 UEFI boot sınırlı.** `bootaa64.efi` küçük BIOS/ELF akışını yükler; `kernel/arm64`’ten ayrı.
-- **ELF64 loader minimal.** Statik `ET_EXEC`, W^X/arg/env/fork/wait/relocation/dinamik linker/process isolation yok; `bad syscall 7` kenar durumu biliniyor.
+- **ELF64 loader minimal.** Statik `ET_EXEC`, argv/env/fork/wait/relocation/dinamik linker yok; W^X ve per-process TTBR0/ASID uygulanıyor, başarısız PT_LOAD’ın sayfa/ASID rollback’i smoke-tested; `bad syscall 7` kenar durumu sürüyor.
 
 ### Araç zinciri / userland
 

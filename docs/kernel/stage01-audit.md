@@ -83,3 +83,15 @@ Given codebase size and safety constraints, Stage 01 will be implemented increme
 - Add QEMU-run kernel self-tests/smoke tests with explicit PASS/FAIL.
 
 Items not fully solvable in this pass will be reported honestly as partial/not implemented.
+
+
+## Update 2026-12-03 (post Stage 01/02 increments)
+
+This section supersedes the baseline rows above where they conflict.
+
+- Per-process user address spaces exist (`mmu_as_t`, TTBR0 + ASID bitmap). ASIDs are allocated/freed; `mmutest` proves same-VA isolation. SMP TLB shootdown and ASID generation/rollover hardening are still missing.
+- EL0 synchronous faults terminate the offending task; the kernel remains alive in smoke tests.
+- Syscall ABI returns `-errno`. Anonymous `mmap/munmap/brk` are implemented in a fixed 1MB user window with rollback/reclaim; `fork/exec/wait/spawn` remain `ENOSYS`.
+- Failed ELF `PT_LOAD` paths roll back mapped pages and the ASID (`elftest` checks PMM and ASID counts). Full transaction/resource ownership and argv/env are still missing.
+- `tests/kernel/run-smoke.sh` and `kernel/arm64/test.sh` now fail on missing PASS markers or an unexpected QEMU exit status instead of suppressing errors.
+- Still open: UEFI-memory-map PMM, virtio IRQ-driven I/O/recovery, persistent VFS, SMP scheduler, real fork/exec/wait, VancDisplay IPC/client isolation.

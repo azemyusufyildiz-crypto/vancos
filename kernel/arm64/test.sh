@@ -1,7 +1,7 @@
 #!/bin/bash
 # ARM64 kernel smoke test. Skips gracefully if QEMU missing.
 # Optional: VANCOS_QEMU_EXTRA="-device virtio-gpu-device -device virtio-rng-device ..."
-set -e
+set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 K="$ROOT/kernel/arm64/kernel.if"
 QEMU="${QEMU:-qemu-system-aarch64}"
@@ -25,16 +25,64 @@ if [ -n "${VANCOS_QEMU_EXTRA:-}" ]; then
 fi
 
 echo "== ARM64 kernel smoke test =="
-( printf 'help\nver\ncpuinfo\nsmpinfo\nmeminfo\nmmu\nvirtio\npwd\nls\nps\npmm\nheap\nspawnuser\nspawn\nsyscall\ngpuinfo\nwm new demo\nwm list\nrng\nnetinfo\nvdinfo\nfssave\nfsload\npoweroff\n'; sleep 12 ) | \
-  timeout 30 "$QEMU" -machine virt -cpu cortex-a57 -m 256M -nographic -no-reboot -kernel "$K" "${EXTRA[@]}" -serial mon:stdio > "$OUT" 2>&1 || true
+CMDS=$(cat <<'CMD'
 
-for needle in "VancOs ARM64 kernel" "vancos-arm64#" "Commands:" "MMU (EL1)" "PMM arena" "Virtio-MMIO scan" "PL011"; do
-    if grep -q "$needle" "$OUT"; then
+help
+ver
+cpuinfo
+smpinfo
+meminfo
+mmu
+virtio
+pwd
+ls
+ps
+pmm
+heap
+memtest
+mmutest
+mmaptest
+elftest
+spawnuser
+spawn
+syscall
+gpuinfo
+wm new demo
+wm list
+rng
+netinfo
+vdinfo
+fssave
+fsload
+poweroff
+CMD
+)
+set +e
+timeout 35 "$QEMU" -machine virt -cpu cortex-a57 -m 256M -nographic -no-reboot \
+    -kernel "$K" "${EXTRA[@]}" -serial mon:stdio \
+    < <(printf '%s\n' "$CMDS"; sleep 12) > "$OUT" 2>&1
+rc=$?
+set -e
+if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
+    echo "FAIL: qemu exited with status $rc"
+    tail -80 "$OUT" || true
+    exit 1
+fi
+
+for needle in "VancOs ARM64 kernel" "vancos-arm64#" "Commands:" "MMU (EL1)" \
+              "PMM arena" "Virtio-MMIO scan" "PL011" "memtest: OK" \
+              "mmutest: PASS" "mmaptest: PASS" "elftest: PASS"; do
+    if grep -Fq "$needle" "$OUT"; then
         echo "OK: $needle"
     else
         echo "MISS: $needle"
-        tail -60 "$OUT" || true
+        tail -80 "$OUT" || true
         exit 1
     fi
 done
+if grep -Fq "System halted." "$OUT"; then
+    echo "FAIL: kernel halted"
+    tail -80 "$OUT" || true
+    exit 1
+fi
 echo "ARM64 smoke test: PASS"

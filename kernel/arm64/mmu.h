@@ -8,6 +8,12 @@
 #define MMU_USER_VA_SPAN 0x00200000UL
 #define MMU_USER_PAGES   (MMU_USER_VA_SPAN / MMU_PAGE_SIZE)
 
+/* Stage 02 heap/mmap window: ELF image starts at VA_BASE, stack is the last
+ * page of the span. brk grows up from BRK_BASE; mmap allocates top-down. */
+#define MMU_USER_BRK_BASE  (MMU_USER_VA_BASE + 0x00100000UL)
+#define MMU_USER_MMAP_BASE MMU_USER_BRK_BASE
+#define MMU_USER_MMAP_END  (MMU_USER_VA_BASE + 0x001FF000UL)
+
 typedef struct __attribute__((aligned(16))) {
     unsigned long *l0;
     unsigned long *l1;
@@ -15,6 +21,7 @@ typedef struct __attribute__((aligned(16))) {
     unsigned long *l3;
     unsigned int asid;
     unsigned int mapped;
+    unsigned long brk;
     int active;
 } mmu_as_t;
 
@@ -35,9 +42,11 @@ int mmu_as_create(mmu_as_t *as, unsigned int asid);
 void mmu_as_destroy(mmu_as_t *as);
 int mmu_as_map(mmu_as_t *as, unsigned long va, unsigned long pa, int writable, int executable);
 int mmu_as_unmap(mmu_as_t *as, unsigned long va);
+int mmu_as_take_page(mmu_as_t *as, unsigned long va, unsigned long *pa_out);
 int mmu_as_present(mmu_as_t *as, unsigned long va);
 int mmu_as_user_addr_valid(mmu_as_t *as, unsigned long va, unsigned long len, int write);
 void mmu_as_switch(mmu_as_t *as);
+unsigned int mmu_asid_in_use(void);
 
 /* Compatibility wrappers operating on current address space. */
 int mmu_map_user_page(unsigned long va, unsigned long pa, int writable, int executable);

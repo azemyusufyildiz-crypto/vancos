@@ -10,8 +10,8 @@ ELF64, entry `0x40080000`.
 - **Builds cleanly** with `clang --target=aarch64-unknown-none` + `ld.lld`.
 - **QEMU smoke**: on this Termux device, `./kernel/arm64/build.sh` and `./kernel/arm64/test.sh` pass with `qemu-system-aarch64 11.1.3`.
 - **Timer IRQ/preemption (experimental)**: `enable_irqs()` is on; CNTP PPI30 is enabled in GIC. Handler flow: `tval reload -> gic_eoi -> sched_tick/schedule`. Shell polling tick removed. QEMU smoke covers `spawn/sleep/spawnuser/execelf`; no stress/long-run or real ARM hardware validation.
-- **ELF64 loader (experimental, minimal)**: `execelf` loads static `ET_EXEC` AArch64 segments from RAMFS; user stack is mapped as a separate RW+NX page. No arg/env/fork/wait/relocation/dynamic linker/process isolation. A known EL0 exception edge case may terminate the spawned ELF task after output; the kernel stays alive.
-- **Stage 01/02 hardening (experimental, smoke-tested)**: PMM stats + invalid/double-free checks; MMU user map/unmap/address validation and W^X rejection; initial per-process user address spaces with TTBR0/ASID switching (smoke-tested, not a full isolation proof); EL0 sync faults terminate the offending task instead of halting the kernel; syscall ABI validation with `-errno` returns and explicit `ENOSYS` stubs (`mmap/munmap/brk/fork/exec/wait/spawn`); ELF64 loader validates magic/class/machine/phdr/bounds/alignment/overlap. Missing: ASID reuse/bitmap, SMP TLB shootdown, cross-process isolation proof tests, guard pages, full cleanup/resource ownership.
+- **ELF64 loader (experimental, minimal)**: `execelf` loads static `ET_EXEC` AArch64 segments from RAMFS; user stack is mapped as a separate RW+NX page. No argv/env/fork/wait/relocation/dynamic linker. Initial per-process TTBR0/ASID isolation exists but is not proven under SMP. A known EL0 exception edge case may terminate the spawned ELF task after output; the kernel stays alive.
+- **Stage 01/02 hardening (experimental, smoke-tested)**: PMM stats + invalid/double-free checks; MMU user map/unmap/address validation and W^X rejection; per-process user address spaces with a TTBR0/ASID bitmap (allocate/free; same-VA isolation smoke test passes, not an SMP isolation proof); EL0 sync faults terminate the offending task instead of halting the kernel; syscall ABI validation with `-errno` returns; anonymous `mmap/munmap/brk` inside a 1MB user window with rollback/reclaim tests; `fork/exec/wait/spawn` remain `ENOSYS`; ELF64 loader validates magic/class/machine/phdr/bounds/alignment/overlap and failed-load page/ASID rollback. Missing: ASID generation/rollover hardening, SMP TLB shootdown, fork/exec/wait, guard pages, full resource ownership.
 - **No real ARM hardware test**.
 - **Learning/experimental skeleton**; not a production OS. Virtio IRQ/timeout, RAMFS snapshot hardening, and SMP runtime scheduler are incomplete.
 
@@ -43,7 +43,7 @@ ELF64, entry `0x40080000`.
 - **MMU**: `mmu_map_user_page` returns errors; W^X rejected; `mmu_unmap_user_page`, `mmu_user_page_present`, `mmu_user_addr_valid(write-aware)`, `mmu_get_info`.
 - **Address spaces**: initial per-process user `L0/L1/L2/L3`, TTBR0+ASID switch on schedule, ELF load in isolated AS, `mmu_as_destroy` cleanup on task exit. Smoke-tested; not a full isolation proof.
 - **Exceptions**: EL0 synchronous faults are dumped and terminate the offending task; kernel halts only on fatal/non-isolatable paths.
-- **Syscalls**: negative `-errno` returns, user pointer/path validation via MMU, `SYS_GETTIME`, explicit `ENOSYS` for `mmap/munmap/brk/fork/exec/wait/spawn`.
+- **Syscalls**: negative `-errno` returns, user pointer/path validation via MMU, `SYS_GETTIME`, anonymous `SYS_MMAP`/`SYS_MUNMAP`/`SYS_BRK` in the heap window, explicit `ENOSYS` for `fork/exec/wait/spawn`.
 - **ELF64**: validates ELF64/class/machine/type/phentsize/phnum/overflow/OOB/entry/alignment/overlap/PT_LOAD; static ET_EXEC only.
 - **Tests/docs**: `tests/kernel/run-smoke.sh` (includes unmapped EL0 read -> task terminated), `docs/kernel/stage01-audit.md`.
 
@@ -52,7 +52,7 @@ ELF64, entry `0x40080000`.
 - Per-process TTBR0/ASID isolation is **initial/experimental**; smoke-tested but not a full proof. Missing: ASID reuse/bitmap, SMP TLB shootdown, cross-process memory access proof tests, guard pages, shared-memory primitives.
 - PPI30 IRQ preemption works in QEMU smoke; missing stress/long-run, GIC/timer edge-case coverage, and real ARM hardware validation.
 - Known EL0 exception edge case may terminate spawned ELF task after output; root cause not fully isolated.
-- ELF64 loader is minimal: static ET_EXEC only, no arg/env/fork/wait/relocation/dynamic linker; partial-load rollback cleanup incomplete.
+- ELF64 loader is minimal: static ET_EXEC only, no argv/env/fork/wait/relocation/dynamic linker; failed PT_LOAD rolls back mapped pages and the ASID in the smoke test, but full transaction/resource ownership is not implemented.
 - Secondary CPUs are online but idle; no per-CPU runqueue, IPI or balancing.
 - MMU is coarse (1 GB kernel block, 2 MB user L3); no per-process address spaces, no demand paging, no full W^X.
 - Virtio drivers poll used ring; no device IRQ, no GPU 3D/cursor, no PCI virtio, no block partition table.
