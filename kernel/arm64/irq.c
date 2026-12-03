@@ -5,6 +5,7 @@
 #include "trap.h"
 #include "sched.h"
 #include "smp.h"
+#include "virtio.h"
 
 void irq_handler(trap_frame_t *tf)
 {
@@ -21,6 +22,8 @@ void irq_handler(trap_frame_t *tf)
         sched_tick();
         if(tf && sched_need_switch()) sched_schedule(tf);
         return;
+    } else if(id >= 48 && id < 80) {
+        virtio_irq(id);
     } else if(id == 1023) {
         return;
     }

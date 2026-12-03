@@ -22,7 +22,7 @@ This GitHub repository is the **VancOs ARM** repo (active/default, ARM-only). Th
 
 > **Honest status summary**
 > - **Active:** VancOs ARM (`bios`, `pcomm`, `uemacs`, `cc64`, `pdas`, `pdld`, SDK `hello`, `bootaa64.efi`, rootfs).
-> - **Experimental:** `kernel/arm64` QEMU `virt` skeleton builds cleanly; on this Termux device `qemu-system-aarch64 11.1.3` smoke passes. PPI30 timer IRQ preemption and a minimal `execelf` path work in QEMU smoke; known `bad syscall 7` edge case remains, and there is no stress/real ARM hardware validation.
+> - **Experimental:** `kernel/arm64` QEMU `virt` skeleton builds cleanly; on this Termux device `qemu-system-aarch64 11.1.3` smoke passes. PPI30 timer IRQ preemption, per-process TTBR0/ASID, static `ET_EXEC` `fork/wait/spawn/exec`, and Virtio-MMIO v1/v2 work in QEMU smoke; there is no stress/real ARM hardware validation.
 > - **Not in this ARM-only repo:** x64 kernel/drivers/SMP/networking/ucabi bridge. The x64 local tree can be restored from backup; hybrid stays local/experimental only.
 > - **No claim of a complete ARM OS.**
 
@@ -95,7 +95,7 @@ Useful for inspection:
   <img src="docs/assets/vancos-arm64-qemu-smoke.png" alt="VancOs ARM64 QEMU smoke" width="720">
 </p>
 
-<sub>QEMU `virt/cortex-a57`, serial smoke: `spawnuser`, `execelf /bin/helloelf`, `ps`, PPI30 timer IRQ preemption (experimental). The `bad syscall 7` line is a known debug edge case after ELF exit. This image is a rendered serial smoke capture, not a real framebuffer screenshot.</sub>
+<sub>QEMU `virt/cortex-a57`, serial smoke: `spawnuser`, `execelf /bin/helloelf`, `ps`, `fork/wait`, PPI30 timer IRQ preemption (experimental). This image is a rendered serial smoke capture, not a real framebuffer screenshot.</sub>
 
 ---
 
@@ -211,8 +211,8 @@ tree. It is **not** a full ARM64 kernel boot.
 - Builds cleanly with `clang --target=aarch64-unknown-none` + `ld.lld`.
 - On this Termux device, `./kernel/arm64/build.sh` and `./kernel/arm64/test.sh` pass with `qemu-system-aarch64 11.1.3`.
 - PPI30 timer IRQ preemption is enabled experimentally in QEMU smoke; no stress/long-run or real ARM hardware validation.
-- Minimal ELF64 loader (`execelf`) prints `ELF OK` in QEMU smoke; a known EL0 exception edge case can still terminate the spawned ELF task after output (isolated, kernel stays alive).
-- **Stage 01/02 hardening (experimental, smoke-tested):** PMM stats + invalid/double-free checks; MMU user map/unmap/address validation and W^X rejection; per-process user address spaces with a TTBR0/ASID bitmap (ASIDs allocated and freed; same-VA isolation smoke test passes, not an SMP isolation proof); EL0 sync faults terminate the offending task instead of halting the kernel; syscall ABI validation with `-errno` returns; anonymous `mmap/munmap/brk` inside a 1MB user window with rollback and reclaim tests; `fork/exec/wait/spawn` remain explicit `ENOSYS`; ELF64 loader checks magic/class/machine/phdr/bounds/alignment/overlap and rolled-back failed loads are smoke-tested. Missing: ASID generation/rollover hardening, SMP TLB shootdown, fork/exec/wait, guard pages, full resource ownership.
+- Minimal ELF64 loader (`execelf`) prints `ELF OK` in QEMU smoke; `SYS_EXEC` replaces a static `ET_EXEC` image in place. There is no argv/env, relocation, or dynamic linker.
+- **Stage 01/02 hardening (experimental, smoke-tested):** PMM stats + invalid/double-free checks; MMU user map/unmap/address validation and W^X rejection; per-process user address spaces with a 16-bit generation/slot TTBR0/ASID scheme (generation rollover and wrap refusal while ASes are live are smoke-tested); SGI TLB shootdown for SMP ASID teardown (3 acks on 4 CPUs); EL0 sync faults terminate the offending task instead of halting the kernel; syscall ABI validation with `-errno` returns; anonymous `mmap/munmap/brk` inside a 1MB user window with rollback and reclaim tests; real `fork/wait/spawn/exec` for static `ET_EXEC` (fork copies every page, no COW; exec replaces the image in place at fixed VA; no argv/env); ELF64 loader checks magic/class/machine/phdr/bounds/alignment/overlap and rolled-back failed loads are smoke-tested. Missing: COW/demand paging, argv/env, SMP scheduler, guard pages, full resource ownership.
 - Not a production OS; virtio/RAMFS/VancDisplay paths are best-effort/experimental.
 
 Details: [`kernel/arm64/README.md`](kernel/arm64/README.md)
@@ -266,7 +266,7 @@ This list is intentionally detailed.
 - **No production ARM64 kernel yet.** `kernel/arm64` is an experimental skeleton: MMU, page/heap allocators, preemptive scheduler, EL0 SVC demo and best-effort virtio drivers, but not a complete OS.
 - **No real hardware validation.** QEMU smoke is useful but not sufficient.
 - **AArch64 UEFI boot is limited.** `bootaa64.efi` loads a small BIOS/ELF flow; separate from `kernel/arm64`.
-- **ELF64 loader is minimal.** Static `ET_EXEC`, no argv/env/fork/wait/relocation/dynamic linker; W^X and per-process TTBR0/ASID are applied, failed PT_LOAD is smoke-tested for page/ASID rollback, and a known `bad syscall 7` edge case remains.
+- **ELF64 loader is minimal.** Static `ET_EXEC`; no argv/env/relocation/dynamic linker. `fork/wait/spawn/exec` exist; `fork` copies every page (no COW) and `exec` replaces the image at a fixed VA. W^X and per-process TTBR0/ASID are applied, and failed PT_LOAD is smoke-tested for page/ASID rollback.
 
 ### Toolchain / userland
 

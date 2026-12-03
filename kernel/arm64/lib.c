@@ -34,6 +34,12 @@ static void putdec_signed(long v)
 
 void kprintf(const char *fmt, ...)
 {
+    /* Serialise a whole line: a timer IRQ that switches to another task in
+     * the middle of a kprintf otherwise interleaves the two lines. */
+    unsigned long daif;
+    __asm__ volatile("mrs %0, daif" : "=r"(daif));
+    __asm__ volatile("msr daifset, #2" ::: "memory");
+
     va_list ap;
     va_start(ap, fmt);
     for(; *fmt; fmt++){
@@ -52,4 +58,10 @@ void kprintf(const char *fmt, ...)
         else { uart_putc('%'); uart_putc(*fmt); }
     }
     va_end(ap);
+    __asm__ volatile("msr daif, %0" :: "r"(daif) : "memory");
 }
+
+/* Compiler-emitted structure copies may reference memcpy/memset even with
+ * -fno-builtin. Keep them inside the freestanding runtime. */
+void *memcpy(void *d, const void *s, size_t n) { return kmemcpy(d, s, n); }
+void *memset(void *d, int c, size_t n) { return kmemset(d, c, n); }

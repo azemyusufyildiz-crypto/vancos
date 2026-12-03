@@ -10,8 +10,8 @@ ELF64, giriş `0x40080000`.
 - **Temiz derleniyor**: `clang --target=aarch64-unknown-none` + `ld.lld`.
 - **QEMU smoke**: bu Termux cihazında `qemu-system-aarch64 11.1.3` ile `./kernel/arm64/build.sh` ve `./kernel/arm64/test.sh` geçiyor.
 - **Timer IRQ/preemption (deneysel)**: `enable_irqs()` açık; CNTP PPI30 GIC’te etkin. Handler akışı `tval reload -> gic_eoi -> sched_tick/schedule`. Shell polling tick kaldırıldı. QEMU smoke’ta `spawn/sleep/spawnuser/execelf` çalışıyor; kapsamlı stress/uzun koşu ve gerçek ARM donanım doğrulaması yok.
-- **ELF64 loader (deneysel, minimal)**: RAMFS’ten statik `ET_EXEC` AArch64 segmentlerini yükleyen `execelf` var; user stack ayrı RW+NX sayfa olarak map ediliyor. argv/env/fork/wait/relocation/dinamik linker yok. İlk per-process TTBR0/ASID izolasyonu var; SMP altında kanıtlanmış değil. Çıktı sonrası bilinen bir EL0 exception kenar durumu ELF task’ını sonlandırabiliyor; kernel ayakta kalıyor.
-- **Stage 01/02 sertleştirme (deneysel, smoke-tested)**: PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; TTBR0/ASID bitmap’i ile per-process user address space (ayır/serbest bırak; aynı VA izolasyon smoke testi geçiyor, SMP izolasyon kanıtı değil); EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması ve `-errno` dönüşleri; 1MB user penceresinde anonymous `mmap/munmap/brk`, rollback/geri kazanım testleriyle; `fork/exec/wait/spawn` açık `ENOSYS`; ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri ve başarısız yüklemenin sayfa/ASID rollback’i. Eksik: ASID generation/rollover sertleştirmesi, SMP TLB shootdown, fork/exec/wait, guard page, tam resource ownership.
+- **ELF64 loader (deneysel, minimal)**: RAMFS’ten statik `ET_EXEC` AArch64 segmentlerini yükleyen `execelf` var; user stack ayrı RW+NX sayfa olarak map ediliyor. `fork/wait/spawn/exec` çalışıyor; `fork` tüm sayfaları kopyalar (COW yok), `exec` sabit VA’da imajı yerinde değiştirir. argv/env, relokasyon ve dinamik linker yok. Per-process TTBR0/ASID izolasyonu ve SMP TLB shootdown var; SMP scheduler yok.
+- **Stage 01/02 sertleştirme (deneysel, smoke-tested)**: PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; 16-bit generation/slot şemalı TTBR0/ASID ile per-process user address space (generation rollover ve canlı AS varken wrap reddi test edildi); SMP ASID teardown için SGI TLB shootdown (4 CPU’da 3 ack); EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması ve `-errno` dönüşleri; 1MB user penceresinde anonymous `mmap/munmap/brk`, rollback/geri kazanım testleriyle; statik `ET_EXEC` üzerinde gerçek `fork/wait/spawn/exec` (fork tam sayfa kopyası/COW yok, exec sabit VA’da yerinde, argv/env yok); ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri ve başarısız yüklemenin sayfa/ASID rollback’i. Eksik: COW/demand paging, argv/env, SMP scheduler, guard page, tam resource ownership.
 - **Gerçek ARM donanım testi yok**.
 - **Öğrenme/deneysel iskelet**; üretim OS değil. Virtio IRQ/timeout, RAMFS snapshot sağlamlaştırması, SMP runtime scheduler tamamlanmadı.
 
@@ -20,15 +20,15 @@ ELF64, giriş `0x40080000`.
 - **Boot**: EL1h (`SP_EL1`), BSS temizleme, VBAR vektör tablosu.
 - **Konsol**: PL011 UART, `kprintf`, `klog`/`dmesg`.
 - **Exception/SVC**: 296-byte trap frame, ESR/FAR/SP_EL0 kaydet/yükle, SVC dispatch. EL0 bilinmeyen SVC task’ı sonlandırır (deneysel hardening).
-- **Syscall ABI** (`x0` numara, `x1-x4` arg, `x0` dönüş): `write`, `exit`, `getpid`, `yield`, `sleep`, `meminfo`.
+- **Syscall ABI** (`x0` numara, `x1-x4` arg, `x0` dönüş): `write`, `exit`, `getpid`, `yield`, `sleep`, `meminfo`, `open/close/read`, `mmap/munmap/brk`, `gettime`, `fork/wait/spawn/exec`.
 - **MMU**: cihaz MMIO + normal RAM identity map, MAIR/TCR/SCTLR; `0x10000000` bölgesinde küçük L3 user page table, EL0 code RO+X, stack RW+NX.
 - **Bellek**: PMM (32 MB arena) ve boundary-tag `kmalloc/kzalloc/kfree` (coalescing).
 - **Scheduler**: CNTP 100 Hz PPI30 IRQ ile preemptive tick/schedule (deneysel). Exception-frame context switch EL1 kernel ve EL0 user task’ları paylaşır; `ps/spawn/spawnuser/sleep/yield`.
-- **EL0/ELF64**: `spawnuser` küçük demo image ile EL0 SVC akışını test eder. `execelf /bin/helloelf` RAMFS’ten statik ET_EXEC AArch64 ELF yükler, user stack map eder, `ic iallu` sonrası EL0’a girer.
+- **EL0/ELF64**: `spawnuser` küçük demo image ile EL0 SVC akışını test eder. `execelf /bin/helloelf` RAMFS’ten statik ET_EXEC AArch64 ELF yükler, user stack map eder, `ic iallu` sonrası EL0’a girer. `/bin/forktest` fork+wait ile child status 42’yi reap eder; `/bin/spawntest` ve `/bin/exectest` spawn/exec yollarını smoke eder.
 - **RAMFS/VFS**: `ls/cat/write/append/mkdir/touch/rm/cd/pwd/stat` + `fssave/fsload` (virtio-blk sector 1, ham snapshot; gerçek FS değil).
-- **Virtio-MMIO**: v1/v2 transport ve split virtqueue. blk/rng/gpu/net/input best-effort; used-ring polling, device IRQ yok.
+- **Virtio-MMIO**: v1/v2 transport ve split virtqueue. blk/rng/gpu/net/input best-effort; rng/blk IRQ ack + timer timeout/recover var, tam IRQ-driven çok kuyruk yolu yok.
 - **GUI/VancDisplay**: `gui` basit framebuffer event loop; VancDisplay Wayland uyumlu değil, deneysel native scaffold (`vdinfo/vddemo/vdmove/vdclose/vdfocus`).
-- **SMP**: PSCI `CPU_ON` CPU1-3 idle; scheduler CPU0’da.
+- **SMP**: PSCI `CPU_ON` CPU1-3 idle; scheduler CPU0’da; SGI TLB shootdown secondary’lere yayınlanır.
 - **Tanılama**: `mem/hexdump/memtest`, `cpuinfo/uptime`, PL031 `rtc/date`, PSCI `reboot/poweroff`.
 
 ## VancDisplay (DENEYSEL)
@@ -49,12 +49,12 @@ ELF64, giriş `0x40080000`.
 
 ## Bilinen boşluklar
 
-- Per-process TTBR0/ASID izolasyonu **başlangıç/deneysel**; smoke-tested ama tam kanıt değil. Eksik: ASID reuse/bitmap, SMP TLB shootdown, süreçler arası bellek erişimi kanıt testleri, guard page, shared-memory primitive’leri.
+- Per-process TTBR0/ASID izolasyonu **deneysel**; generation/slot ve SMP TLB shootdown smoke-tested, tam kanıt değil. Eksik: COW/demand paging, süreçler arası bellek erişimi kanıt testleri, guard page, shared-memory primitive’leri.
 - PPI30 IRQ preemption QEMU smoke’ta çalışıyor; stress/uzun koşu, GIC/timer kenar durumları ve gerçek ARM donanım doğrulaması eksik.
-- Çıktı sonrası bilinen EL0 exception kenar durumu ELF task’ını sonlandırabiliyor; kök neden tam izole değil.
-- ELF64 loader minimal: static ET_EXEC, argv/env/fork/wait/relocation/dinamik linker yok; başarısız PT_LOAD smoke testte sayfa ve ASID’i geri alıyor, ancak tam transaction/resource ownership yok.
+- ELF loader yükleme sırasında TTBR0 değiştirmez (explicit AS map); böylece timer preemption yükleme sırasında AS karışmasına yol açmaz.
+- ELF64 loader minimal: static ET_EXEC, argv/env/relokasyon/dinamik linker yok; `fork/wait/spawn/exec` var (fork tam kopya, COW yok). Başarısız PT_LOAD smoke testte sayfa ve ASID’i geri alıyor, ancak tam transaction/resource ownership yok.
 - Secondary CPU’lar idle; per-CPU runqueue/IPI/balancing yok.
-- MMU kaba (1 GB kernel block, 2 MB user L3); process adres alanı/demand paging/tam W^X yok.
+- MMU kaba (1 GB kernel block, 2 MB user L3); demand paging/COW yok.
 - Virtio sürücüleri used-ring poll ediyor; device IRQ, GPU 3D/cursor, PCI virtio, block partition yok.
 - `fssave/fsload` ham sabit snapshot; magic/version/checksum yok.
 - TCP/IP, USB, audio yok. GUI/VancDisplay event routing ve policy minimal.

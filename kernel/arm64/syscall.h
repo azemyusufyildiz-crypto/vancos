@@ -18,13 +18,17 @@
 #define SYS_MUNMAP  10UL  /* x1=addr, x2=len */
 #define SYS_BRK     11UL  /* x1=new brk, 0=query */
 #define SYS_GETTIME 12UL  /* x1=user timespec* optional; returns ticks/ms for now */
-#define SYS_FORK    13UL  /* future-compatible, ENOSYS */
-#define SYS_EXEC    14UL  /* future-compatible, ENOSYS */
-#define SYS_WAIT    15UL  /* future-compatible, ENOSYS */
-#define SYS_SPAWN   16UL  /* future-compatible, ENOSYS */
+#define SYS_FORK    13UL  /* clone current user AS, returns 0 in child */
+#define SYS_EXEC    14UL  /* replace current image (fixed-VA ET_EXEC) */
+#define SYS_WAIT    15UL  /* x1=pid (-1 any), x2=status*; reaps a child */
+#define SYS_SPAWN   16UL  /* x1=path; load a child ELF from RAMFS */
+
+/* Internal: syscall frame was rewound for a blocking-wait retry. */
+#define SYS_RETRY   0x5359535245545259UL
 
 #define SYS_EPERM   1UL
 #define SYS_ENOENT  2UL
+#define SYS_ECHILD  10UL
 #define SYS_ENOMEM  12UL
 #define SYS_EFAULT  14UL
 #define SYS_EINVAL  22UL

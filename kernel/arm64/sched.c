@@ -17,6 +17,10 @@
 static task_t tasks[TASK_MAX];
 static int current_id;
 static volatile int need_switch;
+static unsigned int fork_count;
+static unsigned int reap_count;
+
+#define WAIT_NONE (-2)
 
 static void task_trampoline(void);
 static task_t *pick_next(void);
@@ -29,19 +33,42 @@ void sched_init(void)
     tasks[0].is_user = 0;
     tasks[0].as = *mmu_kernel_as();
     tasks[0].as.active = 1;
+    tasks[0].parent_id = -1;
+    tasks[0].wait_pid = WAIT_NONE;
     for(int i=0;i<23 && "shell"[i];i++) tasks[0].name[i]="shell"[i];
     current_id = 0;
     need_switch = 0;
+    fork_count = reap_count = 0;
 }
 
 void sched_clear_need_switch(void) { need_switch = 0; }
 int sched_need_switch(void) { return need_switch; }
 int sched_current_id(void) { return current_id; }
 
+static void release_task(task_t *t)
+{
+    if(t->stack) kfree(t->stack);
+    int id = t->id;
+    kmemset(t, 0, sizeof(*t));
+    t->id = id;
+    t->state = TASK_UNUSED;
+    t->wait_pid = WAIT_NONE;
+}
+
 static task_t *slot_alloc(void)
 {
+    for(int i=0;i<TASK_MAX;i++)
+        if(tasks[i].state == TASK_UNUSED) return &tasks[i];
+
+    /* Table full: reclaim a zombie nobody is blocked on. */
     for(int i=0;i<TASK_MAX;i++) {
-        if(tasks[i].state == TASK_UNUSED || tasks[i].state == TASK_DONE) return &tasks[i];
+        if(tasks[i].state != TASK_DONE || i == current_id) continue;
+        int p = tasks[i].parent_id;
+        if(p >= 0 && p < TASK_MAX && tasks[p].state == TASK_SLEEPING &&
+           (tasks[p].wait_pid == -1 || tasks[p].wait_pid == i))
+            continue;
+        release_task(&tasks[i]);
+        return &tasks[i];
     }
     return (task_t*)0;
 }
@@ -69,13 +96,16 @@ int sched_spawn_kernel(const char *name, void (*entry)(void*), void *arg)
 
     kmemset(t, 0, sizeof(*t));
     t->id = (int)(t - tasks);
-    t->state = TASK_READY;
+    t->state = TASK_INIT;
     t->is_user = 0;
+    t->parent_id = current_id;
+    t->wait_pid = WAIT_NONE;
     for(int i=0;i<23 && name[i];i++) t->name[i] = name[i];
 
     init_frame(t, (unsigned long)task_trampoline, SPSR_EL1H_DI, 0, stack);
     t->frame.x[19] = (unsigned long)entry;
     t->frame.x[20] = (unsigned long)arg;
+    t->state = TASK_READY;
     return t->id;
 }
 
@@ -111,8 +141,10 @@ static int spawn_user_common(const char *name, unsigned long entry, const void *
 
     kmemset(t, 0, sizeof(*t));
     t->id = (int)(t - tasks);
-    t->state = TASK_READY;
+    t->state = TASK_INIT;
     t->is_user = 1;
+    t->parent_id = current_id;
+    t->wait_pid = WAIT_NONE;
     t->user_code_pa = code_pa;
     t->user_stack_pa = stack_pa;
     for(int i=0;i<23 && name[i];i++) t->name[i] = name[i];
@@ -137,6 +169,7 @@ static int spawn_user_common(const char *name, unsigned long entry, const void *
     }
 
     init_frame(t, entry, 0x0UL, (unsigned long)t->ustack_va, stack);
+    t->state = TASK_READY;
     return t->id;
 }
 
@@ -152,31 +185,32 @@ int sched_spawn_user(const char *name)
     return spawn_user_common(name, MMU_USER_VA_BASE, code, sizeof(code));
 }
 
-int sched_spawn_user_elf(const char *name, unsigned long entry, void *user_stack_pa, unsigned long user_sp)
+int sched_spawn_user_elf(const char *name, unsigned long entry, mmu_as_t *loaded_as,
+                         void *user_stack_pa, unsigned long user_sp)
 {
     task_t *t = slot_alloc();
     if(!t) return -1;
+    if(!loaded_as || !loaded_as->active) return -3;
     void *stack = kmalloc(TASK_STACK);
     if(!stack) return -2;
     kmemset(t, 0, sizeof(*t));
     t->id = (int)(t - tasks);
-    t->state = TASK_READY;
+    t->state = TASK_INIT;
     t->is_user = 1;
-    /* ELF pages are in current AS L3; take ownership by moving AS to task. */
-    mmu_as_t *cur = mmu_current_as();
-    unsigned int load_asid = cur->asid;
-    t->as = *cur;
-    /* Keep load ASID for now; mark ownership moved. */
-    kmemset(cur, 0, sizeof(*cur));
-    cur->active = 0;
-    (void)load_asid;
+    t->parent_id = current_id;
+    t->wait_pid = WAIT_NONE;
+    /* Inherit the open-fd table (spawn is a child, not an in-place exec). */
+    for(int fd=0; fd<TASK_FD_MAX; fd++) t->fds[fd] = tasks[current_id].fds[fd];
+    /* Take ownership of the fully loaded address space. The loader never
+     * switched TTBR0, so current_as is untouched here. */
+    t->as = *loaded_as;
+    kmemset(loaded_as, 0, sizeof(*loaded_as));
     t->user_code_pa = 0; /* pages tracked in t->as.l3 and freed by mmu_as_destroy */
     t->user_stack_pa = user_stack_pa;
     for(int i=0;i<23 && name[i];i++) t->name[i] = name[i];
     t->ustack_va = (void*)user_sp;
     init_frame(t, entry, 0x0UL, user_sp, stack);
-    mmu_as_switch(mmu_kernel_as());
-    __asm__ volatile("dsb ish\n\tic iallu\n\tdsb ish\n\tisb" ::: "memory");
+    t->state = TASK_READY;
     return t->id;
 }
 
@@ -304,7 +338,7 @@ int sched_fd_read(int fd, void *buf, unsigned long len)
     return (int)len;
 }
 
-void sched_exit_current(void)
+void sched_exit_current(int status)
 {
     task_t *t = &tasks[current_id];
     for(int fd=3; fd<TASK_FD_MAX; fd++) { t->fds[fd].used = 0; t->fds[fd].node = 0; t->fds[fd].off = 0; }
@@ -316,9 +350,86 @@ void sched_exit_current(void)
         t->user_stack_pa = 0;
         t->ustack_va = 0;
     }
+    t->exit_status = status;
     t->state = TASK_DONE;
+
+    /* Wake a parent blocked in wait() for this pid (or any pid). */
+    int p = t->parent_id;
+    if(p >= 0 && p < TASK_MAX && tasks[p].state == TASK_SLEEPING &&
+       (tasks[p].wait_pid == -1 || tasks[p].wait_pid == t->id)) {
+        tasks[p].state = TASK_READY;
+        tasks[p].wait_pid = WAIT_NONE;
+    }
     need_switch = 1;
 }
+
+int sched_fork(trap_frame_t *tf)
+{
+    task_t *cur = &tasks[current_id];
+    if(!tf || !cur->is_user || !cur->as.active) return -1;
+    task_t *t = slot_alloc();
+    if(!t) return -2;
+    void *stack = kmalloc(TASK_STACK);
+    if(!stack) return -3;
+
+    int id = (int)(t - tasks);
+    kmemset(t, 0, sizeof(*t));
+    t->id = id;
+    t->state = TASK_INIT;
+    t->is_user = 1;
+    t->parent_id = current_id;
+    t->wait_pid = WAIT_NONE;
+    for(int i=0;i<23 && cur->name[i];i++) t->name[i] = cur->name[i];
+    for(int fd=0; fd<TASK_FD_MAX; fd++) t->fds[fd] = cur->fds[fd];
+
+    if(mmu_as_create(&t->as, 0) != 0) { kfree(stack); release_task(t); return -4; }
+    if(mmu_as_clone(&t->as, &cur->as) != 0) {
+        mmu_as_destroy(&t->as);
+        kfree(stack);
+        release_task(t);
+        return -5;
+    }
+
+    t->ustack_va = cur->ustack_va;
+    t->stack = stack;
+    t->frame = *tf;
+    t->frame.x[0] = 0; /* fork() returns 0 in the child */
+    t->frame.ksp = ((unsigned long)stack + TASK_STACK - TRAP_FRAME_ALLOC_SIZE) & ~15UL;
+    kmemcpy((void*)t->frame.ksp, &t->frame, TRAP_FRAME_SAVE_SIZE);
+    t->state = TASK_READY;
+    fork_count++;
+    return id;
+}
+
+int sched_wait(int pid, int *status_out)
+{
+    /* Remember what we are waiting for so exit can wake us directly. */
+    tasks[current_id].wait_pid = pid;
+    for(int i=0;i<TASK_MAX;i++) {
+        if(i == current_id) continue;
+        if(tasks[i].state != TASK_DONE) continue;
+        if(tasks[i].parent_id != current_id) continue;
+        if(pid != -1 && pid != i) continue;
+        if(status_out) *status_out = tasks[i].exit_status;
+        int id = tasks[i].id;
+        release_task(&tasks[i]);
+        tasks[current_id].wait_pid = WAIT_NONE;
+        reap_count++;
+        return id;
+    }
+    for(int i=0;i<TASK_MAX;i++) {
+        if(i == current_id) continue;
+        if(tasks[i].state == TASK_UNUSED) continue;
+        if(tasks[i].parent_id != current_id) continue;
+        if(pid != -1 && pid != i) continue;
+        return -2; /* child exists but has not exited; keep wait_pid */
+    }
+    tasks[current_id].wait_pid = WAIT_NONE;
+    return -1; /* ECHILD */
+}
+
+int sched_reap_count(void) { return (int)reap_count; }
+int sched_fork_count(void) { return (int)fork_count; }
 
 void sched_mark_sleeping(unsigned long ticks)
 {
@@ -345,7 +456,7 @@ static void task_trampoline(void)
     unsigned long fn, arg;
     __asm__ volatile("mov %0, x19\n\tmov %1, x20" : "=r"(fn), "=r"(arg));
     ((void (*)(void*))fn)((void*)arg);
-    sched_exit_current();
+    sched_exit_current(0);
     sched_yield();
     for(;;) __asm__ volatile("wfe");
 }
@@ -363,8 +474,10 @@ void cmd_ps(void)
             case TASK_DONE: st="done"; break;
             default: break;
         }
-        kprintf("%d  %s  %d %lu  %s%s\n", tasks[i].id, st, tasks[i].is_user,
-                tasks[i].ticks_run, tasks[i].name, i==current_id?" *":"");
+        kprintf("%d  %s  %d %lu  %s ppid=%d status=%d%s\n", tasks[i].id, st,
+                tasks[i].is_user, tasks[i].ticks_run, tasks[i].name,
+                tasks[i].parent_id, tasks[i].exit_status,
+                i==current_id?" *":"");
     }
 }
 

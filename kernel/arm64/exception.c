@@ -63,17 +63,18 @@ void exception_handler(unsigned long type, trap_frame_t *tf)
 
     /* SVC from AArch64: EC=0x15, works from EL1h kernel tasks and EL0 tasks. */
     if(ec == 0x15) {
+        /* On AArch64 ELR already holds the address after SVC. A blocking
+         * syscall that wants to re-run the SVC subtracts 4 itself. */
         unsigned long ret = syscall_dispatch(tf->x[0], tf->x[1], tf->x[2],
                                              tf->x[3], tf->x[4], tf);
-        tf->x[0] = ret;
-        tf->elr += 4;
+        if(ret != SYS_RETRY) tf->x[0] = ret;
         return;
     }
 
     /* Stage 01: isolate recoverable EL0 faults to the offending process. */
     if(is_el0_tf(tf) && (type == 8 || type == 9 || type == 10 || type == 11)) {
         dump_exception(type, tf, 0);
-        sched_exit_current();
+        sched_exit_current(128);
         sched_schedule(tf);
         return;
     }

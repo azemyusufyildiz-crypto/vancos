@@ -22,10 +22,19 @@ memtest
 mmutest
 mmaptest
 elftest
+rng
+virtio
+rngreset
 spawnuser
 spawnuser
 sleep 300
 ps
+execelf /bin/forktest
+sleep 400
+execelf /bin/spawntest
+sleep 400
+execelf /bin/exectest
+sleep 400
 execelf /bin/helloelf
 sleep 300
 execelf /bin/badread
@@ -36,7 +45,7 @@ vdinfo
 poweroff
 CMD
 )
-( printf '%s\n' "$CMDS"; sleep 12 ) | timeout 35 "$QEMU" -machine virt -cpu cortex-a57 -m 256M -nographic -no-reboot -kernel "$K" -serial mon:stdio > "$OUT" 2>&1 || true
+( printf '%s\n' "$CMDS"; sleep 18 ) | timeout 55 "$QEMU" -machine virt -cpu cortex-a57 -m 256M -nographic -no-reboot -kernel "$K" -device virtio-rng-device -serial mon:stdio > "$OUT" 2>&1 || true
 
 pass(){ echo "PASS: $1"; }
 fail(){ echo "FAIL: $1"; tail -80 "$OUT"; exit 1; }
@@ -50,8 +59,17 @@ need "memtest: OK"
 need "mmutest: PASS"
 need "mmaptest: PASS"
 need "elftest: PASS"
+need "virtio-rng 32 bytes:"
+need "rngreset: PASS"
+grep -Eq "virtio: [1-9][0-9]* IRQs acknowledged" "$OUT" && pass "virtio IRQ ack" || fail "virtio IRQ ack"
 need "ELF OK"
 need "execelf: spawned pid="
+need "forkwait-child"
+need "forkwait-parent"
+need "forktest ppid=0 status=42"
+need "spawn-done"
+need "exec: pid="
+if grep -Fq "exec-fail" "$OUT"; then fail "exec-fail (exec did not replace image)"; fi
 need "per-process TTBR0"
 need "User task terminated"
 need "VancDisplay (EXPERIMENTAL, not Wayland)"

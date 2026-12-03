@@ -28,6 +28,8 @@ typedef struct {
     unsigned long base;
     unsigned int version; /* 1 = legacy, 2 = modern */
     unsigned int device;
+    unsigned int slot;
+    unsigned int irq;
 } virtio_dev_t;
 
 typedef struct {
@@ -64,6 +66,7 @@ typedef struct {
     volatile vq_used_t *used;
     unsigned short next_free;
     unsigned short last_used;
+    unsigned long ring;
 } virtqueue_t;
 
 int virtio_find(unsigned int device_id, virtio_dev_t *out);
@@ -79,9 +82,12 @@ int virtio_queue_setup(virtio_dev_t *dev, unsigned int queue,
                        virtqueue_t *vq);
 int vq_add(virtqueue_t *vq, unsigned long *addrs, unsigned int *lens,
            unsigned short *flags, int n, unsigned int *len_out);
+int virtio_queue_recover(virtqueue_t *vq);
 int vq_wait(virtqueue_t *vq, unsigned int *len_out);
 int vq_trywait(virtqueue_t *vq, unsigned int *len_out);
 void vq_notify(virtqueue_t *vq, unsigned int queue);
 unsigned int virtio_config_u32(const virtio_dev_t *dev, unsigned int off);
+void virtio_irq(unsigned int id);
+unsigned long virtio_irq_count(void);
 
 #endif

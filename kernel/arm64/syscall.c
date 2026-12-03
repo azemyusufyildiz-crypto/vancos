@@ -44,6 +44,7 @@ static int user_cstr_ok(trap_frame_t *tf, unsigned long addr, unsigned long max)
 }
 
 #define MAP_FIXED 0x10UL
+#define SYS_EAGAIN_OR_EWOULDBLOCK 11UL
 
 static unsigned long page_up(unsigned long v)
 {
@@ -211,8 +212,64 @@ unsigned long syscall_dispatch(unsigned long n, unsigned long a0,
         }
         return sys_brk(a0);
     }
-    if(n == SYS_FORK || n == SYS_EXEC || n == SYS_WAIT || n == SYS_SPAWN)
-        return sys_err(SYS_ENOSYS);
+    if(n == SYS_FORK) {
+        if(tf && !is_el0(tf)) return sys_err(SYS_EPERM);
+        int r = sched_fork(tf);
+        return r < 0 ? sys_err(SYS_ENOMEM) : (unsigned long)r;
+    }
+    if(n == SYS_WAIT) {
+        if(tf && !is_el0(tf)) return sys_err(SYS_EPERM);
+        long pid = (long)a0;
+        for(;;) {
+            int st = 0;
+            int r = sched_wait((int)pid, &st);
+            if(r > 0) {
+                if(a1) {
+                    if(!user_range_ok(tf, a1, sizeof(int), 1)) return sys_err(SYS_EFAULT);
+                    *(int*)a1 = st;
+                }
+                return (unsigned long)r;
+            }
+            if(r == -1) return sys_err(SYS_ECHILD);
+            /* -2: child is still alive. Rewind the SVC and sleep one tick,
+             * then retry wait() after the timer wakes us. */
+            if(!tf) return sys_err(SYS_EAGAIN_OR_EWOULDBLOCK);
+            tf->elr -= 4;
+            tf->x[0] = SYS_WAIT;
+            sched_mark_sleeping(1);
+            sched_schedule(tf);
+            return SYS_RETRY;
+        }
+    }
+    if(n == SYS_SPAWN) {
+        if(tf && !is_el0(tf)) return sys_err(SYS_EPERM);
+        if(!user_cstr_ok(tf, a0, 128)) return sys_err(SYS_EFAULT);
+        /* The loader switches address spaces; copy the path into kernel RAM
+         * first so it stays readable under every AS. */
+        char kpath[128];
+        const char *p = (const char*)a0;
+        if(tf && is_el0(tf)) {
+            int i = 0;
+            for(; i<127 && ((const char*)a0)[i]; i++) kpath[i] = ((const char*)a0)[i];
+            kpath[i] = 0;
+            p = kpath;
+        }
+        extern int elf64_exec_ramfs(const char *path);
+        int r = elf64_exec_ramfs(p);
+        return r < 0 ? sys_err(SYS_ENOENT) : (unsigned long)r;
+    }
+    if(n == SYS_EXEC) {
+        if(tf && !is_el0(tf)) return sys_err(SYS_EPERM);
+        if(!tf) return sys_err(SYS_ENOSYS);
+        if(!user_cstr_ok(tf, a0, 128)) return sys_err(SYS_EFAULT);
+        char kpath[128];
+        int i = 0;
+        for(; i<127 && ((const char*)a0)[i]; i++) kpath[i] = ((const char*)a0)[i];
+        kpath[i] = 0;
+        extern int elf64_exec_replace(const char *path, trap_frame_t *tf);
+        int r = elf64_exec_replace(kpath, tf);
+        return r < 0 ? sys_err(SYS_ENOENT) : 0;
+    }
 
     if(!tf) {
         if(n == SYS_EXIT || n == SYS_YIELD) return 0;
@@ -249,28 +306,29 @@ unsigned long syscall_dispatch(unsigned long n, unsigned long a0,
     }
     if(n == SYS_YIELD) { sched_schedule(tf); return 0; }
     if(n == SYS_EXIT) {
-        sched_exit_current();
+        sched_exit_current((int)a0);
         sched_schedule(tf);
         return 0;
     }
 
-    if(is_el0(tf) && tf->elr >= USER_VA_BASE && tf->elr < USER_VA_BASE + USER_VA_SPAN) {
-        unsigned int ins = *(volatile unsigned int*)tf->elr;
+    unsigned long svc_elr = tf ? tf->elr - 4 : 0;
+    if(is_el0(tf) && svc_elr >= USER_VA_BASE && svc_elr < USER_VA_BASE + USER_VA_SPAN) {
+        unsigned int ins = *(volatile unsigned int*)svc_elr;
         if((ins & 0xffe0001f) != 0xd4000001) {
-            sched_exit_current();
+            sched_exit_current(38);
             sched_schedule(tf);
             return 0;
         }
     }
     kprintf("[svc] bad syscall %lu (%s)\n", n, svc_name(n));
-    if(is_el0(tf)) { sched_exit_current(); sched_schedule(tf); return sys_err(SYS_ENOSYS); }
+    if(is_el0(tf)) { sched_exit_current(38); sched_schedule(tf); return sys_err(SYS_ENOSYS); }
     return sys_err(SYS_ENOSYS);
 }
 
 
 void syscall_init(void)
 {
-    kprintf("syscall: ABI v0.1-stage02 write/exit/getpid/yield/sleep/meminfo/open/close/read/gettime/mmap/munmap/brk\n");
+    kprintf("syscall: ABI v0.2-stage02 write/exit/getpid/yield/sleep/meminfo/open/close/read/gettime/mmap/munmap/brk/fork/wait/spawn/exec\n");
 }
 
 void cmd_syscall_test(void)
@@ -279,5 +337,6 @@ void cmd_syscall_test(void)
     syscall_dispatch(SYS_WRITE, (unsigned long)"hello-from-svc\n", 15, 0, 0, (trap_frame_t*)0);
     kprintf("syscall test: getpid=%lu\n", syscall_dispatch(SYS_GETPID, 0, 0, 0, 0, (trap_frame_t*)0));
     kprintf("syscall test: gettime=%lu ms\n", syscall_dispatch(SYS_GETTIME, 0, 0, 0, 0, (trap_frame_t*)0));
-    kprintf("syscall test: fork=%ld (expect -ENOSYS)\n", (long)syscall_dispatch(SYS_FORK, 0, 0, 0, 0, (trap_frame_t*)0));
+    kprintf("syscall test: fork=%ld (needs an EL0 frame)\n", (long)syscall_dispatch(SYS_FORK, 0, 0, 0, 0, (trap_frame_t*)0));
+    kprintf("syscall test: wait=%ld (needs an EL0 frame)\n", (long)syscall_dispatch(SYS_WAIT, (unsigned long)-1, 0, 0, 0, (trap_frame_t*)0));
 }

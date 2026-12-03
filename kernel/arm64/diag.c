@@ -224,3 +224,22 @@ void cmd_fdt(void)
     else
         kprintf("FDT: no usable /memory reg\n");
 }
+
+void cmd_asidtest(void)
+{
+    static mmu_as_t ases[256];
+    unsigned int made = 0;
+    unsigned int start_gen = mmu_asid_generation();
+    for(unsigned int i=0;i<256;i++) {
+        if(mmu_as_create(&ases[i], 0) != 0) break;
+        made++;
+    }
+    unsigned int gen = mmu_asid_generation();
+    unsigned int live = mmu_asid_live();
+    for(unsigned int i=0;i<made;i++) mmu_as_destroy(&ases[i]);
+    unsigned int after = mmu_asid_live();
+
+    int ok = made >= 256 && gen > start_gen && after == 0;
+    kprintf("asidtest: %s (made=%u start_gen=%u gen=%u live_before_free=%u live_after=%u)\n",
+            ok ? "PASS" : "FAIL", made, start_gen, gen, live, after);
+}

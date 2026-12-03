@@ -33,10 +33,21 @@ int virtio_rng_read(void *buf, unsigned int len)
     unsigned short flags = VQ_DESC_F_WRITE;
     unsigned int used_len = 0;
 
-    if(vq_add(&rng_vq, &addr, &l, &flags, 1, (unsigned int*)0) < 0) return -2;
-    vq_notify(&rng_vq, 0);
-    if(vq_wait(&rng_vq, &used_len) != 0) return -3;
-    return (int)(used_len < len ? used_len : len);
+    for(int attempt=0; attempt<2; attempt++) {
+        if(vq_add(&rng_vq, &addr, &l, &flags, 1, (unsigned int*)0) < 0) return -2;
+        vq_notify(&rng_vq, 0);
+        int w = vq_wait(&rng_vq, &used_len);
+        if(w == 0) return (int)(used_len < len ? used_len : len);
+        if(w != -2) return -3;
+        if(virtio_queue_recover(&rng_vq) != 0) return -4;
+    }
+    return -3;
+}
+
+int virtio_rng_recover(void)
+{
+    if(!rng_ready) return -1;
+    return virtio_queue_recover(&rng_vq);
 }
 
 void cmd_rng(void)

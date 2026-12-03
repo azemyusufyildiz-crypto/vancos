@@ -7,8 +7,10 @@
  * - Kernel RAM identity map: L1[1] 1GB block 0x40000000, EL1-only.
  * - Device MMIO: shared L2 table in L1[0], EL1-only, NX.
  * - User: per-AS L3 table in L2[128], VA MMU_USER_VA_BASE..+SPAN.
- * - TTBR0_EL1 = (ASID<<48) | L0_pa. ASIDs are small (1..255), kernel ASID 0.
- * Limitation: 4KB pages only in user window, no demand paging/COW, single-core.
+ * - TTBR0_EL1 = (ASID<<48) | L0_pa. 16-bit ASIDs are split into an 8-bit
+ *   generation and an 8-bit slot; a generation rollover flushes all TLBs
+ *   before slots are reused. Kernel ASID 0.
+ * Limitation: 4KB pages only in user window, no demand paging/COW.
  */
 
 #define PTE_VALID     (1UL << 0)
@@ -33,25 +35,66 @@ static unsigned long *kernel_l3_user;
 static mmu_as_t kernel_as;
 static mmu_as_t *current_as;
 
-#define ASID_MAX 256u
-static unsigned int asid_bitmap[ASID_MAX / 32u]; /* bit set = in use */
+#define ASID_BITS       16u
+#define ASID_MAX        (1u << ASID_BITS)
+#define ASID_WORDS      (ASID_MAX / 32u)
+#define ASID_SLOT_BITS  8u
+#define ASID_SLOTS      (1u << ASID_SLOT_BITS)
+#define ASID_GEN_SHIFT  ASID_SLOT_BITS
 
+static inline void tlb_vmalle1(void);
+static inline void tlb_asid(unsigned int asid);
+static inline void tlb_page(unsigned long va, unsigned int asid);
+
+static unsigned int asid_bitmap[ASID_WORDS] __attribute__((aligned(16))); /* bit set = in use */
+static unsigned int asid_generation = 1;
+static unsigned int asid_live;
+
+/* A generation rollover must not hand out an ASID that an older live AS still
+ * uses. If the 8-bit generation would wrap while ASes are alive we fail the
+ * allocation instead of risking a TLB alias. */
 static int asid_alloc(void)
 {
-    /* ASID 0 reserved for kernel. */
-    for(unsigned int i=1;i<ASID_MAX;i++) {
-        unsigned int w=i/32u, b=i%32u;
-        if(!(asid_bitmap[w] & (1u<<b))) { asid_bitmap[w] |= (1u<<b); return (int)i; }
+    for(;;) {
+        unsigned int slot;
+        for(slot=1; slot<ASID_SLOTS; slot++) {
+            unsigned int asid = (asid_generation << ASID_GEN_SHIFT) | slot;
+            unsigned int w = asid / 32u, b = asid % 32u;
+            if(!(asid_bitmap[w] & (1u<<b))) {
+                asid_bitmap[w] |= (1u<<b);
+                asid_live++;
+                return (int)asid;
+            }
+        }
+        /* Current generation is full. A fresh generation uses untouched
+         * bitmap bits; live ASes from older generations keep theirs. Only a
+         * full wrap needs a global flush and a bitmap reset. Refuse to move
+         * past the last generation while any AS is still live: advancing the
+         * counter past ASID_SLOTS would make the next bitmap index OOB. */
+        if(asid_generation + 1u >= ASID_SLOTS) {
+            if(asid_live) return -1;
+            asid_generation = 1;
+            tlb_vmalle1();
+            smp_tlb_shootdown_all();
+            for(unsigned int i=0;i<ASID_WORDS;i++) asid_bitmap[i]=0;
+            asid_bitmap[0] |= 1u; /* ASID 0 reserved for the kernel. */
+        } else {
+            asid_generation++;
+        }
     }
-    return -1;
 }
 
 static void asid_free(unsigned int asid)
 {
     if(asid==0 || asid>=ASID_MAX) return;
     unsigned int w=asid/32u, b=asid%32u;
+    if(!(asid_bitmap[w] & (1u<<b))) return;
     asid_bitmap[w] &= ~(1u<<b);
+    if(asid_live) asid_live--;
 }
+
+unsigned int mmu_asid_generation(void) { return asid_generation; }
+unsigned int mmu_asid_live(void) { return asid_live; }
 
 static inline void dsb_ish(void){ __asm__ volatile("dsb ish" ::: "memory"); }
 static inline void isb(void){ __asm__ volatile("isb" ::: "memory"); }
@@ -105,7 +148,7 @@ int mmu_as_create(mmu_as_t *as, unsigned int asid_hint)
         if(asid_hint >= ASID_MAX) return -1;
         unsigned int w=asid_hint/32u,b=asid_hint%32u;
         if(asid_bitmap[w] & (1u<<b)) asid = asid_alloc();
-        else { asid_bitmap[w] |= (1u<<b); asid = (int)asid_hint; }
+        else { asid_bitmap[w] |= (1u<<b); asid_live++; asid = (int)asid_hint; }
     }
     if(asid < 0) return -3; /* no ASID */
     unsigned long *l0 = alloc_pt();
@@ -209,6 +252,31 @@ int mmu_as_unmap(mmu_as_t *as, unsigned long va)
     return 0;
 }
 
+int mmu_as_clone(mmu_as_t *dst, const mmu_as_t *src)
+{
+    if(!dst || !dst->active || !src || !src->active) return -1;
+    for(unsigned int i=0;i<512;i++) {
+        unsigned long pte = src->l3[i];
+        if(!(pte & PTE_VALID)) continue;
+        unsigned long old_pa = pte & 0x0000FFFFFFFFF000UL;
+        void *fresh = pmm_alloc_page();
+        if(!fresh) return -2;
+        kmemcpy(fresh, (const void*)old_pa, MMU_PAGE_SIZE);
+        /* AP[2:1]: 01 = RW at EL0, 11 = RO at EL0. Testing only bit 6
+         * wrongly treats read-only code pages as writable (and therefore
+         * W^X-invalid) during clone. */
+        int writable = ((pte >> 6) & 3UL) == 1UL;
+        int executable = !(pte & PTE_XN);
+        unsigned long va = MMU_USER_VA_BASE + (unsigned long)i * MMU_PAGE_SIZE;
+        if(mmu_as_map(dst, va, (unsigned long)fresh, writable, executable) != 0) {
+            pmm_free_page(fresh);
+            return -3;
+        }
+    }
+    dst->brk = src->brk;
+    return 0;
+}
+
 int mmu_as_take_page(mmu_as_t *as, unsigned long va, unsigned long *pa_out)
 {
     if(!as || !as->active) return -1;
@@ -283,8 +351,10 @@ void mmu_init(void)
 
     kernel_as.l0 = kernel_l0; kernel_as.l1 = kernel_l1; kernel_as.l2 = kernel_l2_dev; kernel_as.l3 = kernel_l3_user;
     kernel_as.asid = 0; kernel_as.mapped = 0; kernel_as.brk = MMU_USER_BRK_BASE; kernel_as.active = 1;
-    for(unsigned int i=0;i<ASID_MAX/32u;i++) asid_bitmap[i]=0;
+    for(unsigned int i=0;i<ASID_WORDS;i++) asid_bitmap[i]=0;
     asid_bitmap[0] |= 1u; /* reserve ASID 0 */
+    asid_generation = 1;
+    asid_live = 0;
     current_as = &kernel_as;
 
     unsigned long mair = (0x00UL << (8*ATTR_DEVICE)) | (0xFFUL << (8*ATTR_NORMAL));
@@ -295,6 +365,7 @@ void mmu_init(void)
     tcr |= (1UL << 10);             /* ORGN0 */
     tcr |= (3UL << 12);             /* SH0 */
     tcr |= (1UL << 23);             /* EPD1 disable TTBR1 walks */
+    tcr |= (1UL << 36);             /* AS: 16-bit ASIDs */
     tcr |= (2UL << 30);             /* IPS 40-bit */
     __asm__ volatile("msr tcr_el1, %0" :: "r"(tcr));
     write_ttbr0(&kernel_as);
@@ -340,4 +411,6 @@ void cmd_mmu(void)
     kprintf("  device: 0x08000000-0x0bffffff device EL1-only NX\n");
     kprintf("  user:   %lx..%lx L3 pages %u/%u mapped (ASID=%u, per-process TTBR0)\n",
             MMU_USER_VA_BASE, MMU_USER_VA_BASE + MMU_USER_VA_SPAN - 1, i.user_mapped, i.user_max, i.asid);
+    kprintf("  ASID:   %u-bit, generation %u, live %u\n",
+            (unsigned int)ASID_BITS, mmu_asid_generation(), mmu_asid_live());
 }

@@ -35,9 +35,15 @@ static int blk_io(unsigned int type, unsigned long sector, void *buf)
     addrs[1] = (unsigned long)buf;          lens[1] = 512;            flags[1] = type ? 0 : VQ_DESC_F_WRITE;
     addrs[2] = (unsigned long)&blk_status;  lens[2] = 1;              flags[2] = VQ_DESC_F_WRITE;
 
-    if(vq_add(&blk_vq, addrs, lens, flags, 3, (unsigned int*)0) < 0) return -2;
-    vq_notify(&blk_vq, 0);
-    if(vq_wait(&blk_vq, (unsigned int*)0) != 0) return -3;
+    for(int attempt=0; attempt<2; attempt++) {
+        if(vq_add(&blk_vq, addrs, lens, flags, 3, (unsigned int*)0) < 0) return -2;
+        vq_notify(&blk_vq, 0);
+        int w = vq_wait(&blk_vq, (unsigned int*)0);
+        if(w == 0) break;
+        if(w != -2) return -3;
+        if(virtio_queue_recover(&blk_vq) != 0) return -5;
+        if(attempt == 1) return -3;
+    }
     if(blk_status != 0) return -4;
     return 0;
 }

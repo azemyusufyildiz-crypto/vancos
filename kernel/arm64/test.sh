@@ -46,10 +46,20 @@ elftest
 spawnuser
 spawn
 syscall
+execelf /bin/forktest
+sleep 400
+execelf /bin/spawntest
+sleep 400
+execelf /bin/exectest
+sleep 400
+ps
 gpuinfo
 wm new demo
 wm list
 rng
+virtio
+rngreset
+virtio
 netinfo
 vdinfo
 fssave
@@ -58,9 +68,9 @@ poweroff
 CMD
 )
 set +e
-timeout 35 "$QEMU" -machine virt -cpu cortex-a57 -m 256M -nographic -no-reboot \
-    -kernel "$K" "${EXTRA[@]}" -serial mon:stdio \
-    < <(printf '%s\n' "$CMDS"; sleep 12) > "$OUT" 2>&1
+timeout 50 "$QEMU" -machine virt -cpu cortex-a57 -m 256M -nographic -no-reboot \
+    -kernel "$K" -device virtio-rng-device "${EXTRA[@]}" -serial mon:stdio \
+    < <(printf '%s\n' "$CMDS"; sleep 18) > "$OUT" 2>&1
 rc=$?
 set -e
 if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
@@ -71,7 +81,10 @@ fi
 
 for needle in "VancOs ARM64 kernel" "vancos-arm64#" "Commands:" "MMU (EL1)" \
               "PMM arena" "Virtio-MMIO scan" "PL011" "memtest: OK" \
-              "mmutest: PASS" "mmaptest: PASS" "elftest: PASS"; do
+              "mmutest: PASS" "mmaptest: PASS" "elftest: PASS" \
+              "virtio-rng 32 bytes:" "rngreset: PASS" \
+              "forkwait-child" "forkwait-parent" "forktest ppid=0 status=42" \
+              "spawn-done" "exec: pid="; do
     if grep -Fq "$needle" "$OUT"; then
         echo "OK: $needle"
     else
@@ -80,6 +93,16 @@ for needle in "VancOs ARM64 kernel" "vancos-arm64#" "Commands:" "MMU (EL1)" \
         exit 1
     fi
 done
+if ! grep -Eq "virtio: [1-9][0-9]* IRQs acknowledged" "$OUT"; then
+    echo "FAIL: virtio IRQ not acknowledged"
+    tail -80 "$OUT" || true
+    exit 1
+fi
+if grep -Fq "exec-fail" "$OUT"; then
+    echo "FAIL: exec did not replace the image"
+    tail -80 "$OUT" || true
+    exit 1
+fi
 if grep -Fq "System halted." "$OUT"; then
     echo "FAIL: kernel halted"
     tail -80 "$OUT" || true

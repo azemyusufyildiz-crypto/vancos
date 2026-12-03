@@ -1,5 +1,8 @@
 #include "virtio.h"
 #include "kheap.h"
+#include "gic.h"
+#include "timer.h"
+#include "pmm.h"
 
 /* Shared virtio-mmio transport for legacy v1 and modern v2 devices.
  * Only zero-feature negotiation and simple split virtqueues are used. */
@@ -10,28 +13,40 @@ enum {
     REG_DEVICE      = 0x008,
     REG_VENDOR      = 0x00c,
     REG_FEATURES    = 0x010,
+    REG_FEAT_SEL    = 0x014,
     REG_DRIVER_FEAT = 0x020,
-    REG_FEAT_SEL    = 0x024,
-    REG_DRV_FEAT_SEL= 0x028,
-    REG_QUEUE_NOTIFY= 0x050,
+    REG_DRV_FEAT_SEL= 0x024,
+    REG_GUEST_PAGE  = 0x028,
+    REG_QUEUE_ALIGN = 0x03c,
+    REG_QUEUE_PFN   = 0x040,
     REG_QUEUE_READY = 0x044,
+    REG_QUEUE_NOTIFY= 0x050,
     REG_DESC_LOW    = 0x080,
     REG_DESC_HIGH   = 0x084,
     REG_DRIVER_LOW  = 0x090,
     REG_DRIVER_HIGH = 0x094,
     REG_DEVICE_LOW  = 0x0a0,
     REG_DEVICE_HIGH = 0x0a4,
-    REG_CONFIG      = 0x100
+    REG_CONFIG      = 0x100,
+    REG_INT_STATUS  = 0x060,
+    REG_INT_ACK     = 0x064
 };
 
+#define VIRTIO_IRQ_BASE 16u /* DT SPI number for MMIO slot 0 */
+#define VIRTIO_GIC_BASE 32u /* GIC INTID = 32 + SPI */
+static virtio_dev_t *irq_devs[VIRTIO_SLOTS];
+static volatile unsigned long irq_total;
+
+/* Register offsets are shared between legacy (v1) and modern (v2) MMIO;
+ * only queue setup differs. */
 static inline unsigned int status_reg(const virtio_dev_t *d)
-    { return d->version == 1 ? 0x070 : 0x030; }
+    { (void)d; return 0x070; }
 static inline unsigned int qsel_reg(const virtio_dev_t *d)
-    { return d->version == 1 ? 0x030 : 0x034; }
+    { (void)d; return 0x030; }
 static inline unsigned int qnummax_reg(const virtio_dev_t *d)
-    { return d->version == 1 ? 0x034 : 0x038; }
+    { (void)d; return 0x034; }
 static inline unsigned int qnum_reg(const virtio_dev_t *d)
-    { return d->version == 1 ? 0x038 : 0x03c; }
+    { (void)d; return 0x038; }
 
 static inline void dmb(void) { __asm__ volatile("dmb sy" ::: "memory"); }
 
@@ -63,6 +78,9 @@ int virtio_find(unsigned int device_id, virtio_dev_t *out)
         out->base = b;
         out->version = ver;
         out->device = device_id;
+        out->slot = (unsigned int)i;
+        out->irq = VIRTIO_GIC_BASE + VIRTIO_IRQ_BASE + (unsigned int)i;
+        irq_devs[i] = out;
         return 0;
     }
     return -1;
@@ -79,6 +97,7 @@ int virtio_dev_init(virtio_dev_t *dev, unsigned int queue_count)
 {
     (void)queue_count;
     virtio_write(dev, status_reg(dev), 0);
+    virtio_write(dev, REG_INT_ACK, 0xFFFFFFFFu);
     virtio_write(dev, status_reg(dev), VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER);
 
     /* We accept no features; enough for basic 2D block/RNG/GPU/input. */
@@ -95,46 +114,96 @@ int virtio_dev_init(virtio_dev_t *dev, unsigned int queue_count)
     return 0;
 }
 
+void virtio_irq(unsigned int id)
+{
+    if(id < VIRTIO_GIC_BASE + VIRTIO_IRQ_BASE) return;
+    unsigned int slot = id - (VIRTIO_GIC_BASE + VIRTIO_IRQ_BASE);
+    if(slot >= VIRTIO_SLOTS || !irq_devs[slot]) return;
+    virtio_dev_t *dev = irq_devs[slot];
+    unsigned int st = virtio_read(dev, REG_INT_STATUS);
+    if(st) virtio_write(dev, REG_INT_ACK, st);
+    irq_total++;
+}
+
+unsigned long virtio_irq_count(void) { return irq_total; }
+
 void virtio_dev_drv_ok(virtio_dev_t *dev)
 {
     virtio_write(dev, status_reg(dev),
                  VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER |
                  VIRTIO_STATUS_FEAT_OK | VIRTIO_STATUS_DRIVER_OK);
+    gic_enable_int(dev->irq);
 }
 
-int virtio_queue_setup(virtio_dev_t *dev, unsigned int queue, virtqueue_t *vq)
+static int virtio_queue_program(virtio_dev_t *dev, unsigned int queue,
+                                virtqueue_t *vq, unsigned long p)
 {
     virtio_write(dev, qsel_reg(dev), queue);
     unsigned int qmax = virtio_read(dev, qnummax_reg(dev));
     if(qmax < VQ_SIZE) return -2;
 
-    void *page = kzalloc(4096);
-    if(!page) return -3;
-    unsigned long p = (unsigned long)page;
-
-    kmemset(vq, 0, sizeof(*vq));
     vq->dev = *dev;
     vq->queue = queue;
     vq->desc = (volatile vq_desc_t*)p;
-    vq->avail = (volatile vq_avail_t*)(p + 512);
-    vq->used = (volatile vq_used_t*)(p + 1024);
+    vq->avail = (volatile vq_avail_t*)(p + 16UL * VQ_SIZE);
+    vq->used = (volatile vq_used_t*)(p + 4096UL);
     vq->next_free = 0;
     vq->last_used = 0;
+    vq->ring = p;
 
-    virtio_write(dev, REG_DESC_LOW, (unsigned int)(p & 0xFFFFFFFFu));
-    virtio_write(dev, REG_DRIVER_LOW,
-                 (unsigned int)((p + 512) & 0xFFFFFFFFu));
-    virtio_write(dev, REG_DEVICE_LOW,
-                 (unsigned int)((p + 1024) & 0xFFFFFFFFu));
-    if(dev->version == 2) {
-        virtio_write(dev, REG_DESC_HIGH, (unsigned int)(p >> 32));
-        virtio_write(dev, REG_DRIVER_HIGH, (unsigned int)((p + 512) >> 32));
-        virtio_write(dev, REG_DEVICE_HIGH, (unsigned int)((p + 1024) >> 32));
+    if(dev->version == 1) {
+        /* Legacy virtio-mmio: guest page size, then QueuePFN. */
+        virtio_write(dev, REG_GUEST_PAGE, 4096);
+        virtio_write(dev, qnum_reg(dev), VQ_SIZE);
+        virtio_write(dev, REG_QUEUE_ALIGN, 4096);
+        virtio_write(dev, REG_QUEUE_PFN, (unsigned int)(p >> 12));
+        return 0;
     }
 
+    virtio_write(dev, REG_DESC_LOW, (unsigned int)(p & 0xFFFFFFFFu));
+    virtio_write(dev, REG_DESC_HIGH, (unsigned int)(p >> 32));
+    virtio_write(dev, REG_DRIVER_LOW,
+                 (unsigned int)((p + 16UL * VQ_SIZE) & 0xFFFFFFFFu));
+    virtio_write(dev, REG_DRIVER_HIGH,
+                 (unsigned int)((p + 16UL * VQ_SIZE) >> 32));
+    virtio_write(dev, REG_DEVICE_LOW,
+                 (unsigned int)((p + 4096UL) & 0xFFFFFFFFu));
+    virtio_write(dev, REG_DEVICE_HIGH,
+                 (unsigned int)((p + 4096UL) >> 32));
     virtio_write(dev, qnum_reg(dev), VQ_SIZE);
     virtio_write(dev, REG_QUEUE_READY, 1);
     if(!virtio_read(dev, REG_QUEUE_READY)) return -4;
+    return 0;
+}
+
+int virtio_queue_setup(virtio_dev_t *dev, unsigned int queue, virtqueue_t *vq)
+{
+    /* Ring memory is identity mapped and must stay resident for the device's
+     * lifetime. Two contiguous pages cover desc+avail (page 0) and used (page
+     * 1); legacy requires the used ring at a 4096-byte aligned offset. */
+    unsigned long p = (unsigned long)pmm_alloc_pages(2);
+    if(!p) return -3;
+    kmemset((void*)p, 0, 8192);
+    kmemset(vq, 0, sizeof(*vq));
+    return virtio_queue_program(dev, queue, vq, p);
+}
+
+int virtio_queue_recover(virtqueue_t *vq)
+{
+    if(!vq || !vq->ring) return -1;
+    virtio_dev_t *dev = &vq->dev;
+
+    /* Reset the transport, renegotiate, and reprogram the same ring. The
+     * caller must discard any descriptors that were in flight. */
+    virtio_write(dev, status_reg(dev), 0);
+    for(volatile int i=0;i<100000 && virtio_read(dev, status_reg(dev));i++)
+        __asm__ volatile("wfe" ::: "memory");
+    if(virtio_read(dev, status_reg(dev)) != 0) return -2;
+
+    kmemset((void*)vq->ring, 0, 8192);
+    if(virtio_dev_init(dev, 1) != 0) return -3;
+    if(virtio_queue_program(dev, vq->queue, vq, vq->ring) != 0) return -4;
+    virtio_dev_drv_ok(dev);
     return 0;
 }
 
@@ -182,16 +251,20 @@ static int vq_collect(virtqueue_t *vq, unsigned int *len_out)
 
 int vq_wait(virtqueue_t *vq, unsigned int *len_out)
 {
-    for(volatile int spins=0; spins<20000000; spins++) {
+    unsigned long start = timer_ticks();
+    for(;;) {
         if(vq_collect(vq, len_out) == 0) return 0;
+        if(timer_ticks() - start >= 20UL) return -2; /* 200 ms timeout */
+        __asm__ volatile("wfe" ::: "memory");
     }
-    return -1;
 }
 
 int vq_trywait(virtqueue_t *vq, unsigned int *len_out)
 {
-    for(volatile int spins=0; spins<200000; spins++) {
+    unsigned long start = timer_ticks();
+    for(;;) {
         if(vq_collect(vq, len_out) == 0) return 0;
+        if(timer_ticks() - start >= 2UL) return -2;
+        __asm__ volatile("wfe" ::: "memory");
     }
-    return -1;
 }

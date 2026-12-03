@@ -46,6 +46,8 @@ void cmd_mmutest(void);
 void cmd_mmaptest(void);
 void cmd_elftest(void);
 void cmd_fdt(void);
+void cmd_asidtest(void);
+int virtio_rng_recover(void);
 int smp_tlb_shootdown_all(void);
 void cmd_blkread(const char *args);
 void cmd_rng(void);
@@ -98,8 +100,9 @@ static void cmd_help(void)
     kprintf("  rtc          - PL031 RTC registers\n");
     kprintf("  date         - UTC date from PL031\n");
     kprintf("  virtio       - scan virtio-mmio devices\n");
-    kprintf("  blkread <s>  - read sector from virtio-blk (v1)\n");
+    kprintf("  blkread <s>  - read sector from virtio-blk\n");
     kprintf("  rng          - read 32 bytes from virtio-rng\n");
+    kprintf("  rngreset     - reset/recover the virtio-rng queue\n");
     kprintf("  netinfo      - virtio-net config\n");
     kprintf("  netrx        - poll one raw Ethernet frame\n");
     kprintf("  netsend <txt>- transmit raw frame payload\n");
@@ -111,6 +114,7 @@ static void cmd_help(void)
     kprintf("  mmaptest     - brk/mmap/munmap reclaim test\n");
     kprintf("  elftest      - failed ELF load rollback test\n");
     kprintf("  fdt          - boot DTB / memory map\n");
+    kprintf("  asidtest     - ASID generation rollover test\n");
     kprintf("  tlbshoot     - SGI TLB shootdown ack test\n");
     kprintf("  syscall      - syscall handler test (EL1 scaffold)\n");
     kprintf("  gpuinfo      - virtio-gpu/framebuffer info\n");
@@ -213,6 +217,12 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"virtio")==0) { cmd_virtio(); return; }
     if(kstarts(line,"blkread ")) { cmd_blkread(line+8); return; }
     if(kstrcmp(line,"rng")==0) { cmd_rng(); return; }
+    if(kstrcmp(line,"rngreset")==0) {
+        int r = virtio_rng_recover();
+        kprintf("rngreset: %s (%d)\n", r==0?"PASS":"FAIL", r);
+        if(r==0) cmd_rng();
+        return;
+    }
     if(kstrcmp(line,"netinfo")==0) { cmd_netinfo(); return; }
     if(kstrcmp(line,"netrx")==0) { cmd_netrx(); return; }
     if(kstarts(line,"netsend ")) { cmd_netsend(line+8); return; }
@@ -224,6 +234,7 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"mmaptest")==0) { cmd_mmaptest(); return; }
     if(kstrcmp(line,"elftest")==0) { cmd_elftest(); return; }
     if(kstrcmp(line,"fdt")==0) { cmd_fdt(); return; }
+    if(kstrcmp(line,"asidtest")==0) { cmd_asidtest(); return; }
     if(kstrcmp(line,"tlbshoot")==0) { int a=smp_tlb_shootdown_all(); kprintf("tlbshoot: %s (%d acks)\n", a<0?"FAIL":"PASS", a); return; }
     if(kstrcmp(line,"syscall")==0) { cmd_syscall_test(); return; }
     if(kstrcmp(line,"gpuinfo")==0) { cmd_gpuinfo(); return; }

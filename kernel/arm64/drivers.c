@@ -1,5 +1,6 @@
 #include "drivers.h"
 #include "lib.h"
+#include "virtio.h"
 
 #define PL031_BASE 0x09010000UL
 #define PL031_DR   (*(volatile unsigned int *)(PL031_BASE + 0x00))
@@ -45,8 +46,6 @@ void cmd_date(void)
 }
 
 /* QEMU virt virtio-mmio: 32 slots at 0x0a000000, stride 0x200 */
-#define VIRTIO_MMIO_BASE  0x0a000000UL
-#define VIRTIO_MMIO_STRIDE 0x200
 #define VIRTIO_SLOTS 32
 
 struct virtio_mmio {
@@ -88,6 +87,7 @@ void virtio_probe(void)
         kprintf("virtio[%d] @ %lx: ver=%u dev=%u(%s) vendor=%x\n", i, base, version, dev, virtio_dev_name(dev), vendor);
         found++;
     }
+    kprintf("virtio: %lu IRQs acknowledged\n", virtio_irq_count());
     if(!found) kprintf("virtio: no devices found\n");
 }
 

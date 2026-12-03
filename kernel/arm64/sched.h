@@ -10,7 +10,8 @@ typedef enum {
     TASK_READY = 1,
     TASK_RUNNING = 2,
     TASK_SLEEPING = 3,
-    TASK_DONE = 4
+    TASK_DONE = 4,
+    TASK_INIT = 5   /* being constructed; never scheduled */
 } task_state_t;
 
 #define TASK_MAX 8
@@ -42,6 +43,9 @@ typedef struct task {
     mmu_as_t as;
     task_fd_t fds[TASK_FD_MAX];
     trap_frame_t frame;
+    int parent_id;      /* task that may wait() for this one */
+    int exit_status;
+    int wait_pid;       /* -2 = not waiting; else pid or -1 for any */
 } task_t;
 
 int sched_fd_open(const char *path);
@@ -53,10 +57,15 @@ void sched_tick(void);
 int sched_need_switch(void);
 void sched_schedule(trap_frame_t *tf);
 void sched_clear_need_switch(void);
-void sched_exit_current(void);
+void sched_exit_current(int status);
+int sched_fork(trap_frame_t *tf);
+int sched_wait(int pid, int *status_out);
+int sched_reap_count(void);
+int sched_fork_count(void);
 int sched_spawn_kernel(const char *name, void (*entry)(void*), void *arg);
 int sched_spawn_user(const char *name);
-int sched_spawn_user_elf(const char *name, unsigned long entry, void *user_stack_pa, unsigned long user_sp);
+int sched_spawn_user_elf(const char *name, unsigned long entry, mmu_as_t *loaded_as,
+                         void *user_stack_pa, unsigned long user_sp);
 int sched_current_id(void);
 
 /* Called from syscall context (has a trap frame). */

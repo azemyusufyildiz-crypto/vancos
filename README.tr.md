@@ -22,7 +22,7 @@ Bu GitHub deposu **VancOs ARM** deposudur (aktif/varsayılan, ARM-only). x64 yer
 
 > **Dürüst durum özeti**
 > - **Aktif:** VancOs ARM (`bios`, `pcomm`, `uemacs`, `cc64`, `pdas`, `pdld`, SDK `hello`, `bootaa64.efi`, rootfs).
-> - **Deneysel:** `kernel/arm64` QEMU `virt` iskeleti derleniyor; bu cihazda `qemu-system-aarch64 11.1.3` ile smoke testi geçiyor. PPI30 timer IRQ preemption ve minimal `execelf` yolu QEMU smoke’ta çalışıyor; bilinen `bad syscall 7` kenar durumu, kapsamlı stress/gerçek ARM donanım doğrulaması yok.
+> - **Deneysel:** `kernel/arm64` QEMU `virt` iskeleti derleniyor; bu cihazda `qemu-system-aarch64 11.1.3` ile smoke testi geçiyor. PPI30 timer IRQ preemption, per-process TTBR0/ASID, statik `ET_EXEC` `fork/wait/spawn/exec` ve Virtio-MMIO v1/v2 QEMU smoke’ta çalışıyor; kapsamlı stress/gerçek ARM donanım doğrulaması yok.
 > - **Bu ARM-only repoda yok:** x64 çekirdek/sürücüler/SMP/networking/ucabi bridge. x64 yerel ağaç yedekten geri yüklenebilir; hybrid yalnız yerel/deneysel tutulabilir.
 > - **Tam ARM OS iddiası yok.**
 
@@ -95,7 +95,7 @@ ARM tarafı için tipik araçlar:
   <img src="docs/assets/vancos-arm64-qemu-smoke.png" alt="VancOs ARM64 QEMU smoke" width="720">
 </p>
 
-<sub>QEMU `virt/cortex-a57`, seri smoke: `spawnuser`, `execelf /bin/helloelf`, `ps`, PPI30 timer IRQ preemption (deneysel). `bad syscall 7` satırı, ELF çıkışından sonra bilinen debug kenar durumudur. Bu görsel gerçek framebuffer yakalaması değil, seri smoke çıktısının görselleştirmesidir.</sub>
+<sub>QEMU `virt/cortex-a57`, seri smoke: `spawnuser`, `execelf /bin/helloelf`, `ps`, `fork/wait`, PPI30 timer IRQ preemption (deneysel). Bu görsel gerçek framebuffer yakalaması değil, seri smoke çıktısının görselleştirmesidir.</sub>
 
 ---
 
@@ -210,8 +210,8 @@ Bu, deneysel `kernel/arm64` ağacından ayrı bir UEFI loader yoludur. **Tam ARM
 - `clang --target=aarch64-unknown-none` + `ld.lld` ile temiz derleniyor.
 - Bu Termux cihazında `qemu-system-aarch64 11.1.3` ile `./kernel/arm64/build.sh` ve `./kernel/arm64/test.sh` geçiyor.
 - PPI30 timer IRQ preemption QEMU smoke’ta açık/deneysel; kapsamlı stress ve gerçek ARM donanım testi yok.
-- Minimal ELF64 loader (`execelf`) QEMU smoke’ta `ELF OK` üretiyor; çıktı sonrası bilinen bir EL0 exception kenar durumu ELF task’ını sonlandırabiliyor (izole, kernel ayakta kalıyor).
-- **Stage 01/02 sertleştirme (deneysel, smoke-tested):** PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; TTBR0/ASID bitmap’i ile per-process user address space (ASID ayır/serbest bırak; aynı VA izolasyon smoke testi geçiyor, SMP izolasyon kanıtı değil); EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması ve `-errno` dönüşleri; 1MB user penceresinde anonymous `mmap/munmap/brk`, rollback ve geri kazanım testleriyle; `fork/exec/wait/spawn` açık `ENOSYS`; ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri ve başarısız yüklemenin sayfa/ASID rollback’i smoke-tested. Eksik: ASID generation/rollover sertleştirmesi, SMP TLB shootdown, fork/exec/wait, guard page, tam resource ownership.
+- Minimal ELF64 loader (`execelf`) QEMU smoke’ta `ELF OK` üretiyor; `SYS_EXEC` aynı adres alanında statik `ET_EXEC` imajını değiştiriyor. argv/env, relokasyon ve dinamik linker yok.
+- **Stage 01/02 sertleştirme (deneysel, smoke-tested):** PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; 16-bit generation/slot şemalı TTBR0/ASID ile per-process user address space (generation rollover ve canlı AS varken wrap reddi smoke-tested); SMP ASID teardown için SGI TLB shootdown (4 CPU’da 3 ack); EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması ve `-errno` dönüşleri; 1MB user penceresinde anonymous `mmap/munmap/brk`, rollback ve geri kazanım testleriyle; statik `ET_EXEC` üzerinde gerçek `fork/wait/spawn/exec` (fork tam sayfa kopyası, COW yok; exec sabit VA’da yerinde değiştirme; argv/env yok); ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri ve başarısız yüklemenin sayfa/ASID rollback’i smoke-tested. Eksik: COW/demand paging, argv/env, SMP scheduler, guard page, tam resource ownership.
 - Üretim OS değildir; virtio/RAMFS/VancDisplay yolları best-effort/deneyseldir.
 
 Detaylar: [`kernel/arm64/README.md`](kernel/arm64/README.md)
@@ -265,7 +265,7 @@ Bu liste bilinçli olarak ayrıntılıdır.
 - **Üretim ARM64 kernel yok.** `kernel/arm64` deneysel iskelet: MMU, page/heap allocator, preemptive scheduler, EL0 SVC demo ve best-effort virtio sürücüleri var; tam OS değil.
 - **Gerçek donanım doğrulaması yok.** QEMU smoke yararlıdır ama yeterli değildir.
 - **AArch64 UEFI boot sınırlı.** `bootaa64.efi` küçük BIOS/ELF akışını yükler; `kernel/arm64`’ten ayrı.
-- **ELF64 loader minimal.** Statik `ET_EXEC`, argv/env/fork/wait/relocation/dinamik linker yok; W^X ve per-process TTBR0/ASID uygulanıyor, başarısız PT_LOAD’ın sayfa/ASID rollback’i smoke-tested; `bad syscall 7` kenar durumu sürüyor.
+- **ELF64 loader minimal.** Statik `ET_EXEC`; argv/env/relokasyon/dinamik linker yok. `fork/wait/spawn/exec` var; `fork` tüm sayfaları kopyalar (COW yok), `exec` sabit VA’da imajı değiştirir. W^X ve per-process TTBR0/ASID uygulanıyor; başarısız PT_LOAD’ın sayfa/ASID rollback’i smoke-tested.
 
 ### Araç zinciri / userland
 

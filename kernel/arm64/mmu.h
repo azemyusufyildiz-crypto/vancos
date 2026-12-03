@@ -42,11 +42,14 @@ int mmu_as_create(mmu_as_t *as, unsigned int asid);
 void mmu_as_destroy(mmu_as_t *as);
 int mmu_as_map(mmu_as_t *as, unsigned long va, unsigned long pa, int writable, int executable);
 int mmu_as_unmap(mmu_as_t *as, unsigned long va);
+int mmu_as_clone(mmu_as_t *dst, const mmu_as_t *src);
 int mmu_as_take_page(mmu_as_t *as, unsigned long va, unsigned long *pa_out);
 int mmu_as_present(mmu_as_t *as, unsigned long va);
 int mmu_as_user_addr_valid(mmu_as_t *as, unsigned long va, unsigned long len, int write);
 void mmu_as_switch(mmu_as_t *as);
 unsigned int mmu_asid_in_use(void);
+unsigned int mmu_asid_generation(void);
+unsigned int mmu_asid_live(void);
 
 /* Compatibility wrappers operating on current address space. */
 int mmu_map_user_page(unsigned long va, unsigned long pa, int writable, int executable);

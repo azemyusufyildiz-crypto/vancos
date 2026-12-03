@@ -4,7 +4,7 @@
 #define GICD_BASE 0x08000000UL
 #define GICC_BASE 0x08010000UL
 #define GICD_CTLR       (*(volatile uint32_t*)(GICD_BASE+0x000))
-#define GICD_ISENABLER0 (*(volatile uint32_t*)(GICD_BASE+0x100))
+#define GICD_ISENABLER(n) (*(volatile uint32_t*)(GICD_BASE+0x100+4*(n)))
 #define GICD_IPRIORITY  ((volatile uint32_t*)(GICD_BASE+0x400))
 #define GICD_ITARGETSR  ((volatile uint32_t*)(GICD_BASE+0x800))
 #define GICC_CTLR       (*(volatile uint32_t*)(GICC_BASE+0x000))
@@ -21,7 +21,8 @@ void gic_init(void)
     GICD_CTLR = 1;
     GICC_PMR = 0xFF;
     GICC_CTLR = 1; /* EOImode=0: EOIR drops+deactivates */
-    GICD_ISENABLER0 = (1u << 0) | (1u << 30); /* SGI0 TLB IPI + PPI30 timer */
+    gic_enable_int(0);  /* SGI0: TLB IPI */
+    gic_enable_int(30); /* PPI30: timer */
 }
 
 /* GICC is banked per CPU; secondary CPUs must enable their own interface. */
@@ -29,11 +30,13 @@ void gic_secondary_init(void)
 {
     GICC_PMR = 0xFF;
     GICC_CTLR = 1;
+    gic_enable_int(0);
 }
 
 void gic_enable_int(unsigned int id)
 {
-    GICD_ISENABLER0 = 1u << (id & 31);
+    if(id >= 1020) return;
+    GICD_ISENABLER(id / 32u) = 1u << (id & 31u);
 }
 
 void gic_send_sgi_broadcast(unsigned int id)
