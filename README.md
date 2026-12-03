@@ -212,7 +212,7 @@ tree. It is **not** a full ARM64 kernel boot.
 - On this Termux device, `./kernel/arm64/build.sh` and `./kernel/arm64/test.sh` pass with `qemu-system-aarch64 11.1.3`.
 - PPI30 timer IRQ preemption is enabled experimentally in QEMU smoke; no stress/long-run or real ARM hardware validation.
 - Minimal ELF64 loader (`execelf`) prints `ELF OK` in QEMU smoke; a known EL0 exception edge case can still terminate the spawned ELF task after output (isolated, kernel stays alive).
-- **Stage 01 hardening (experimental, smoke-tested):** PMM stats + invalid/double-free checks; MMU user map/unmap/address validation and W^X rejection; EL0 sync faults terminate the offending task instead of halting the kernel; syscall ABI validation with `-errno` returns and explicit `ENOSYS` stubs (`mmap/munmap/brk/fork/exec/wait/spawn`); ELF64 loader checks magic/class/machine/phdr/bounds/alignment/overlap. No per-process TTBR0/ASID isolation yet.
+- **Stage 01/02 hardening (experimental, smoke-tested):** PMM stats + invalid/double-free checks; MMU user map/unmap/address validation and W^X rejection; initial per-process user address spaces with TTBR0/ASID switching (smoke-tested, not a full isolation proof); EL0 sync faults terminate the offending task instead of halting the kernel; syscall ABI validation with `-errno` returns and explicit `ENOSYS` stubs (`mmap/munmap/brk/fork/exec/wait/spawn`); ELF64 loader checks magic/class/machine/phdr/bounds/alignment/overlap. Missing: ASID reuse/bitmap, SMP TLB shootdown, cross-process isolation proof tests, guard pages, full cleanup/resource ownership.
 - Not a production OS; virtio/RAMFS/VancDisplay paths are best-effort/experimental.
 
 Details: [`kernel/arm64/README.md`](kernel/arm64/README.md)

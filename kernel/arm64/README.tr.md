@@ -11,7 +11,7 @@ ELF64, giriş `0x40080000`.
 - **QEMU smoke**: bu Termux cihazında `qemu-system-aarch64 11.1.3` ile `./kernel/arm64/build.sh` ve `./kernel/arm64/test.sh` geçiyor.
 - **Timer IRQ/preemption (deneysel)**: `enable_irqs()` açık; CNTP PPI30 GIC’te etkin. Handler akışı `tval reload -> gic_eoi -> sched_tick/schedule`. Shell polling tick kaldırıldı. QEMU smoke’ta `spawn/sleep/spawnuser/execelf` çalışıyor; kapsamlı stress/uzun koşu ve gerçek ARM donanım doğrulaması yok.
 - **ELF64 loader (deneysel, minimal)**: RAMFS’ten statik `ET_EXEC` AArch64 segmentlerini yükleyen `execelf` var; user stack ayrı RW+NX sayfa olarak map ediliyor. arg/env/fork/wait/relocation/dinamik linker/process isolation yok. Çıktı sonrası bilinen bir EL0 exception kenar durumu ELF task’ını sonlandırabiliyor; kernel ayakta kalıyor.
-- **Stage 01 sertleştirme (deneysel, smoke-tested)**: PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması, `-errno` dönüşleri ve açık `ENOSYS` stub’ları (`mmap/munmap/brk/fork/exec/wait/spawn`); ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri. Per-process TTBR0/ASID izolasyonu henüz yok.
+- **Stage 01/02 sertleştirme (deneysel, smoke-tested)**: PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; TTBR0/ASID ile ilk per-process user address space geçişi (smoke-tested, tam izolasyon kanıtı değil); EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması, `-errno` dönüşleri ve açık `ENOSYS` stub’ları (`mmap/munmap/brk/fork/exec/wait/spawn`); ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri. Eksik: ASID reuse/bitmap, SMP TLB shootdown, süreçler arası izolasyon kanıt testleri, guard page, tam cleanup/resource ownership.
 - **Gerçek ARM donanım testi yok**.
 - **Öğrenme/deneysel iskelet**; üretim OS değil. Virtio IRQ/timeout, RAMFS snapshot sağlamlaştırması, SMP runtime scheduler tamamlanmadı.
 
@@ -37,18 +37,19 @@ ELF64, giriş `0x40080000`.
 - Mevcut: surface registry, damage/commit, basit z-order/focus/visible/event queue, compose/flush, virtio-input poll hook, `vdinfo/vddemo/vdmove/vdclose/vdfocus`.
 - Eksik: gerçek IPC, shared memory buffer, client isolation/permission, tam WM policy, GPU acceleration, stabil API.
 
-## Stage 01 sertleştirme (bu geçiş)
+## Stage 01/02 sertleştirme (bu geçiş)
 
 - **PMM**: alloc/free istatistikleri, invalid/double-free tespiti, `pmm_free_pages` öncesi aralık ön-doğrulaması.
 - **MMU**: `mmu_map_user_page` hata döndürür; W^X reddedilir; `mmu_unmap_user_page`, `mmu_user_page_present`, `mmu_user_addr_valid(write-aware)`, `mmu_get_info`.
+- **Adres alanları**: ilk per-process user `L0/L1/L2/L3`, schedule’da TTBR0+ASID switch, izole AS’te ELF load, task exit’te `mmu_as_destroy` temizliği. Smoke-tested; tam izolasyon kanıtı değil.
 - **Exception**: EL0 sync fault’lar dump edilir ve ilgili task sonlandırılır; kernel yalnızca fatal/izole edilemeyen yollarda durur.
 - **Syscall**: negatif `-errno` dönüşleri, MMU üzerinden user pointer/path doğrulaması, `SYS_GETTIME`, `mmap/munmap/brk/fork/exec/wait/spawn` için açık `ENOSYS`.
 - **ELF64**: ELF64/class/machine/type/phentsize/phnum/overflow/OOB/entry/alignment/overlap/PT_LOAD doğrulaması; yalnız static ET_EXEC.
-- **Test/doküman**: `tests/kernel/run-smoke.sh`, `docs/kernel/stage01-audit.md`.
+- **Test/doküman**: `tests/kernel/run-smoke.sh` (map edilmemiş EL0 read -> task terminated dahil), `docs/kernel/stage01-audit.md`.
 
 ## Bilinen boşluklar
 
-- Per-process TTBR0/ASID izolasyonu **yok**; user VA window hâlâ paylaşımlı (Stage 01 sınırlaması).
+- Per-process TTBR0/ASID izolasyonu **başlangıç/deneysel**; smoke-tested ama tam kanıt değil. Eksik: ASID reuse/bitmap, SMP TLB shootdown, süreçler arası bellek erişimi kanıt testleri, guard page, shared-memory primitive’leri.
 - PPI30 IRQ preemption QEMU smoke’ta çalışıyor; stress/uzun koşu, GIC/timer kenar durumları ve gerçek ARM donanım doğrulaması eksik.
 - Çıktı sonrası bilinen EL0 exception kenar durumu ELF task’ını sonlandırabiliyor; kök neden tam izole değil.
 - ELF64 loader minimal: static ET_EXEC, arg/env/fork/wait/relocation/dinamik linker yok; partial-load rollback temizliği eksik.
