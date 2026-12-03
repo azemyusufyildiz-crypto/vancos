@@ -36,6 +36,8 @@ typedef struct {
 } mmu_info_t;
 
 void mmu_init(void);
+void mmu_cpu_init(void);
+void mmu_sync_for_smp(void);
 mmu_as_t *mmu_kernel_as(void);
 mmu_as_t *mmu_current_as(void);
 int mmu_as_create(mmu_as_t *as, unsigned int asid);

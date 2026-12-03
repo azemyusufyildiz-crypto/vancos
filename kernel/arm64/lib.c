@@ -10,55 +10,85 @@ void *kmemset(void *d,int c,size_t n){ volatile unsigned char *p=(volatile unsig
 void *kmemcpy(void *d,const void *s,size_t n){ volatile unsigned char *p=(volatile unsigned char*)d; const volatile unsigned char *q=(const volatile unsigned char*)s; for(size_t i=0;i<n;i++) p[i]=q[i]; return d; }
 char *kstrcpy(char *d, const char *s){ char *r=d; while((*d++=*s++) != 0) {} return r; }
 
-void kputhex64(unsigned long v)
+/*
+ * Format a whole message into a local buffer and emit it with one uart_write
+ * call. uart_write holds the cross-CPU console lock for the whole burst, so a
+ * kprintf line can no longer be split by another CPU or by the shell echoing a
+ * typed character in the middle of it.
+ */
+#define KPRINTF_MAX 512
+
+struct kbuf {
+    char b[KPRINTF_MAX];
+    unsigned len;
+};
+
+static void kb_putc(struct kbuf *k, char c)
 {
-    static const char h[]="0123456789abcdef";
-    char buf[19]; buf[0]='0'; buf[1]='x';
-    for(int i=0;i<16;i++) buf[2+i]=h[(v>>((15-i)*4))&0xF];
-    buf[18]=0; uart_puts(buf);
+    if(k->len < KPRINTF_MAX) k->b[k->len++] = c;
 }
 
-static void putdec_unsigned(unsigned long v)
+static void kb_puts(struct kbuf *k, const char *s)
+{
+    if(!s) s = "(null)";
+    while(*s) kb_putc(k, *s++);
+}
+
+static void kb_dec_unsigned(struct kbuf *k, unsigned long v)
 {
     char buf[32]; int i=0;
-    if(v==0){ uart_putc('0'); return; }
+    if(v==0){ kb_putc(k, '0'); return; }
     while(v){ buf[i++]=(char)('0'+(v%10)); v/=10; }
-    while(i--) uart_putc(buf[i]);
+    while(i--) kb_putc(k, buf[i]);
 }
 
-static void putdec_signed(long v)
+static void kb_dec_signed(struct kbuf *k, long v)
 {
-    if(v<0){ uart_putc('-'); putdec_unsigned((unsigned long)(-v)); }
-    else putdec_unsigned((unsigned long)v);
+    if(v<0){ kb_putc(k, '-'); kb_dec_unsigned(k, (unsigned long)(-v)); }
+    else kb_dec_unsigned(k, (unsigned long)v);
+}
+
+static void kb_hex64(struct kbuf *k, unsigned long v)
+{
+    static const char h[]="0123456789abcdef";
+    kb_putc(k, '0'); kb_putc(k, 'x');
+    for(int i=0;i<16;i++) kb_putc(k, h[(v>>((15-i)*4))&0xF]);
 }
 
 void kprintf(const char *fmt, ...)
 {
-    /* Serialise a whole line: a timer IRQ that switches to another task in
-     * the middle of a kprintf otherwise interleaves the two lines. */
-    unsigned long daif;
-    __asm__ volatile("mrs %0, daif" : "=r"(daif));
-    __asm__ volatile("msr daifset, #2" ::: "memory");
+    struct kbuf k;
+    k.len = 0;
 
     va_list ap;
     va_start(ap, fmt);
     for(; *fmt; fmt++){
-        if(*fmt!='%'){ uart_putc(*fmt); continue; }
+        if(*fmt!='%'){ kb_putc(&k, *fmt); continue; }
         fmt++;
-        if(*fmt=='s'){ const char *s=va_arg(ap,const char*); uart_puts(s?s:"(null)"); }
-        else if(*fmt=='c'){ uart_putc((char)va_arg(ap,int)); }
-        else if(*fmt=='u'){ putdec_unsigned((unsigned long)va_arg(ap,unsigned int)); }
-        else if(*fmt=='d'){ putdec_signed(va_arg(ap,int)); }
-        else if(*fmt=='l' && fmt[1]=='u'){ fmt++; putdec_unsigned(va_arg(ap,unsigned long)); }
-        else if(*fmt=='l' && fmt[1]=='d'){ fmt++; putdec_signed(va_arg(ap,long)); }
-        else if(*fmt=='l' && fmt[1]=='x'){ fmt++; kputhex64(va_arg(ap,unsigned long)); }
-        else if(*fmt=='x'){ kputhex64((unsigned long)va_arg(ap,unsigned int)); }
-        else if(*fmt=='p'){ kputhex64((unsigned long)va_arg(ap,void*)); }
-        else if(*fmt=='%'){ uart_putc('%'); }
-        else { uart_putc('%'); uart_putc(*fmt); }
+        if(*fmt=='s'){ kb_puts(&k, va_arg(ap,const char*)); }
+        else if(*fmt=='c'){ kb_putc(&k, (char)va_arg(ap,int)); }
+        else if(*fmt=='u'){ kb_dec_unsigned(&k, (unsigned long)va_arg(ap,unsigned int)); }
+        else if(*fmt=='d'){ kb_dec_signed(&k, va_arg(ap,int)); }
+        else if(*fmt=='l' && fmt[1]=='u'){ fmt++; kb_dec_unsigned(&k, va_arg(ap,unsigned long)); }
+        else if(*fmt=='l' && fmt[1]=='d'){ fmt++; kb_dec_signed(&k, va_arg(ap,long)); }
+        else if(*fmt=='l' && fmt[1]=='x'){ fmt++; kb_hex64(&k, va_arg(ap,unsigned long)); }
+        else if(*fmt=='x'){ kb_hex64(&k, (unsigned long)va_arg(ap,unsigned int)); }
+        else if(*fmt=='p'){ kb_hex64(&k, (unsigned long)va_arg(ap,void*)); }
+        else if(*fmt=='%'){ kb_putc(&k, '%'); }
+        else { kb_putc(&k, '%'); kb_putc(&k, *fmt); }
     }
     va_end(ap);
-    __asm__ volatile("msr daif, %0" :: "r"(daif) : "memory");
+
+    uart_write(k.b, k.len);
+}
+
+/* Standalone hex dump helper (not used by kprintf). Kept atomic by writing the
+ * whole token with uart_write. */
+void kputhex64(unsigned long v)
+{
+    struct kbuf k; k.len = 0;
+    kb_hex64(&k, v);
+    uart_write(k.b, k.len);
 }
 
 /* Compiler-emitted structure copies may reference memcpy/memset even with

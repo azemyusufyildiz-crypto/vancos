@@ -1,4 +1,5 @@
 #include "kheap.h"
+#include "spinlock.h"
 
 /*
  * Boundary-tag first-fit allocator over a static 1MB arena.
@@ -23,6 +24,7 @@ static struct kblock *all_head;
 static size_t heap_allocs;
 static size_t heap_frees;
 static size_t heap_bytes_used;
+static spinlock_t heap_lock = SPINLOCK_INIT;
 
 static void align_heap(void)
 {
@@ -65,6 +67,8 @@ void *kmalloc(size_t size)
     if(size == 0) size = 16;
     size = (size + 15UL) & ~15UL;
 
+    unsigned long flags;
+    spin_lock_irqsave(&heap_lock, &flags);
     for(struct kblock *b = all_head; b; b = b->next) {
         if(b->used || b->size < size) continue;
 
@@ -81,8 +85,10 @@ void *kmalloc(size_t size)
         b->used = 1;
         heap_allocs++;
         heap_bytes_used += b->size;
+        spin_unlock_irqrestore(&heap_lock, flags);
         return (void*)((unsigned char*)b + HDRSIZE);
     }
+    spin_unlock_irqrestore(&heap_lock, flags);
     return (void*)0;
 }
 
@@ -96,26 +102,36 @@ void *kzalloc(size_t size)
 void kfree(void *p)
 {
     if(!p) return;
+    unsigned long flags;
+    spin_lock_irqsave(&heap_lock, &flags);
     struct kblock *b = (struct kblock*)((unsigned char*)p - HDRSIZE);
-    if(b->magic != KMAGIC || !b->used) return;
+    if(b->magic != KMAGIC || !b->used) { spin_unlock_irqrestore(&heap_lock, flags); return; }
     b->used = 0;
     heap_frees++;
     if(heap_bytes_used >= b->size) heap_bytes_used -= b->size;
     coalesce();
+    spin_unlock_irqrestore(&heap_lock, flags);
 }
 
 void cmd_heap(void)
 {
     size_t free_bytes = 0, free_blocks = 0, used_blocks = 0;
+    size_t used_bytes, allocs, frees;
+    unsigned long flags;
+    spin_lock_irqsave(&heap_lock, &flags);
     for(struct kblock *b = all_head; b; b = b->next) {
         if(b->used) used_blocks++;
         else { free_bytes += b->size; free_blocks++; }
     }
+    used_bytes = heap_bytes_used;
+    allocs = heap_allocs;
+    frees = heap_frees;
+    spin_unlock_irqrestore(&heap_lock, flags);
     kprintf("heap:\n");
     kprintf("  base:       %p\n", heap_mem);
     kprintf("  size:       %lu\n", (unsigned long)HEAP_SIZE);
-    kprintf("  used:       %lu\n", (unsigned long)heap_bytes_used);
+    kprintf("  used:       %lu\n", (unsigned long)used_bytes);
     kprintf("  free:       %lu (%lu blocks)\n", (unsigned long)free_bytes, (unsigned long)free_blocks);
     kprintf("  usedblocks: %lu\n", (unsigned long)used_blocks);
-    kprintf("  allocs:     %lu frees: %lu\n", (unsigned long)heap_allocs, (unsigned long)heap_frees);
+    kprintf("  allocs:     %lu frees: %lu\n", (unsigned long)allocs, (unsigned long)frees);
 }

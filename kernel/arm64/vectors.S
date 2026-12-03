@@ -4,6 +4,7 @@
 .global sched_resume
 .extern exception_handler
 .extern irq_handler
+.extern sched_switch_complete
 
 /* Trap frame layout (see trap.h):
  *   x0..x30 : 0..240
@@ -74,6 +75,9 @@
  * directly to its context. Never returns to the caller. */
 sched_resume:
     mov sp, x0
+    /* We are on the next task's stack now; finalize the task we left. This
+     * may clobber registers (RESTORE_REGS reloads them all from the frame). */
+    bl sched_switch_complete
     RESTORE_REGS
     eret
 

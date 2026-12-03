@@ -10,10 +10,10 @@ ELF64, entry `0x40080000`.
 - **Builds cleanly** with `clang --target=aarch64-unknown-none` + `ld.lld`.
 - **QEMU smoke**: on this Termux device, `./kernel/arm64/build.sh` and `./kernel/arm64/test.sh` pass with `qemu-system-aarch64 11.1.3`.
 - **Timer IRQ/preemption (experimental)**: `enable_irqs()` is on; CNTP PPI30 is enabled in GIC. Handler flow: `tval reload -> gic_eoi -> sched_tick/schedule`. Shell polling tick removed. QEMU smoke covers `spawn/sleep/spawnuser/execelf`; no stress/long-run or real ARM hardware validation.
-- **ELF64 loader (experimental, minimal)**: `execelf` loads static `ET_EXEC` AArch64 segments from RAMFS; user stack is mapped as a separate RW+NX page. `fork/wait/spawn/exec` works; `fork` copies every page (no COW) and `exec` replaces the image in place at fixed VA. No argv/env, relocation, or dynamic linker. Per-process TTBR0/ASID isolation and SMP TLB shootdown exist; there is no SMP scheduler.
-- **Stage 01/02 hardening (experimental, smoke-tested)**: PMM stats + invalid/double-free checks; MMU user map/unmap/address validation and W^X rejection; per-process user address spaces with a 16-bit generation/slot TTBR0/ASID scheme (generation rollover and wrap refusal while ASes are live are tested); SGI TLB shootdown for SMP ASID teardown (3 acks on 4 CPUs); EL0 sync faults terminate the offending task instead of halting the kernel; syscall ABI validation with `-errno` returns; anonymous `mmap/munmap/brk` inside a 1MB user window with rollback/reclaim tests; real `fork/wait/spawn/exec` for static `ET_EXEC` (fork copies every page, no COW; exec replaces the image in place at fixed VA; no argv/env); ELF64 loader validates magic/class/machine/phdr/bounds/alignment/overlap and failed-load page/ASID rollback. Missing: COW/demand paging, argv/env, SMP scheduler, guard pages, full resource ownership.
+- **ELF64 loader (experimental, minimal)**: `execelf` loads static `ET_EXEC` AArch64 segments from RAMFS; user stack is mapped as a separate RW+NX page. `fork/wait/spawn/exec` works; `fork` copies every page (no COW) and `exec` replaces the image in place at fixed VA. No argv/env, relocation, or dynamic linker. Per-process TTBR0/ASID isolation and SMP TLB shootdown exist; the scheduler runs tasks on all online CPUs from a shared locked task table (per-CPU current task + idle task).
+- **Stage 01/02 hardening (experimental, smoke-tested)**: PMM stats + invalid/double-free checks; MMU user map/unmap/address validation and W^X rejection; per-process user address spaces with a 16-bit generation/slot TTBR0/ASID scheme (generation rollover and wrap refusal while ASes are live are tested); SGI TLB shootdown for SMP ASID teardown (3 acks on 4 CPUs); EL0 sync faults terminate the offending task instead of halting the kernel; syscall ABI validation with `-errno` returns; anonymous `mmap/munmap/brk` inside a 1MB user window with rollback/reclaim tests; real `fork/wait/spawn/exec` for static `ET_EXEC` (fork copies every page, no COW; exec replaces the image in place at fixed VA; no argv/env); ELF64 loader validates magic/class/machine/phdr/bounds/alignment/overlap and failed-load page/ASID rollback. Missing: COW/demand paging, argv/env, guard pages, full resource ownership, per-CPU runqueue/load balancing.
 - **No real ARM hardware test**.
-- **Learning/experimental skeleton**; not a production OS. Virtio IRQ/timeout, RAMFS snapshot hardening, and SMP runtime scheduler are incomplete.
+- **Learning/experimental skeleton**; not a production OS. Virtio IRQ/timeout and RAMFS snapshot hardening are incomplete. SMP scheduling works in QEMU `-smp 4` smoke tests but has no load balancing and only light stress coverage.
 
 ## Implemented
 
@@ -23,12 +23,12 @@ ELF64, entry `0x40080000`.
 - **Syscall ABI** (`x0` number, `x1-x4` args, `x0` return): `write`, `exit`, `getpid`, `yield`, `sleep`, `meminfo`, `open/close/read`, `mmap/munmap/brk`, `gettime`, `fork/wait/spawn/exec`.
 - **MMU**: identity map for device MMIO + normal RAM, MAIR/TCR/SCTLR; small L3 user page table at `0x10000000`, EL0 code RO+X, stack RW+NX.
 - **Memory**: PMM (32 MB arena) and boundary-tag `kmalloc/kzalloc/kfree` with coalescing.
-- **Scheduler**: CNTP 100 Hz PPI30 IRQ preemptive tick/schedule (experimental). Exception-frame context switch shared by EL1 kernel and EL0 user tasks; `ps/spawn/spawnuser/sleep/yield`.
+- **Scheduler**: CNTP 100 Hz PPI30 IRQ preemptive tick/schedule (experimental). Exception-frame context switch shared by EL1 kernel and EL0 user tasks; `ps/spawn/spawnuser/sleep/yield`. Tasks are scheduled on all online CPUs from one spinlock-protected task table; each CPU has its own `current` task and idle task. No per-CPU runqueue or load balancing.
 - **EL0/ELF64**: `spawnuser` runs a tiny demo image through the EL0 SVC flow. `execelf /bin/helloelf` loads a static ET_EXEC AArch64 ELF from RAMFS, maps user stack, runs `ic iallu`, enters EL0. `/bin/forktest` forks, waits, and reaps child status 42; `/bin/spawntest` and `/bin/exectest` smoke the spawn/exec paths.
 - **RAMFS/VFS**: `ls/cat/write/append/mkdir/touch/rm/cd/pwd/stat` + `fssave/fsload` (virtio-blk sector 1, raw snapshot; not a real FS).
 - **Virtio-MMIO**: v1/v2 transport and split virtqueues. blk/rng/gpu/net/input best-effort; rng/blk IRQ ack + timer timeout/recover, but no full IRQ-driven multi-queue path.
 - **GUI/VancDisplay**: `gui` simple framebuffer event loop; VancDisplay is not Wayland-compatible, experimental native scaffold (`vdinfo/vddemo/vdmove/vdclose/vdfocus`).
-- **SMP**: PSCI `CPU_ON` wakes CPU1-3 to idle; scheduler runs on CPU0; SGI TLB shootdown is broadcast to secondaries.
+- **SMP**: PSCI `CPU_ON` wakes CPU1-3; each secondary runs `mmu_cpu_init` + GIC/timer init and enters the scheduler. `smpstart`/`smpinfo`/`sched_print_cpus`; SGI TLB shootdown is broadcast to secondaries. Verified in `tests/kernel/run-smp.sh` (`-smp 4`).
 - **Diagnostics**: `mem/hexdump/memtest`, `cpuinfo/uptime`, PL031 `rtc/date`, PSCI `reboot/poweroff`.
 
 ## VancDisplay (EXPERIMENTAL)
@@ -43,9 +43,9 @@ ELF64, entry `0x40080000`.
 - **MMU**: `mmu_map_user_page` returns errors; W^X rejected; `mmu_unmap_user_page`, `mmu_user_page_present`, `mmu_user_addr_valid(write-aware)`, `mmu_get_info`.
 - **Address spaces**: initial per-process user `L0/L1/L2/L3`, TTBR0+ASID switch on schedule, ELF load in isolated AS, `mmu_as_destroy` cleanup on task exit. Smoke-tested; not a full isolation proof.
 - **Exceptions**: EL0 synchronous faults are dumped and terminate the offending task; kernel halts only on fatal/non-isolatable paths.
-- **Syscalls**: negative `-errno` returns, user pointer/path validation via MMU, `SYS_GETTIME`, anonymous `SYS_MMAP`/`SYS_MUNMAP`/`SYS_BRK` in the heap window, explicit `ENOSYS` for `fork/exec/wait/spawn`.
+- **Syscalls**: negative `-errno` returns, user pointer/path validation via MMU, `SYS_GETTIME`, anonymous `SYS_MMAP`/`SYS_MUNMAP`/`SYS_BRK` in the heap window, real `fork/wait/spawn/exec`.
 - **ELF64**: validates ELF64/class/machine/type/phentsize/phnum/overflow/OOB/entry/alignment/overlap/PT_LOAD; static ET_EXEC only.
-- **Tests/docs**: `tests/kernel/run-smoke.sh` (includes unmapped EL0 read -> task terminated), `docs/kernel/stage01-audit.md`.
+- **Tests/docs**: `tests/kernel/run-smoke.sh` (single-CPU, includes unmapped EL0 read -> task terminated), `tests/kernel/run-smp.sh` (`-smp 4`, PSCI online + cross-CPU scheduling/fork/exec), `docs/kernel/stage01-audit.md`.
 
 ## Known gaps
 
@@ -53,7 +53,7 @@ ELF64, entry `0x40080000`.
 - PPI30 IRQ preemption works in QEMU smoke; missing stress/long-run, GIC/timer edge-case coverage, and real ARM hardware validation.
 - The ELF loader does not switch TTBR0 (it maps into an explicit AS), so timer preemption during load cannot mix address spaces.
 - ELF64 loader is minimal: static ET_EXEC only, no argv/env/relocation/dynamic linker; `fork/wait/spawn/exec` exist (fork is a full copy, no COW). Failed PT_LOAD rolls back mapped pages and the ASID in the smoke test, but full transaction/resource ownership is not implemented.
-- Secondary CPUs are online but idle; no per-CPU runqueue, IPI or balancing.
+- Secondary CPUs are online and schedule tasks, but there is no per-CPU runqueue, work stealing, IPI-based preemption or load balancing. A crashed/hung secondary is not recovered.
 - MMU is coarse (1 GB kernel block, 2 MB user L3); no demand paging or COW.
 - Virtio drivers poll used ring; no device IRQ, no GPU 3D/cursor, no PCI virtio, no block partition table.
 - `fssave/fsload` is a raw fixed snapshot; no magic/version/checksum hardening.

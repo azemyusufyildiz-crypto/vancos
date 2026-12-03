@@ -1,6 +1,7 @@
 #include "mmu.h"
 #include "pmm.h"
 #include "smp.h"
+#include "spinlock.h"
 
 /*
  * Stage 02 start: per-process user address spaces.
@@ -33,7 +34,11 @@ static unsigned long *kernel_l1;
 static unsigned long *kernel_l2_dev;
 static unsigned long *kernel_l3_user;
 static mmu_as_t kernel_as;
-static mmu_as_t *current_as;
+
+/* TTBR0 is per-CPU. Every CPU tracks which address space it currently has
+ * installed so mmu_as_map/unmap can invalidate the right entries locally. */
+static mmu_as_t *cpu_as[SMP_MAX];
+static spinlock_t asid_lock = SPINLOCK_INIT;
 
 #define ASID_BITS       16u
 #define ASID_MAX        (1u << ASID_BITS)
@@ -52,45 +57,70 @@ static unsigned int asid_live;
 
 /* A generation rollover must not hand out an ASID that an older live AS still
  * uses. If the 8-bit generation would wrap while ASes are alive we fail the
- * allocation instead of risking a TLB alias. */
+ * allocation instead of risking a TLB alias. The global flush is done without
+ * asid_lock held because it waits for SGI acknowledgements from other CPUs. */
+static int asid_scan_alloc_locked(void)
+{
+    for(unsigned int slot=1; slot<ASID_SLOTS; slot++) {
+        unsigned int asid = (asid_generation << ASID_GEN_SHIFT) | slot;
+        unsigned int w = asid / 32u, b = asid % 32u;
+        if(!(asid_bitmap[w] & (1u<<b))) {
+            asid_bitmap[w] |= (1u<<b);
+            asid_live++;
+            return (int)asid;
+        }
+    }
+    return 0;
+}
+
 static int asid_alloc(void)
 {
+    unsigned long flags;
     for(;;) {
-        unsigned int slot;
-        for(slot=1; slot<ASID_SLOTS; slot++) {
-            unsigned int asid = (asid_generation << ASID_GEN_SHIFT) | slot;
-            unsigned int w = asid / 32u, b = asid % 32u;
-            if(!(asid_bitmap[w] & (1u<<b))) {
-                asid_bitmap[w] |= (1u<<b);
-                asid_live++;
-                return (int)asid;
-            }
-        }
+        spin_lock_irqsave(&asid_lock, &flags);
+        int a = asid_scan_alloc_locked();
+        if(a) { spin_unlock_irqrestore(&asid_lock, flags); return a; }
+
         /* Current generation is full. A fresh generation uses untouched
-         * bitmap bits; live ASes from older generations keep theirs. Only a
-         * full wrap needs a global flush and a bitmap reset. Refuse to move
-         * past the last generation while any AS is still live: advancing the
-         * counter past ASID_SLOTS would make the next bitmap index OOB. */
-        if(asid_generation + 1u >= ASID_SLOTS) {
-            if(asid_live) return -1;
-            asid_generation = 1;
-            tlb_vmalle1();
-            smp_tlb_shootdown_all();
-            for(unsigned int i=0;i<ASID_WORDS;i++) asid_bitmap[i]=0;
-            asid_bitmap[0] |= 1u; /* ASID 0 reserved for the kernel. */
-        } else {
+         * bitmap bits; live ASes from older generations keep theirs. */
+        if(asid_generation + 1u < ASID_SLOTS) {
             asid_generation++;
+            spin_unlock_irqrestore(&asid_lock, flags);
+            continue;
         }
+        if(asid_live) { /* cannot wrap while ASes are alive */
+            spin_unlock_irqrestore(&asid_lock, flags);
+            return -1;
+        }
+        spin_unlock_irqrestore(&asid_lock, flags);
+
+        /* Full wrap: flush every CPU before reusing slots. No lock held. */
+        tlb_vmalle1();
+        smp_tlb_shootdown_all();
+
+        spin_lock_irqsave(&asid_lock, &flags);
+        if(asid_live) { /* someone allocated during the flush; retry */
+            spin_unlock_irqrestore(&asid_lock, flags);
+            continue;
+        }
+        for(unsigned int i=0;i<ASID_WORDS;i++) asid_bitmap[i]=0;
+        asid_bitmap[0] |= 1u; /* ASID 0 reserved for the kernel. */
+        asid_generation = 1;
+        spin_unlock_irqrestore(&asid_lock, flags);
     }
 }
 
 static void asid_free(unsigned int asid)
 {
     if(asid==0 || asid>=ASID_MAX) return;
+    unsigned long flags;
+    spin_lock_irqsave(&asid_lock, &flags);
     unsigned int w=asid/32u, b=asid%32u;
-    if(!(asid_bitmap[w] & (1u<<b))) return;
-    asid_bitmap[w] &= ~(1u<<b);
-    if(asid_live) asid_live--;
+    if(asid_bitmap[w] & (1u<<b)) {
+        asid_bitmap[w] &= ~(1u<<b);
+        if(asid_live) asid_live--;
+    }
+    spin_unlock_irqrestore(&asid_lock, flags);
 }
 
 unsigned int mmu_asid_generation(void) { return asid_generation; }
@@ -137,7 +167,17 @@ static void write_ttbr0(mmu_as_t *as)
 }
 
 mmu_as_t *mmu_kernel_as(void) { return &kernel_as; }
-mmu_as_t *mmu_current_as(void) { return current_as ? current_as : &kernel_as; }
+mmu_as_t *mmu_current_as(void)
+{
+    unsigned int cpu = smp_cpu_id();
+    return (cpu < SMP_MAX && cpu_as[cpu]) ? cpu_as[cpu] : &kernel_as;
+}
+
+static int as_is_current(mmu_as_t *as)
+{
+    unsigned int cpu = smp_cpu_id();
+    return cpu < SMP_MAX && cpu_as[cpu] == as;
+}
 
 int mmu_as_create(mmu_as_t *as, unsigned int asid_hint)
 {
@@ -146,9 +186,16 @@ int mmu_as_create(mmu_as_t *as, unsigned int asid_hint)
     if(asid_hint == 0) asid = asid_alloc();
     else {
         if(asid_hint >= ASID_MAX) return -1;
+        unsigned long flags;
+        spin_lock_irqsave(&asid_lock, &flags);
         unsigned int w=asid_hint/32u,b=asid_hint%32u;
-        if(asid_bitmap[w] & (1u<<b)) asid = asid_alloc();
-        else { asid_bitmap[w] |= (1u<<b); asid_live++; asid = (int)asid_hint; }
+        if(asid_bitmap[w] & (1u<<b)) { spin_unlock_irqrestore(&asid_lock, flags); asid = asid_alloc(); }
+        else {
+            asid_bitmap[w] |= (1u<<b);
+            asid_live++;
+            spin_unlock_irqrestore(&asid_lock, flags);
+            asid = (int)asid_hint;
+        }
     }
     if(asid < 0) return -3; /* no ASID */
     unsigned long *l0 = alloc_pt();
@@ -179,14 +226,17 @@ int mmu_as_create(mmu_as_t *as, unsigned int asid_hint)
 void mmu_as_destroy(mmu_as_t *as)
 {
     if(!as || !as->active) return;
-    if(current_as == as) {
-        current_as = &kernel_as;
+    unsigned int cpu = smp_cpu_id();
+    if(cpu < SMP_MAX && cpu_as[cpu] == as) {
+        cpu_as[cpu] = &kernel_as;
         write_ttbr0(&kernel_as);
     }
-    /* Invalidate first: no remote core may retain a translation while the
-     * backing page or the ASID is returned to the allocator. */
+    /* Drop our own translations first, then tell the other cores. The
+     * broadcast is asynchronous: destroy() runs from scheduler/syscall paths
+     * and must never block on an SGI acknowledgement. The slot is not reused
+     * until a generation rollover, which performs a synchronous global flush. */
     tlb_asid(as->asid);
-    smp_tlb_shootdown_all();
+    smp_tlb_shootdown_async();
 
     /* Free user-mapped physical pages tracked in L3 entries. */
     for(unsigned int i=0;i<512;i++) {
@@ -211,8 +261,10 @@ void mmu_as_destroy(mmu_as_t *as)
 void mmu_as_switch(mmu_as_t *as)
 {
     if(!as || !as->active) as = &kernel_as;
-    if(current_as == as) return;
-    current_as = as;
+    unsigned int cpu = smp_cpu_id();
+    if(cpu >= SMP_MAX) { write_ttbr0(as); return; }
+    if(cpu_as[cpu] == as) return;
+    cpu_as[cpu] = as;
     write_ttbr0(as);
 }
 
@@ -236,7 +288,7 @@ int mmu_as_map(mmu_as_t *as, unsigned long va, unsigned long pa, int writable, i
         as->mapped++;
         as->l3[idx] = pte;
     }
-    if(current_as == as) tlb_page(va, as->asid);
+    if(as_is_current(as)) tlb_page(va, as->asid);
     return 0;
 }
 
@@ -248,7 +300,7 @@ int mmu_as_unmap(mmu_as_t *as, unsigned long va)
     if(!(as->l3[idx] & PTE_VALID)) return -2;
     as->l3[idx] = 0;
     if(as->mapped) as->mapped--;
-    if(current_as == as) tlb_page(va, as->asid);
+    if(as_is_current(as)) tlb_page(va, as->asid);
     return 0;
 }
 
@@ -287,15 +339,18 @@ int mmu_as_take_page(mmu_as_t *as, unsigned long va, unsigned long *pa_out)
     if(pa_out) *pa_out = pte & 0x0000FFFFFFFFF000UL;
     as->l3[idx] = 0;
     if(as->mapped) as->mapped--;
-    if(current_as == as) tlb_page(va, as->asid);
+    if(as_is_current(as)) tlb_page(va, as->asid);
     return 0;
 }
 
 unsigned int mmu_asid_in_use(void)
 {
     unsigned int n = 0;
+    unsigned long flags;
+    spin_lock_irqsave(&asid_lock, &flags);
     for(unsigned int i=1;i<ASID_MAX;i++)
         if(asid_bitmap[i/32u] & (1u<<(i%32u))) n++;
+    spin_unlock_irqrestore(&asid_lock, flags);
     return n;
 }
 
@@ -355,7 +410,18 @@ void mmu_init(void)
     asid_bitmap[0] |= 1u; /* reserve ASID 0 */
     asid_generation = 1;
     asid_live = 0;
-    current_as = &kernel_as;
+    for(unsigned int c=0;c<SMP_MAX;c++) cpu_as[c] = &kernel_as;
+
+    mmu_cpu_init();
+}
+
+/* Program the per-CPU MMU state and install the kernel address space. On CPU0
+ * this is the point where the MMU/caches are first enabled; secondary CPUs run
+ * it from their PSCI entry with the MMU still off (the kernel is identity
+ * mapped, so the code and page tables are reachable either way). */
+void mmu_cpu_init(void){
+    unsigned int cpu = smp_cpu_id();
+    if(cpu < SMP_MAX) cpu_as[cpu] = &kernel_as;
 
     unsigned long mair = (0x00UL << (8*ATTR_DEVICE)) | (0xFFUL << (8*ATTR_NORMAL));
     __asm__ volatile("msr mair_el1, %0" :: "r"(mair));
@@ -373,9 +439,30 @@ void mmu_init(void)
 
     unsigned long sctlr;
     __asm__ volatile("mrs %0, sctlr_el1" : "=r"(sctlr));
+    /* Normal memory allows unaligned accesses on ARMv8; make sure the
+     * alignment-check bit is clear so compiler-generated wide stores into
+     * packed-ish task slots never fault. */
+    sctlr &= ~(1UL<<1);
     sctlr |= (1UL<<0) | (1UL<<2) | (1UL<<12);
     __asm__ volatile("msr sctlr_el1, %0" :: "r"(sctlr));
     isb();
+}
+
+/* Flush CPU0's cached page-table lines before a secondary core starts with its
+ * caches disabled. Only the contents of the kernel tables need cleaning; the
+ * kernel's .bss is handled by smp.c. */
+void mmu_sync_for_smp(void)
+{
+    unsigned long pages[4] = {
+        (unsigned long)kernel_l0, (unsigned long)kernel_l1,
+        (unsigned long)kernel_l2_dev, (unsigned long)kernel_l3_user
+    };
+    for(int p=0;p<4;p++) {
+        if(!pages[p]) continue;
+        for(unsigned long off=0; off<MMU_PAGE_SIZE; off+=64)
+            __asm__ volatile("dc cvac, %0" :: "r"(pages[p]+off) : "memory");
+    }
+    __asm__ volatile("dsb ish" ::: "memory");
 }
 
 int mmu_map_user_page(unsigned long va, unsigned long pa, int writable, int executable)

@@ -25,7 +25,7 @@ Stage 01 goal is stabilization and process isolation. The current ARM64 kernel b
 | Exception vectors | Partially implemented | `vectors.S` | 128-byte slots fixed; sync/irq share save/restore. No dedicated user fault recovery path. |
 | Exception handling | Unsafe | `exception.c` | SVC handled; other sync exceptions dump and halt whole system; EL0 faults not isolated. |
 | IRQ/timer/GIC | Partially implemented | `irq.c`, `gic.c`, `timer.c` | PPI30 preemption works in smoke tests; no stress/robustness evidence. |
-| SMP | Experimental/Missing runtime scheduler | `smp.c`, `boot.S` | Secondary CPUs can be started but park/idle; scheduler is single-core CPU0. |
+| SMP | Experimental, smoke-tested | `smp.c`, `sched.c`, `boot.S` | CPU1-3 online, per-CPU current/idle, tasks scheduled from a shared locked table; no per-CPU runqueue/balancing, no secondary failure recovery. |
 
 ## Memory Management
 
@@ -43,7 +43,7 @@ Stage 01 goal is stabilization and process isolation. The current ARM64 kernel b
 |---|---|---|---|
 | Process/task model | Partially implemented | `sched.h`, `sched.c` | Task slots contain frame/stack/user pages/fds; missing PID lifecycle/parent-child/zombie/resource ownership/exit status/full cleanup. |
 | Context switching | Partially implemented | `vectors.S`, `trap.h`, `sched.c` | Frame save/restore for GPR+ELR/SPSR/ESR/FAR/SP_EL0; FP/SIMD state not saved per task; no documented layout beyond trap.h. |
-| Scheduler | Partially implemented | `sched.c`, `timer.c`, `irq.c` | Preemptive RR, sleep/yield/exit; no priority/idle task abstraction/blocking states beyond sleeping; single-core; limited stats. |
+| Scheduler | Partially implemented | `sched.c`, `timer.c`, `irq.c` | Preemptive RR across online CPUs, sleep/yield/exit, per-CPU idle; no priority, per-CPU runqueues, work stealing or load balancing; light stats. |
 | Syscall ABI | Unsafe/Incomplete | `syscall.c`, `syscall.h` | SVC dispatch exists; only basic syscalls; arg validation incomplete; no consistent errno ABI; no mmap/munmap/brk/gettime; old/new write compat hack. |
 | User mode EL0 | Partially implemented | `sched.c`, `mmu.c`, `syscall.c` | spawnuser and ELF exec enter EL0; user VA window shared/global; no per-process TTBR0/ASID; no fault isolation. |
 
@@ -108,3 +108,16 @@ This section supersedes the earlier update where they conflict. Evidence: `kerne
 - **Virtio-MMIO**: legacy v1 (`GuestPageSize=0x028`, `QueueAlign=0x03c`, `QueuePFN=0x040`) and modern v2 (queue select/max/num/ready/desc/avail/used) layouts are handled, with a two-page resident ring, IRQ INTID `48+slot`, and `virtio-rng`/`virtio-blk` timeout+recover. `virtio` reports acknowledged IRQs; `rngreset` passes on v1 and with `-global virtio-mmio.force-legacy=false`.
 - **Console atomicity**: `kprintf` masks DAIF while formatting a line, so timer-driven task switches no longer interleave partial lines (this previously broke smoke-string matching).
 - **Still open**: SMP scheduler/runqueues, COW/demand paging, argv/env and dynamic linking, persistent VFS (RAMFS remains; `fssave/fsload` is a raw virtio-blk snapshot), full IRQ-driven Virtio with fault injection, and VancDisplay IPC/shared buffers/client isolation/stable API. VancDisplay is still not Wayland-compatible.
+
+## Update 2026-12-03 (SMP runtime scheduler)
+
+This section supersedes the "scheduler is CPU0-only" statements above. Evidence: `kernel/arm64/build.sh`, `kernel/arm64/test.sh`, `tests/kernel/run-smoke.sh`, and `tests/kernel/run-smp.sh` (`-smp 4`).
+
+- **Per-CPU scheduler**: the shared task table is protected by an IRQ-save spinlock; each CPU keeps its own `current_id`, `need_switch` and current address space, and each CPU has its own idle task. `TASK_MAX` is 16, with `running_on`, `is_idle` and `affinity` fields. Secondary CPUs run `mmu_cpu_init` + `gic_secondary_init` + `timer_cpu_start` + `sched_cpu_online` before entering the scheduler.
+- **Safe cross-CPU switches**: `sched_switch_complete` runs on the new stack after `sched_resume`; `running_on` is only cleared once the old CPU has fully switched away. Each task slot keeps a persistent kernel stack, avoiding a cross-CPU stack-reuse race.
+- **Exit/reap**: `TASK_EXITING` is an intermediate state so a task that is still running on another CPU is not freed or reused; reaping happens only after the switch completes.
+- **Per-CPU time**: each CPU programs its own CNTP PPI30; `timer_ticks()` uses the shared CNTPCT counter so sleeps use a common wall clock. Per-CPU IRQ counts are statistics only.
+- **SMP-safe allocators/MMU**: `pmm.c`, `kheap.c`, and the ASID allocator use IRQ-save spinlocks; AS teardown uses asynchronous SGI TLB shootdown and is never called while holding a scheduler/MMU spinlock.
+- **Console**: `kprintf` formats into a local buffer and emits the whole line through one `console_lock`-protected `uart_write`; the UART TX ring has its own lock. This removes the cross-CPU interleaving/stale-ring replay that previously looked like a second boot.
+- **Verification**: `tests/kernel/run-smp.sh` checks CPU1-3 online, `tlbshoot` with 3 acks, `asidtest`, cross-CPU demo tasks (`[k* cpu*]`), `forkwait` status 42, `spawntest`, `exectest`, and absence of unexpected exceptions. The script passed 5 consecutive runs after the console fix; single-CPU smoke still passes.
+- **Still open**: no per-CPU runqueue, work stealing, IPI-based preemption or load balancing; no secondary-CPU failure recovery; COW/demand paging, argv/env, persistent VFS, full IRQ-driven Virtio, and VancDisplay IPC/client isolation remain open.

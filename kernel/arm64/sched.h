@@ -11,10 +11,11 @@ typedef enum {
     TASK_RUNNING = 2,
     TASK_SLEEPING = 3,
     TASK_DONE = 4,
-    TASK_INIT = 5   /* being constructed; never scheduled */
+    TASK_INIT = 5,  /* being constructed; never scheduled */
+    TASK_EXITING = 6 /* AS teardown in progress; not reapable yet */
 } task_state_t;
 
-#define TASK_MAX 8
+#define TASK_MAX 16
 #define TASK_STACK 8192UL
 
 /* User VA region: per-process AS, same VA window, isolated by TTBR0/ASID. */
@@ -33,6 +34,9 @@ typedef struct task {
     int id;
     task_state_t state;
     int is_user;
+    int is_idle;        /* per-CPU fallback task; never chosen over real work */
+    int affinity;       /* -1 = any CPU, else fixed CPU id */
+    int running_on;     /* CPU currently executing this task, -1 = none */
     char name[24];
     unsigned long ticks_run;
     unsigned long wake_tick;
@@ -53,9 +57,12 @@ int sched_fd_close(int fd);
 int sched_fd_read(int fd, void *buf, unsigned long len);
 
 void sched_init(void);
+void sched_cpu_online(unsigned int cpu);
 void sched_tick(void);
 int sched_need_switch(void);
 void sched_schedule(trap_frame_t *tf);
+void sched_switch_complete(void);
+void sched_print_cpus(void);
 void sched_clear_need_switch(void);
 void sched_exit_current(int status);
 int sched_fork(trap_frame_t *tf);

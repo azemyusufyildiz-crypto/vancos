@@ -8,6 +8,21 @@
 #include "elf64.h"
 #include "fdt.h"
 
+/* These diagnostics install a scratch address space on the current CPU and
+ * touch user VAs directly. A timer IRQ in the middle would schedule the shell
+ * away and restore the kernel TTBR0, so the test must run with IRQs masked. */
+static inline unsigned long diag_irq_save(void)
+{
+    unsigned long f;
+    __asm__ volatile("mrs %0, daif" : "=r"(f) :: "memory");
+    __asm__ volatile("msr daifset, #2" ::: "memory");
+    return f;
+}
+static inline void diag_irq_restore(unsigned long f)
+{
+    __asm__ volatile("msr daif, %0" :: "r"(f) : "memory");
+}
+
 static unsigned long parse_hex(const char *s, int *ok)
 {
     unsigned long v=0; int any=0;
@@ -101,6 +116,7 @@ void cmd_mmutest(void)
        mmu_as_map(&b, va, (unsigned long)pb, 1, 0) != 0) ok = 0;
 
     mmu_as_t *saved = mmu_current_as();
+    unsigned long irq_flags = diag_irq_save();
     mmu_as_switch(&a);
     *(volatile unsigned long*)va = 0xAAAA5555UL;
     if(*(volatile unsigned long*)va != 0xAAAA5555UL) ok = 0;
@@ -110,6 +126,7 @@ void cmd_mmutest(void)
     mmu_as_switch(&a);
     if(*(volatile unsigned long*)va != 0xAAAA5555UL) ok = 0;
     mmu_as_switch(saved);
+    diag_irq_restore(irq_flags);
 
     mmu_as_destroy(&a);
     mmu_as_destroy(&b);
@@ -125,6 +142,7 @@ void cmd_mmaptest(void)
     mmu_as_t as;
     if(mmu_as_create(&as, 0) != 0) { kprintf("mmaptest: FAIL (AS alloc)\n"); return; }
     mmu_as_t *saved = mmu_current_as();
+    unsigned long irq_flags = diag_irq_save();
     mmu_as_switch(&as);
 
     int ok = 1;
@@ -155,6 +173,7 @@ void cmd_mmaptest(void)
         if(mmu_as_present(&as, p)) ok = 0;
 
     mmu_as_switch(saved);
+    diag_irq_restore(irq_flags);
     mmu_as_destroy(&as);
     pmm_stats_t after; pmm_get_stats(&after);
     if(after.used != before.used) ok = 0;

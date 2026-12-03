@@ -1,6 +1,7 @@
 #include "pmm.h"
 #include "fdt.h"
 #include "probe.h"
+#include "spinlock.h"
 
 /* PMM: bitmap allocator over the RAM range reported by the boot DTB.
  * The kernel image/BSS/stack and the DTB itself are reserved. If no DTB is
@@ -26,6 +27,7 @@ static unsigned long stat_free_ok;
 static unsigned long stat_free_fail;
 static unsigned long stat_double_free;
 static unsigned long stat_invalid_free;
+static spinlock_t pmm_lock = SPINLOCK_INIT;
 
 static int pmm_index(void *p, unsigned long *idx_out)
 {
@@ -122,6 +124,8 @@ void pmm_init(void)
 
 void *pmm_alloc_page(void)
 {
+    unsigned long flags;
+    spin_lock_irqsave(&pmm_lock, &flags);
     for(unsigned long i=0;i<arena_pages;i++) {
         unsigned long w = i / 32UL;
         unsigned int b = (unsigned int)(i % 32UL);
@@ -129,9 +133,11 @@ void *pmm_alloc_page(void)
         bitmap[w] |= (1u<<b);
         used_pages++;
         stat_alloc_ok++;
+        spin_unlock_irqrestore(&pmm_lock, flags);
         return (void*)(arena_base + i*PMM_PAGE_SIZE);
     }
     stat_alloc_fail++;
+    spin_unlock_irqrestore(&pmm_lock, flags);
     return (void*)0;
 }
 
@@ -139,6 +145,8 @@ void *pmm_alloc_pages(unsigned long count)
 {
     if(count == 0) { stat_alloc_fail++; return (void*)0; }
     if(count > arena_pages) { stat_alloc_fail++; return (void*)0; }
+    unsigned long flags;
+    spin_lock_irqsave(&pmm_lock, &flags);
     unsigned long run = 0;
     for(unsigned long i=0;i<arena_pages;i++) {
         unsigned long w = i / 32UL;
@@ -154,15 +162,18 @@ void *pmm_alloc_pages(unsigned long count)
                 }
                 used_pages += count;
                 stat_alloc_ok++;
+                spin_unlock_irqrestore(&pmm_lock, flags);
                 return (void*)(arena_base + start*PMM_PAGE_SIZE);
             }
         } else run = 0;
     }
     stat_alloc_fail++;
+    spin_unlock_irqrestore(&pmm_lock, flags);
     return (void*)0;
 }
 
-int pmm_free_page(void *p)
+/* Caller holds pmm_lock. */
+static int pmm_free_one(void *p)
 {
     unsigned long idx;
     if(pmm_index(p, &idx) != 0) { stat_invalid_free++; stat_free_fail++; return -1; }
@@ -175,26 +186,40 @@ int pmm_free_page(void *p)
     return 0;
 }
 
+int pmm_free_page(void *p)
+{
+    unsigned long flags;
+    spin_lock_irqsave(&pmm_lock, &flags);
+    int rc = pmm_free_one(p);
+    spin_unlock_irqrestore(&pmm_lock, flags);
+    return rc;
+}
+
 int pmm_free_pages(void *p, unsigned long count)
 {
     if(count == 0) return -1;
+    unsigned long flags;
+    spin_lock_irqsave(&pmm_lock, &flags);
     /* Validate whole range first to avoid partial frees on bad input. */
     for(unsigned long i=0;i<count;i++) {
         void *pg = (void*)((unsigned long)p + i*PMM_PAGE_SIZE);
         unsigned long idx;
-        if(pmm_index(pg, &idx) != 0) { stat_invalid_free++; stat_free_fail++; return -1; }
+        if(pmm_index(pg, &idx) != 0) { stat_invalid_free++; stat_free_fail++; spin_unlock_irqrestore(&pmm_lock, flags); return -1; }
         unsigned long w = idx / 32UL;
         unsigned int b = (unsigned int)(idx % 32UL);
-        if(!(bitmap[w] & (1u<<b))) { stat_double_free++; stat_free_fail++; return -2; }
+        if(!(bitmap[w] & (1u<<b))) { stat_double_free++; stat_free_fail++; spin_unlock_irqrestore(&pmm_lock, flags); return -2; }
     }
     for(unsigned long i=0;i<count;i++)
-        pmm_free_page((void*)((unsigned long)p + i*PMM_PAGE_SIZE));
+        pmm_free_one((void*)((unsigned long)p + i*PMM_PAGE_SIZE));
+    spin_unlock_irqrestore(&pmm_lock, flags);
     return 0;
 }
 
 void pmm_get_stats(pmm_stats_t *out)
 {
     if(!out) return;
+    unsigned long flags;
+    spin_lock_irqsave(&pmm_lock, &flags);
     out->base = arena_base;
     out->pages = arena_pages;
     out->used = used_pages;
@@ -205,6 +230,7 @@ void pmm_get_stats(pmm_stats_t *out)
     out->free_fail = stat_free_fail;
     out->double_free = stat_double_free;
     out->invalid_free = stat_invalid_free;
+    spin_unlock_irqrestore(&pmm_lock, flags);
 }
 
 void cmd_pmm(void)

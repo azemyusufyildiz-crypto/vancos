@@ -6,7 +6,7 @@ OUT="$D/kernel.if"
 CC=${CC:-clang}
 LD=${LD:-ld.lld}
 
-CFLAGS="--target=aarch64-unknown-none -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fno-common -Wall -Wextra -O2 -I$D"
+CFLAGS="--target=aarch64-unknown-none -mstrict-align -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fno-common -Wall -Wextra -O2 -I$D"
 LDFLAGS="-nostdlib -static -T $D/linker.ld"
 
 OBJS=""

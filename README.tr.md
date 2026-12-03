@@ -211,7 +211,7 @@ Bu, deneysel `kernel/arm64` ağacından ayrı bir UEFI loader yoludur. **Tam ARM
 - Bu Termux cihazında `qemu-system-aarch64 11.1.3` ile `./kernel/arm64/build.sh` ve `./kernel/arm64/test.sh` geçiyor.
 - PPI30 timer IRQ preemption QEMU smoke’ta açık/deneysel; kapsamlı stress ve gerçek ARM donanım testi yok.
 - Minimal ELF64 loader (`execelf`) QEMU smoke’ta `ELF OK` üretiyor; `SYS_EXEC` aynı adres alanında statik `ET_EXEC` imajını değiştiriyor. argv/env, relokasyon ve dinamik linker yok.
-- **Stage 01/02 sertleştirme (deneysel, smoke-tested):** PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; 16-bit generation/slot şemalı TTBR0/ASID ile per-process user address space (generation rollover ve canlı AS varken wrap reddi smoke-tested); SMP ASID teardown için SGI TLB shootdown (4 CPU’da 3 ack); EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması ve `-errno` dönüşleri; 1MB user penceresinde anonymous `mmap/munmap/brk`, rollback ve geri kazanım testleriyle; statik `ET_EXEC` üzerinde gerçek `fork/wait/spawn/exec` (fork tam sayfa kopyası, COW yok; exec sabit VA’da yerinde değiştirme; argv/env yok); ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri ve başarısız yüklemenin sayfa/ASID rollback’i smoke-tested. Eksik: COW/demand paging, argv/env, SMP scheduler, guard page, tam resource ownership.
+- **Stage 01/02 sertleştirme (deneysel, smoke-tested):** PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; 16-bit generation/slot şemalı TTBR0/ASID ile per-process user address space (generation rollover ve canlı AS varken wrap reddi smoke-tested); SMP ASID teardown için SGI TLB shootdown (4 CPU’da 3 ack); EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması ve `-errno` dönüşleri; 1MB user penceresinde anonymous `mmap/munmap/brk`, rollback ve geri kazanım testleriyle; statik `ET_EXEC` üzerinde gerçek `fork/wait/spawn/exec` (fork tam sayfa kopyası, COW yok; exec sabit VA’da yerinde değiştirme; argv/env yok); ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri ve başarısız yüklemenin sayfa/ASID rollback’i smoke-tested; ortak kilitli task tablosundan tüm online CPU’larda SMP runtime scheduling (CPU başına current + idle task) ve `-smp 4` altında `tests/kernel/run-smp.sh`. Eksik: COW/demand paging, argv/env, per-CPU runqueue/load balancing, guard page, tam resource ownership.
 - Üretim OS değildir; virtio/RAMFS/VancDisplay yolları best-effort/deneyseldir.
 
 Detaylar: [`kernel/arm64/README.md`](kernel/arm64/README.md)
@@ -246,6 +246,8 @@ Detaylar: [`kernel/arm64/README.md`](kernel/arm64/README.md)
 | `./rootfs/test.sh` | ARM rootfs araçları, cc64 ARM64 backend | build çıktıları |
 | `./kernel/arm64/build.sh` | Deneysel ARM64 kernel build | clang/lld |
 | `./kernel/arm64/test.sh` | ARM64 kernel QEMU smoke (yoksa SKIP) | `qemu-system-aarch64` |
+| `./tests/kernel/run-smoke.sh` | Stage 01/02 tek CPU smoke (QEMU yoksa SKIP) | `qemu-system-aarch64` |
+| `./tests/kernel/run-smp.sh` | ARM64 SMP smoke (`-smp 4`) | `qemu-system-aarch64` |
 
 ### Doğrulama Yorumu
 
@@ -262,7 +264,7 @@ Bu liste bilinçli olarak ayrıntılıdır.
 
 ### ARM OS olgunluğu
 
-- **Üretim ARM64 kernel yok.** `kernel/arm64` deneysel iskelet: MMU, page/heap allocator, preemptive scheduler, EL0 SVC demo ve best-effort virtio sürücüleri var; tam OS değil.
+- **Üretim ARM64 kernel yok.** `kernel/arm64` deneysel iskelet: MMU, page/heap allocator, preemptive çok çekirdekli scheduler, EL0 SVC/ELF demo ve best-effort virtio sürücüleri var; tam OS değil.
 - **Gerçek donanım doğrulaması yok.** QEMU smoke yararlıdır ama yeterli değildir.
 - **AArch64 UEFI boot sınırlı.** `bootaa64.efi` küçük BIOS/ELF akışını yükler; `kernel/arm64`’ten ayrı.
 - **ELF64 loader minimal.** Statik `ET_EXEC`; argv/env/relokasyon/dinamik linker yok. `fork/wait/spawn/exec` var; `fork` tüm sayfaları kopyalar (COW yok), `exec` sabit VA’da imajı değiştirir. W^X ve per-process TTBR0/ASID uygulanıyor; başarısız PT_LOAD’ın sayfa/ASID rollback’i smoke-tested.

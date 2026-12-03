@@ -154,7 +154,7 @@ unsigned long syscall_dispatch(unsigned long n, unsigned long a0,
         if(fd != 1 && fd != 2) return sys_err(SYS_EINVAL);
         if(!user_range_ok(tf, buf, len, 0)) return sys_err(SYS_EFAULT);
         const char *s = (const char*)buf;
-        for(unsigned long i=0;i<len;i++) uart_putc(s[i]);
+        uart_write(s, len);
         return len;
     }
     if(n == SYS_GETPID) return (unsigned long)sched_current_id();
@@ -231,12 +231,12 @@ unsigned long syscall_dispatch(unsigned long n, unsigned long a0,
                 return (unsigned long)r;
             }
             if(r == -1) return sys_err(SYS_ECHILD);
-            /* -2: child is still alive. Rewind the SVC and sleep one tick,
-             * then retry wait() after the timer wakes us. */
+            /* -2: child is still alive. Rewind the SVC and retry wait() after
+             * the timer wakes us. sched_wait already put us to sleep under
+             * the scheduler lock, so a concurrent child exit is not lost. */
             if(!tf) return sys_err(SYS_EAGAIN_OR_EWOULDBLOCK);
             tf->elr -= 4;
             tf->x[0] = SYS_WAIT;
-            sched_mark_sleeping(1);
             sched_schedule(tf);
             return SYS_RETRY;
         }

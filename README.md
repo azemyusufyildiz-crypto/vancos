@@ -212,7 +212,7 @@ tree. It is **not** a full ARM64 kernel boot.
 - On this Termux device, `./kernel/arm64/build.sh` and `./kernel/arm64/test.sh` pass with `qemu-system-aarch64 11.1.3`.
 - PPI30 timer IRQ preemption is enabled experimentally in QEMU smoke; no stress/long-run or real ARM hardware validation.
 - Minimal ELF64 loader (`execelf`) prints `ELF OK` in QEMU smoke; `SYS_EXEC` replaces a static `ET_EXEC` image in place. There is no argv/env, relocation, or dynamic linker.
-- **Stage 01/02 hardening (experimental, smoke-tested):** PMM stats + invalid/double-free checks; MMU user map/unmap/address validation and W^X rejection; per-process user address spaces with a 16-bit generation/slot TTBR0/ASID scheme (generation rollover and wrap refusal while ASes are live are smoke-tested); SGI TLB shootdown for SMP ASID teardown (3 acks on 4 CPUs); EL0 sync faults terminate the offending task instead of halting the kernel; syscall ABI validation with `-errno` returns; anonymous `mmap/munmap/brk` inside a 1MB user window with rollback and reclaim tests; real `fork/wait/spawn/exec` for static `ET_EXEC` (fork copies every page, no COW; exec replaces the image in place at fixed VA; no argv/env); ELF64 loader checks magic/class/machine/phdr/bounds/alignment/overlap and rolled-back failed loads are smoke-tested. Missing: COW/demand paging, argv/env, SMP scheduler, guard pages, full resource ownership.
+- **Stage 01/02 hardening (experimental, smoke-tested):** PMM stats + invalid/double-free checks; MMU user map/unmap/address validation and W^X rejection; per-process user address spaces with a 16-bit generation/slot TTBR0/ASID scheme (generation rollover and wrap refusal while ASes are live are smoke-tested); SGI TLB shootdown for SMP ASID teardown (3 acks on 4 CPUs); EL0 sync faults terminate the offending task instead of halting the kernel; syscall ABI validation with `-errno` returns; anonymous `mmap/munmap/brk` inside a 1MB user window with rollback and reclaim tests; real `fork/wait/spawn/exec` for static `ET_EXEC` (fork copies every page, no COW; exec replaces the image in place at fixed VA; no argv/env); ELF64 loader checks magic/class/machine/phdr/bounds/alignment/overlap and rolled-back failed loads are smoke-tested; SMP runtime scheduling on all online CPUs from a shared locked task table (per-CPU current + idle task) with `tests/kernel/run-smp.sh` under `-smp 4`. Missing: COW/demand paging, argv/env, per-CPU runqueue/load balancing, guard pages, full resource ownership.
 - Not a production OS; virtio/RAMFS/VancDisplay paths are best-effort/experimental.
 
 Details: [`kernel/arm64/README.md`](kernel/arm64/README.md)
@@ -247,6 +247,8 @@ Details: [`kernel/arm64/README.md`](kernel/arm64/README.md)
 | `./rootfs/test.sh` | ARM rootfs tools, cc64 ARM64 backend | build outputs |
 | `./kernel/arm64/build.sh` | Experimental ARM64 kernel build | clang/lld |
 | `./kernel/arm64/test.sh` | ARM64 kernel QEMU smoke (SKIP if absent) | `qemu-system-aarch64` |
+| `./tests/kernel/run-smoke.sh` | Stage 01/02 single-CPU smoke (SKIP if QEMU absent) | `qemu-system-aarch64` |
+| `./tests/kernel/run-smp.sh` | ARM64 SMP smoke (`-smp 4`) | `qemu-system-aarch64` |
 
 ### Validation Interpretation
 
@@ -263,7 +265,7 @@ This list is intentionally detailed.
 
 ### ARM OS maturity
 
-- **No production ARM64 kernel yet.** `kernel/arm64` is an experimental skeleton: MMU, page/heap allocators, preemptive scheduler, EL0 SVC demo and best-effort virtio drivers, but not a complete OS.
+- **No production ARM64 kernel yet.** `kernel/arm64` is an experimental skeleton: MMU, page/heap allocators, preemptive multi-CPU scheduler, EL0 SVC/ELF demo and best-effort virtio drivers, but not a complete OS.
 - **No real hardware validation.** QEMU smoke is useful but not sufficient.
 - **AArch64 UEFI boot is limited.** `bootaa64.efi` loads a small BIOS/ELF flow; separate from `kernel/arm64`.
 - **ELF64 loader is minimal.** Static `ET_EXEC`; no argv/env/relocation/dynamic linker. `fork/wait/spawn/exec` exist; `fork` copies every page (no COW) and `exec` replaces the image at a fixed VA. W^X and per-process TTBR0/ASID are applied, and failed PT_LOAD is smoke-tested for page/ASID rollback.

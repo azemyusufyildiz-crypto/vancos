@@ -10,10 +10,10 @@ ELF64, giriş `0x40080000`.
 - **Temiz derleniyor**: `clang --target=aarch64-unknown-none` + `ld.lld`.
 - **QEMU smoke**: bu Termux cihazında `qemu-system-aarch64 11.1.3` ile `./kernel/arm64/build.sh` ve `./kernel/arm64/test.sh` geçiyor.
 - **Timer IRQ/preemption (deneysel)**: `enable_irqs()` açık; CNTP PPI30 GIC’te etkin. Handler akışı `tval reload -> gic_eoi -> sched_tick/schedule`. Shell polling tick kaldırıldı. QEMU smoke’ta `spawn/sleep/spawnuser/execelf` çalışıyor; kapsamlı stress/uzun koşu ve gerçek ARM donanım doğrulaması yok.
-- **ELF64 loader (deneysel, minimal)**: RAMFS’ten statik `ET_EXEC` AArch64 segmentlerini yükleyen `execelf` var; user stack ayrı RW+NX sayfa olarak map ediliyor. `fork/wait/spawn/exec` çalışıyor; `fork` tüm sayfaları kopyalar (COW yok), `exec` sabit VA’da imajı yerinde değiştirir. argv/env, relokasyon ve dinamik linker yok. Per-process TTBR0/ASID izolasyonu ve SMP TLB shootdown var; SMP scheduler yok.
-- **Stage 01/02 sertleştirme (deneysel, smoke-tested)**: PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; 16-bit generation/slot şemalı TTBR0/ASID ile per-process user address space (generation rollover ve canlı AS varken wrap reddi test edildi); SMP ASID teardown için SGI TLB shootdown (4 CPU’da 3 ack); EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması ve `-errno` dönüşleri; 1MB user penceresinde anonymous `mmap/munmap/brk`, rollback/geri kazanım testleriyle; statik `ET_EXEC` üzerinde gerçek `fork/wait/spawn/exec` (fork tam sayfa kopyası/COW yok, exec sabit VA’da yerinde, argv/env yok); ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri ve başarısız yüklemenin sayfa/ASID rollback’i. Eksik: COW/demand paging, argv/env, SMP scheduler, guard page, tam resource ownership.
+- **ELF64 loader (deneysel, minimal)**: RAMFS’ten statik `ET_EXEC` AArch64 segmentlerini yükleyen `execelf` var; user stack ayrı RW+NX sayfa olarak map ediliyor. `fork/wait/spawn/exec` çalışıyor; `fork` tüm sayfaları kopyalar (COW yok), `exec` sabit VA’da imajı yerinde değiştirir. argv/env, relokasyon ve dinamik linker yok. Per-process TTBR0/ASID izolasyonu ve SMP TLB shootdown var; scheduler tüm online CPU’larda ortak kilitli task tablosundan çalışıyor (CPU başına current task + idle task).
+- **Stage 01/02 sertleştirme (deneysel, smoke-tested)**: PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; 16-bit generation/slot şemalı TTBR0/ASID ile per-process user address space (generation rollover ve canlı AS varken wrap reddi test edildi); SMP ASID teardown için SGI TLB shootdown (4 CPU’da 3 ack); EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması ve `-errno` dönüşleri; 1MB user penceresinde anonymous `mmap/munmap/brk`, rollback/geri kazanım testleriyle; statik `ET_EXEC` üzerinde gerçek `fork/wait/spawn/exec` (fork tam sayfa kopyası/COW yok, exec sabit VA’da yerinde, argv/env yok); ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri ve başarısız yüklemenin sayfa/ASID rollback’i. Eksik: COW/demand paging, argv/env, guard page, tam resource ownership, per-CPU runqueue/load balancing.
 - **Gerçek ARM donanım testi yok**.
-- **Öğrenme/deneysel iskelet**; üretim OS değil. Virtio IRQ/timeout, RAMFS snapshot sağlamlaştırması, SMP runtime scheduler tamamlanmadı.
+- **Öğrenme/deneysel iskelet**; üretim OS değil. Virtio IRQ/timeout ve RAMFS snapshot sağlamlaştırması tamamlanmadı. SMP scheduling QEMU `-smp 4` smoke’ta çalışıyor; load balancing yok ve stress kapsamı sınırlı.
 
 ## Uygulananlar
 
@@ -23,12 +23,12 @@ ELF64, giriş `0x40080000`.
 - **Syscall ABI** (`x0` numara, `x1-x4` arg, `x0` dönüş): `write`, `exit`, `getpid`, `yield`, `sleep`, `meminfo`, `open/close/read`, `mmap/munmap/brk`, `gettime`, `fork/wait/spawn/exec`.
 - **MMU**: cihaz MMIO + normal RAM identity map, MAIR/TCR/SCTLR; `0x10000000` bölgesinde küçük L3 user page table, EL0 code RO+X, stack RW+NX.
 - **Bellek**: PMM (32 MB arena) ve boundary-tag `kmalloc/kzalloc/kfree` (coalescing).
-- **Scheduler**: CNTP 100 Hz PPI30 IRQ ile preemptive tick/schedule (deneysel). Exception-frame context switch EL1 kernel ve EL0 user task’ları paylaşır; `ps/spawn/spawnuser/sleep/yield`.
+- **Scheduler**: CNTP 100 Hz PPI30 IRQ ile preemptive tick/schedule (deneysel). Exception-frame context switch EL1 kernel ve EL0 user task’ları paylaşır; `ps/spawn/spawnuser/sleep/yield`. Task’lar ortak spinlock’lu task tablosundan tüm online CPU’larda çalışır; her CPU’nun kendi `current` task’ı ve idle task’ı vardır. Per-CPU runqueue/load balancing yok.
 - **EL0/ELF64**: `spawnuser` küçük demo image ile EL0 SVC akışını test eder. `execelf /bin/helloelf` RAMFS’ten statik ET_EXEC AArch64 ELF yükler, user stack map eder, `ic iallu` sonrası EL0’a girer. `/bin/forktest` fork+wait ile child status 42’yi reap eder; `/bin/spawntest` ve `/bin/exectest` spawn/exec yollarını smoke eder.
 - **RAMFS/VFS**: `ls/cat/write/append/mkdir/touch/rm/cd/pwd/stat` + `fssave/fsload` (virtio-blk sector 1, ham snapshot; gerçek FS değil).
 - **Virtio-MMIO**: v1/v2 transport ve split virtqueue. blk/rng/gpu/net/input best-effort; rng/blk IRQ ack + timer timeout/recover var, tam IRQ-driven çok kuyruk yolu yok.
 - **GUI/VancDisplay**: `gui` basit framebuffer event loop; VancDisplay Wayland uyumlu değil, deneysel native scaffold (`vdinfo/vddemo/vdmove/vdclose/vdfocus`).
-- **SMP**: PSCI `CPU_ON` CPU1-3 idle; scheduler CPU0’da; SGI TLB shootdown secondary’lere yayınlanır.
+- **SMP**: PSCI `CPU_ON` CPU1-3’ü uyandırır; her secondary `mmu_cpu_init` + GIC/timer init sonrası scheduler’a girer. `smpstart`/`smpinfo`/`sched_print_cpus`; SGI TLB shootdown secondary’lere yayınlanır. `tests/kernel/run-smp.sh` (`-smp 4`) ile doğrulanır.
 - **Tanılama**: `mem/hexdump/memtest`, `cpuinfo/uptime`, PL031 `rtc/date`, PSCI `reboot/poweroff`.
 
 ## VancDisplay (DENEYSEL)
@@ -43,9 +43,9 @@ ELF64, giriş `0x40080000`.
 - **MMU**: `mmu_map_user_page` hata döndürür; W^X reddedilir; `mmu_unmap_user_page`, `mmu_user_page_present`, `mmu_user_addr_valid(write-aware)`, `mmu_get_info`.
 - **Adres alanları**: ilk per-process user `L0/L1/L2/L3`, schedule’da TTBR0+ASID switch, izole AS’te ELF load, task exit’te `mmu_as_destroy` temizliği. Smoke-tested; tam izolasyon kanıtı değil.
 - **Exception**: EL0 sync fault’lar dump edilir ve ilgili task sonlandırılır; kernel yalnızca fatal/izole edilemeyen yollarda durur.
-- **Syscall**: negatif `-errno` dönüşleri, MMU üzerinden user pointer/path doğrulaması, `SYS_GETTIME`, heap penceresinde anonymous `SYS_MMAP`/`SYS_MUNMAP`/`SYS_BRK`, `fork/exec/wait/spawn` için açık `ENOSYS`.
+- **Syscall**: negatif `-errno` dönüşleri, MMU üzerinden user pointer/path doğrulaması, `SYS_GETTIME`, heap penceresinde anonymous `SYS_MMAP`/`SYS_MUNMAP`/`SYS_BRK`, gerçek `fork/wait/spawn/exec`.
 - **ELF64**: ELF64/class/machine/type/phentsize/phnum/overflow/OOB/entry/alignment/overlap/PT_LOAD doğrulaması; yalnız static ET_EXEC.
-- **Test/doküman**: `tests/kernel/run-smoke.sh` (map edilmemiş EL0 read -> task terminated dahil), `docs/kernel/stage01-audit.md`.
+- **Test/doküman**: `tests/kernel/run-smoke.sh` (tek CPU, map edilmemiş EL0 read -> task terminated dahil), `tests/kernel/run-smp.sh` (`-smp 4`, PSCI online + CPU’lar arası scheduling/fork/exec), `docs/kernel/stage01-audit.md`.
 
 ## Bilinen boşluklar
 
@@ -53,7 +53,7 @@ ELF64, giriş `0x40080000`.
 - PPI30 IRQ preemption QEMU smoke’ta çalışıyor; stress/uzun koşu, GIC/timer kenar durumları ve gerçek ARM donanım doğrulaması eksik.
 - ELF loader yükleme sırasında TTBR0 değiştirmez (explicit AS map); böylece timer preemption yükleme sırasında AS karışmasına yol açmaz.
 - ELF64 loader minimal: static ET_EXEC, argv/env/relokasyon/dinamik linker yok; `fork/wait/spawn/exec` var (fork tam kopya, COW yok). Başarısız PT_LOAD smoke testte sayfa ve ASID’i geri alıyor, ancak tam transaction/resource ownership yok.
-- Secondary CPU’lar idle; per-CPU runqueue/IPI/balancing yok.
+- Secondary CPU’lar online ve task çalıştırıyor; ancak per-CPU runqueue, work stealing, IPI tabanlı preemption veya load balancing yok. Çöken/asan secondary CPU kurtarılmıyor.
 - MMU kaba (1 GB kernel block, 2 MB user L3); demand paging/COW yok.
 - Virtio sürücüleri used-ring poll ediyor; device IRQ, GPU 3D/cursor, PCI virtio, block partition yok.
 - `fssave/fsload` ham sabit snapshot; magic/version/checksum yok.
