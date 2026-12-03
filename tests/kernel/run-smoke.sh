@@ -24,6 +24,8 @@ sleep 300
 ps
 execelf /bin/helloelf
 sleep 300
+execelf /bin/badread
+sleep 300
 ps
 mmu
 vdinfo
@@ -44,6 +46,7 @@ need "memtest: OK"
 need "ELF OK"
 need "execelf: spawned pid="
 need "per-process TTBR0"
+need "User task terminated"
 need "VancDisplay (EXPERIMENTAL, not Wayland)"
 if grep -Fq "System halted." "$OUT"; then fail "kernel halted"; fi
 echo "STAGE01 smoke: PASS"

@@ -101,8 +101,8 @@ int elf64_exec_ramfs(const char *path)
     /* Create isolated process AS and load into it. */
     mmu_as_t as;
     kmemset(&as, 0, sizeof(as));
-    /* Temporary ASID 255 for load; sched_spawn_user_elf will own it as task AS. */
-    if(mmu_as_create(&as, 255) != 0) { kprintf("execelf: AS alloc failed\n"); return -19; }
+    /* Temporary ASID 254 for load; sched_spawn_user_elf will own it as task AS. */
+    if(mmu_as_create(&as, 254) != 0) { kprintf("execelf: AS alloc failed\n"); return -19; }
     mmu_as_t *old_as = mmu_current_as();
     mmu_as_switch(&as);
 

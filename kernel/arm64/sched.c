@@ -164,10 +164,17 @@ int sched_spawn_user_elf(const char *name, unsigned long entry, void *user_stack
     t->is_user = 1;
     /* ELF pages are in current AS L3; take ownership by moving AS to task. */
     mmu_as_t *cur = mmu_current_as();
+    unsigned int load_asid = cur->asid;
     t->as = *cur;
     t->as.asid = (unsigned int)(t->id + 1); /* stable per-task ASID */
     kmemset(cur, 0, sizeof(*cur));
     cur->active = 0;
+    /* Flush stale TLB entries from temporary load ASID. */
+    {
+        unsigned long v = ((unsigned long)load_asid) << 48;
+        __asm__ volatile("tlbi aside1is, %0" :: "r"(v) : "memory");
+        __asm__ volatile("dsb ish\n\tisb" ::: "memory");
+    }
     t->user_code_pa = 0; /* pages tracked in t->as.l3 and freed by mmu_as_destroy */
     t->user_stack_pa = user_stack_pa;
     for(int i=0;i<23 && name[i];i++) t->name[i] = name[i];
