@@ -6,4 +6,5 @@ void cmd_memtest(void);
 void cmd_mmutest(void);
 void cmd_mmaptest(void);
 void cmd_elftest(void);
+void cmd_fdt(void);
 #endif

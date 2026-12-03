@@ -6,6 +6,10 @@
 .extern __stack_top
 
 _start:
+    /* Preserve the boot DTB pointer (x0) before BSS is cleared. */
+    ldr x2, =boot_dtb_ptr
+    str x0, [x2]
+
     /* Only run on CPU0; others park */
     mrs x1, mpidr_el1
     and x1, x1, #0xFF
@@ -63,6 +67,12 @@ secondary_entry:
     bl vector_table_install
     bl secondary_main
     b .
+
+.section .data
+.balign 8
+.global boot_dtb_ptr
+boot_dtb_ptr:
+    .quad 0
 
 .section .bss
 .balign 4096

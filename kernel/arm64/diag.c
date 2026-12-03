@@ -6,6 +6,7 @@
 #include "syscall.h"
 #include "fs.h"
 #include "elf64.h"
+#include "fdt.h"
 
 static unsigned long parse_hex(const char *s, int *ok)
 {
@@ -208,4 +209,18 @@ void cmd_elftest(void)
     fs_rm("/tmp/badelf");
     kprintf(ok ? "elftest: PASS (failed ELF load rolls back pages/ASID)\n"
                : "elftest: FAIL (rollback leak)\n");
+}
+
+
+void cmd_fdt(void)
+{
+    unsigned long b = fdt_base(), total = fdt_total_size();
+    unsigned long mem = 0, msz = 0;
+    kprintf("FDT: base=%lx total=%lu available=%d\n", b, total, fdt_available());
+    kprintf("FDT: fw_cfg RAM size=%lu MB\n", fdt_fwcfg_ram_size() / (1024UL*1024UL));
+    kprintf("FDT: fw_cfg sig=%x id=%x dir=%x\n", fdt_fwcfg_debug(0x0000), fdt_fwcfg_debug(0x0001), fdt_fwcfg_debug(0x0020));
+    if(fdt_memory_range(&mem, &msz) == 0)
+        kprintf("FDT: memory %lx..%lx (%lu MB)\n", mem, mem + msz - 1, msz / (1024UL*1024UL));
+    else
+        kprintf("FDT: no usable /memory reg\n");
 }

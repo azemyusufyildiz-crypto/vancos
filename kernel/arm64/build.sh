@@ -19,6 +19,8 @@ build_c uart.c
 build_c lib.c
 build_c klog.c
 build_c kheap.c
+build_c fdt.c
+build_c probe.c
 build_c pmm.c
 build_c fs.c
 build_c sched.c

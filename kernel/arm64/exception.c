@@ -3,6 +3,7 @@
 #include "trap.h"
 #include "syscall.h"
 #include "sched.h"
+#include "probe.h"
 
 static void puthex(unsigned long v)
 {
@@ -56,6 +57,9 @@ static void dump_exception(unsigned long type, trap_frame_t *tf, int fatal)
 void exception_handler(unsigned long type, trap_frame_t *tf)
 {
     unsigned long ec = (tf->esr >> 26) & 0x3f;
+
+    /* Early-boot RAM probing: resume after a faulting data abort. */
+    if((ec == 0x24 || ec == 0x25) && probe_data_abort(tf)) return;
 
     /* SVC from AArch64: EC=0x15, works from EL1h kernel tasks and EL0 tasks. */
     if(ec == 0x15) {
