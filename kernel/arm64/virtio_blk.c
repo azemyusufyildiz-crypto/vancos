@@ -3,6 +3,7 @@
 #include "lib.h"
 #include "kheap.h"
 #include "uart.h"
+#include "block.h"
 
 /* Virtio block driver over the shared v1/v2 MMIO transport. */
 
@@ -17,8 +18,18 @@ static virtqueue_t blk_vq;
 static int blk_ready;
 static blk_req_t blk_req __attribute__((aligned(16)));
 static unsigned char blk_status __attribute__((aligned(16)));
+static block_dev_t vblk_bdev;
 
 int virtio_blk_ready(void) { return blk_ready; }
+
+static int vblk_read_sector(block_dev_t *dev, unsigned long sector, void *buf)
+{
+    (void)dev; return virtio_blk_read(sector, buf, 1);
+}
+static int vblk_write_sector(block_dev_t *dev, unsigned long sector, const void *buf)
+{
+    (void)dev; return virtio_blk_write(sector, buf, 1);
+}
 
 static int blk_io(unsigned int type, unsigned long sector, void *buf)
 {
@@ -66,7 +77,14 @@ int virtio_blk_init(void)
     }
     virtio_dev_drv_ok(&blk_dev);
     blk_ready = 1;
-    kprintf("virtio-blk: ready (mmio v%u, queue %u)\n", blk_dev.version, VQ_SIZE);
+    vblk_bdev.name = "virtio0";
+    vblk_bdev.sector_size = 512;
+    vblk_bdev.sector_count = 0;
+    vblk_bdev.read_sector = vblk_read_sector;
+    vblk_bdev.write_sector = vblk_write_sector;
+    vblk_bdev.priv = 0;
+    block_register(&vblk_bdev);
+    kprintf("virtio-blk: ready (mmio v%u, queue %u) as /dev/virtio0\n", blk_dev.version, VQ_SIZE);
     return 0;
 }
 

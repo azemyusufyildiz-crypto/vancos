@@ -1,0 +1,12 @@
+#ifndef VANCOS_ARM64_VANCFS_H
+#define VANCOS_ARM64_VANCFS_H
+
+#include "vfs.h"
+#include "block.h"
+
+extern const vfs_fs_ops_t vancfs_fs_ops;
+
+int vancfs_format(block_dev_t *dev);
+int vancfs_probe(block_dev_t *dev);
+
+#endif

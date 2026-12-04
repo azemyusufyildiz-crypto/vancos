@@ -10,6 +10,7 @@
 #include "block.h"
 #include "ramfs.h"
 #include "procfs.h"
+#include "vancfs.h"
 #include "sched.h"
 #include "wm.h"
 #include "klog.h"
@@ -62,6 +63,24 @@ void kernel_main(void)
     virtio_probe();
     kprintf("Init: virtio-blk...\n");
     virtio_blk_init();
+    kprintf("Init: vancfs (/mnt)...\n");
+    {
+        extern const vfs_fs_ops_t vancfs_fs_ops;
+        extern int vancfs_probe(block_dev_t *dev);
+        extern int vancfs_format(block_dev_t *dev);
+        block_dev_t *bd = block_first();
+        if(bd && vancfs_probe(bd) == 0) {
+            if(vfs_mount("/mnt", &vancfs_fs_ops, bd->name) == 0) kprintf("vancfs: mounted /mnt from %s\n", bd->name);
+            else kprintf("vancfs: mount failed\n");
+        } else if(bd) {
+            kprintf("vancfs: no fs on %s, formatting...\n", bd->name);
+            if(vancfs_format(bd) == 0 && vfs_mount("/mnt", &vancfs_fs_ops, bd->name) == 0)
+                kprintf("vancfs: formatted and mounted /mnt\n");
+            else kprintf("vancfs: format/mount failed\n");
+        } else {
+            kprintf("vancfs: no block device\n");
+        }
+    }
     kprintf("Init: virtio-rng...\n");
     virtio_rng_init();
     kprintf("Init: virtio-net...\n");

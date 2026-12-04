@@ -1,5 +1,8 @@
 #include "uart.h"
 #include "lib.h"
+#include "vfs.h"
+#include "block.h"
+#include "vancfs.h"
 
 void cmd_mmio(void);
 void cmd_irq(void);
@@ -89,8 +92,10 @@ static void cmd_help(void)
     kprintf("  pwd          - print working directory\n");
     kprintf("  stat <path>  - file info\n");
     kprintf("  mount        - list VFS mounts\n");
-    kprintf("  fssave       - snapshot VFS to virtio-blk sector 1\n");
-    kprintf("  fsload       - restore VFS snapshot from virtio-blk\n");
+    kprintf("  mkfs.vancfs  - format first block device as VancFS\n");
+    kprintf("  vancfs.mount - mount VancFS on /mnt\n");
+    kprintf("  fssave       - snapshot VFS to virtio-blk sector 1 (legacy)\n");
+    kprintf("  fsload       - restore VFS snapshot from virtio-blk (legacy)\n");
     kprintf("  ps           - task list (preemptive scheduler)\n");
     kprintf("  spawn        - spawn EL1 demo task\n");
     kprintf("  spawnuser    - spawn EL0 user task (SVC test)\n");
@@ -203,6 +208,24 @@ static void run_cmd(char *line)
     if(kstarts(line,"cd ")) { cmd_cd(line+3); return; }
     if(kstarts(line,"stat ")) { cmd_stat(line+5); return; }
     if(kstrcmp(line,"mount")==0) { cmd_mounts(); return; }
+    if(kstrcmp(line,"mkfs.vancfs")==0) {
+        extern int vancfs_format(block_dev_t *dev);
+        block_dev_t *bd = block_first();
+        if(!bd){ kprintf("mkfs.vancfs: no block device\n"); return; }
+        int r = vancfs_format(bd);
+        kprintf(r==0?"mkfs.vancfs: formatted %s\n":"mkfs.vancfs: failed %d\n", r==0?bd->name:r);
+        return;
+    }
+    if(kstrcmp(line,"vancfs.mount")==0) {
+        extern const vfs_fs_ops_t vancfs_fs_ops;
+        extern int vancfs_probe(block_dev_t *dev);
+        block_dev_t *bd = block_first();
+        if(!bd){ kprintf("vancfs.mount: no block device\n"); return; }
+        if(vancfs_probe(bd)!=0){ kprintf("vancfs.mount: no vancfs on %s (run mkfs.vancfs)\n", bd->name); return; }
+        int r = vfs_mount("/mnt", &vancfs_fs_ops, bd->name);
+        kprintf(r==0?"vancfs: mounted /mnt\n":"vancfs: mount failed %d\n", r);
+        return;
+    }
     if(kstrcmp(line,"fssave")==0) { cmd_fssave(); return; }
     if(kstrcmp(line,"fsload")==0) { cmd_fsload(); return; }
     if(kstrcmp(line,"ps")==0) { cmd_ps(); return; }

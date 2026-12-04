@@ -27,6 +27,7 @@ build_c vfs.c
 build_c ramfs.c
 build_c ramfs_seed.c
 build_c procfs.c
+build_c vancfs.c
 build_c fs.c
 build_c sched.c
 build_c wm.c
