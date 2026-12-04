@@ -2,8 +2,11 @@
 #define VANCOS_ARM64_FS_H
 
 #include "lib.h"
+#include "vfs.h"
 
-typedef enum { FS_FILE = 0, FS_DIR = 1 } fs_type_t;
+/* Compatibility shim over VFS. Existing code uses fs_node_t fields directly;
+ * we keep them populated for read-only resolved nodes. New code should use VFS. */
+typedef enum { FS_FILE = VFS_FILE, FS_DIR = VFS_DIR } fs_type_t;
 
 typedef struct fs_node {
     char name[32];
@@ -14,6 +17,9 @@ typedef struct fs_node {
     char *data;
     size_t size;
     size_t cap;
+    /* VFS backing */
+    vnode_t *vn;
+    char path[128];
 } fs_node_t;
 
 void fs_init(void);
@@ -27,10 +33,13 @@ int fs_cd(const char *path);
 int fs_save(void);
 int fs_load(void);
 
+/* Expose vfs path normalization/cwd */
+const char *fs_cwd(void);
+
 void cmd_ls(const char *path);
 void cmd_cat(const char *path);
-void cmd_write_cmd(const char *args);  /* write <path> <text> */
-void cmd_append_cmd(const char *args); /* append <path> <text> */
+void cmd_write_cmd(const char *args);
+void cmd_append_cmd(const char *args);
 void cmd_mkdir(const char *path);
 void cmd_touch(const char *path);
 void cmd_rm(const char *path);

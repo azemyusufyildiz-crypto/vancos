@@ -269,6 +269,7 @@ Detaylar: [`kernel/arm64/README.md`](kernel/arm64/README.md)
 | `./kernel/arm64/test.sh` | ARM64 kernel QEMU smoke (yoksa SKIP) | `qemu-system-aarch64` |
 | `./tests/kernel/run-smoke.sh` | Stage 01/02 tek CPU smoke (QEMU yoksa SKIP) | `qemu-system-aarch64` |
 | `./tests/kernel/run-smp.sh` | ARM64 SMP smoke (`-smp 4`) | `qemu-system-aarch64` |
+| `./tests/kernel/run-vfs.sh` | ARM64 VFS/procfs smoke | `qemu-system-aarch64` |
 
 ### Doğrulama Yorumu
 

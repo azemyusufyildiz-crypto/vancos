@@ -270,6 +270,7 @@ Details: [`kernel/arm64/README.md`](kernel/arm64/README.md)
 | `./kernel/arm64/test.sh` | ARM64 kernel QEMU smoke (SKIP if absent) | `qemu-system-aarch64` |
 | `./tests/kernel/run-smoke.sh` | Stage 01/02 single-CPU smoke (SKIP if QEMU absent) | `qemu-system-aarch64` |
 | `./tests/kernel/run-smp.sh` | ARM64 SMP smoke (`-smp 4`) | `qemu-system-aarch64` |
+| `./tests/kernel/run-vfs.sh` | ARM64 VFS/procfs smoke | `qemu-system-aarch64` |
 
 ### Validation Interpretation
 

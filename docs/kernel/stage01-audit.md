@@ -120,4 +120,12 @@ This section supersedes the "scheduler is CPU0-only" statements above. Evidence:
 - **SMP-safe allocators/MMU**: `pmm.c`, `kheap.c`, and the ASID allocator use IRQ-save spinlocks; AS teardown uses asynchronous SGI TLB shootdown and is never called while holding a scheduler/MMU spinlock.
 - **Console**: `kprintf` formats into a local buffer and emits the whole line through one `console_lock`-protected `uart_write`; the UART TX ring has its own lock. This removes the cross-CPU interleaving/stale-ring replay that previously looked like a second boot.
 - **Verification**: `tests/kernel/run-smp.sh` checks CPU1-3 online, `tlbshoot` with 3 acks, `asidtest`, cross-CPU demo tasks (`[k* cpu*]`), `forkwait` status 42, `spawntest`, `exectest`, and absence of unexpected exceptions. The script passed 5 consecutive runs after the console fix; single-CPU smoke still passes.
-- **Still open**: no per-CPU runqueue, work stealing, IPI-based preemption or load balancing; no secondary-CPU failure recovery; COW/demand paging, argv/env, persistent VFS, full IRQ-driven Virtio, and VancDisplay IPC/client isolation remain open.
+- **Still open**: no per-CPU runqueue, work stealing, IPI-based preemption or load balancing; no secondary-CPU failure recovery; COW/demand paging, argv/env, a real persistent disk filesystem, full IRQ-driven Virtio, and VancDisplay IPC/client isolation remain open.
+
+## Update 2026-12-04 (VFS foundation)
+
+- **VFS layer**: `vfs.c/h` provides mount table, path normalization, `lookup/open/read/write/mkdir/unlink/readdir/stat`, and per-file vnode operations. Old `fs_*` API remains as a compatibility shim over VFS for existing kernel/ELF/shell callers.
+- **Backends**: `ramfs.c` mounts at `/` and seeds `/dev /proc /tmp /etc /home /bin /mnt` and test ELFs; `procfs.c` mounts at `/proc` with generated `cpuinfo/meminfo/uptime/mounts/ps`.
+- **Block layer**: `block.c/h` is a small block-device registration/read/write abstraction; virtio-blk is the intended backend, with the old raw snapshot path still used by `fssave/fsload`.
+- **Validation**: `build.sh` clean, `test.sh` PASS, `run-smoke.sh` PASS, `run-vfs.sh` PASS (mounts, `/proc`, file create/read/append/stat/rm, fssave/fsload, ELFs present), `run-smp.sh` PASS.
+- **Still open**: a real on-disk filesystem (FAT/ext-like) with journal/integrity beyond raw snapshot, permissions/uid/gid, fd-backed `open/read/write` syscalls for userland beyond the current minimal fd table, mount of persistent virtio-blk as root/home, and VFS locking for concurrent mutation.

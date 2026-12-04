@@ -6,6 +6,10 @@
 #include "pmm.h"
 #include "mmu.h"
 #include "fs.h"
+#include "vfs.h"
+#include "block.h"
+#include "ramfs.h"
+#include "procfs.h"
 #include "sched.h"
 #include "wm.h"
 #include "klog.h"
@@ -35,8 +39,10 @@ void kernel_main(void)
     kheap_init();
     kprintf("Init: PMM...\n");
     pmm_init();
-    kprintf("Init: ramfs...\n");
+    kprintf("Init: VFS/ramfs...\n");
     fs_init();
+    kprintf("Init: /proc...\n");
+    vfs_mount("/proc", &procfs_fs_ops, 0);
     kprintf("Init: scheduler...\n");
     sched_init();
     smp_init();

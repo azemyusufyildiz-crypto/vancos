@@ -22,6 +22,11 @@ build_c kheap.c
 build_c fdt.c
 build_c probe.c
 build_c pmm.c
+build_c block.c
+build_c vfs.c
+build_c ramfs.c
+build_c ramfs_seed.c
+build_c procfs.c
 build_c fs.c
 build_c sched.c
 build_c wm.c

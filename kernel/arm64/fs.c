@@ -1,340 +1,153 @@
 #include "fs.h"
+#include "vfs.h"
 #include "kheap.h"
+#include "lib.h"
 #include "uart.h"
 #include "virtio_blk.h"
+#include "block.h"
+#include "ramfs.h"
 
-static fs_node_t *root;
-static fs_node_t *cwd;
+/* Compatibility shim: old RAMFS API on top of VFS. 
+ * fs_resolve returns a cached fs_node_t with a data snapshot for files.
+ * This is intentionally simple: callers use the node immediately. */
 
-static fs_node_t *node_new(const char *name, fs_type_t type)
+#define FS_CACHE 8
+static fs_node_t cache[FS_CACHE];
+static unsigned int cache_next;
+
+static void cache_clear_one(fs_node_t *n)
 {
-    fs_node_t *n = (fs_node_t*)kzalloc(sizeof(fs_node_t));
-    if(!n) return 0;
-    size_t i=0;
-    for(; name[i] && i<sizeof(n->name)-1; i++) n->name[i]=name[i];
-    n->name[i]=0;
-    n->type = type;
+    if(n->data) { kfree(n->data); n->data = 0; }
+    if(n->vn) { vnode_put(n->vn); n->vn = 0; }
+    n->size = 0; n->cap = 0; n->child = 0; n->next = 0; n->parent = 0; n->name[0]=0; n->path[0]=0;
+}
+
+static fs_node_t *cache_alloc(void)
+{
+    fs_node_t *n = &cache[cache_next % FS_CACHE];
+    cache_next++;
+    cache_clear_one(n);
     return n;
 }
 
-static fs_node_t *child_find(fs_node_t *dir, const char *name)
+static void path_copy(char *dst, const char *src, size_t max)
 {
-    if(!dir || dir->type!=FS_DIR) return 0;
-    for(fs_node_t *c=dir->child; c; c=c->next) {
-        if(kstrcmp(c->name, name)==0) return c;
-    }
-    return 0;
-}
-
-static int child_add(fs_node_t *dir, fs_node_t *n)
-{
-    if(!dir || dir->type!=FS_DIR || !n) return -1;
-    if(child_find(dir, n->name)) return -2;
-    n->parent = dir;
-    n->next = dir->child;
-    dir->child = n;
-    return 0;
-}
-
-static int split_path(const char *path, char parts[][32], int maxp)
-{
-    int n=0;
-    if(!path) return -1;
-    while(*path=='/') path++;
-    while(*path) {
-        if(n >= maxp) return -1; /* too many components */
-        int i=0;
-        while(*path && *path!='/') {
-            if(i >= 31) return -1; /* component too long */
-            parts[n][i++] = *path++;
-        }
-        parts[n][i]=0;
-        if(i>0) n++;
-        while(*path=='/') path++;
-    }
-    return n;
-}
-
-static fs_node_t *resolve_parent(const char *path, char out_name[32])
-{
-    char parts[16][32];
-    int n = split_path(path, parts, 16);
-    if(n<=0) return 0;
-    fs_node_t *cur = (path[0]=='/') ? root : cwd;
-    for(int i=0;i<n-1;i++) {
-        if(kstrcmp(parts[i], ".")==0) continue;
-        if(kstrcmp(parts[i], "..")==0) { if(cur->parent) cur=cur->parent; continue; }
-        fs_node_t *c = child_find(cur, parts[i]);
-        if(!c || c->type!=FS_DIR) return 0;
-        cur = c;
-    }
-    size_t i=0; while(parts[n-1][i] && i<31){ out_name[i]=parts[n-1][i]; i++; } out_name[i]=0;
-    return cur;
-}
-
-fs_node_t *fs_resolve(const char *path)
-{
-    if(!path || !*path) return cwd;
-    if(kstrcmp(path, "/")==0) return root;
-    char parts[16][32];
-    int n = split_path(path, parts, 16);
-    if(n < 0) return 0;
-    fs_node_t *cur = (path[0]=='/') ? root : cwd;
-    for(int i=0;i<n;i++) {
-        if(kstrcmp(parts[i], ".")==0) continue;
-        if(kstrcmp(parts[i], "..")==0) { if(cur->parent) cur=cur->parent; continue; }
-        fs_node_t *c = child_find(cur, parts[i]);
-        if(!c) return 0;
-        cur = c;
-    }
-    return cur;
-}
-
-int fs_mkdir(const char *path)
-{
-    char name[32];
-    fs_node_t *p = resolve_parent(path, name);
-    if(!p) return -1;
-    if(child_find(p,name)) return -2;
-    fs_node_t *n = node_new(name, FS_DIR);
-    if(!n) return -3;
-    return child_add(p,n);
-}
-
-int fs_touch(const char *path)
-{
-    char name[32];
-    fs_node_t *p = resolve_parent(path, name);
-    if(!p) return -1;
-    fs_node_t *e = child_find(p,name);
-    if(e) return e->type==FS_FILE ? 0 : -2;
-    fs_node_t *n = node_new(name, FS_FILE);
-    if(!n) return -3;
-    return child_add(p,n);
-}
-
-int fs_write(const char *path, const char *data, size_t len, int append)
-{
-    if(fs_touch(path) != 0) {
-        /* touch may return 0 if exists as file */
-        fs_node_t *n = fs_resolve(path);
-        if(!n || n->type!=FS_FILE) return -1;
-    }
-    fs_node_t *n = fs_resolve(path);
-    if(!n || n->type!=FS_FILE) return -1;
-    size_t oldsz = append ? (size_t)n->size : 0;
-    size_t need;
-    if(__builtin_add_overflow(oldsz, len, &need) || __builtin_add_overflow(need, 1, &need)) return -4;
-    if(need > (size_t)(16 * 1024 * 1024)) return -4; /* simple RAMFS cap */
-    if(need > n->cap) {
-        size_t ncap = n->cap ? n->cap * 2 : 64;
-        while(ncap < need) {
-            size_t next;
-            if(__builtin_add_overflow(ncap, ncap, &next)) { ncap = need; break; }
-            ncap = next;
-        }
-        char *buf = (char*)kmalloc(ncap);
-        if(!buf) return -3;
-        if(append && n->data && n->size) kmemcpy(buf, n->data, n->size);
-        char *oldbuf = n->data;
-        n->data = buf;
-        n->cap = ncap;
-        if(oldbuf) kfree(oldbuf);
-    } else if(!append) {
-        n->size = 0;
-    }
-    if(append) {
-        kmemcpy(n->data + n->size, data, len);
-        n->size += len;
-    } else {
-        kmemcpy(n->data, data, len);
-        n->size = len;
-    }
-    n->data[n->size] = 0;
-    return 0;
-}
-
-int fs_rm(const char *path)
-{
-    char name[32];
-    fs_node_t *p = resolve_parent(path, name);
-    if(!p) return -1;
-    fs_node_t *prev=0, *c=p->child;
-    while(c) {
-        if(kstrcmp(c->name,name)==0) break;
-        prev=c; c=c->next;
-    }
-    if(!c) return -2;
-    if(c->type==FS_DIR && c->child) return -3; /* non-empty */
-    if(prev) prev->next = c->next; else p->child = c->next;
-    if(cwd==c) cwd=root;
-    if(c->data) kfree(c->data);
-    kfree(c);
-    return 0;
-}
-
-static void path_build(fs_node_t *n, char *out, size_t max)
-{
-    if(n==root){ out[0]='/'; out[1]=0; return; }
-    const char *parts[16]; int depth=0;
-    while(n && n!=root && depth<16){ parts[depth++]=n->name; n=n->parent; }
-    size_t pos=0;
-    for(int i=depth-1;i>=0 && pos+1<max;i--) {
-        out[pos++]='/';
-        const char *p=parts[i];
-        while(*p && pos+1<max) out[pos++]=*p++;
-    }
-    if(pos==0) out[pos++]='/';
-    out[pos]=0;
-}
-
-const char *fs_cwd_path(void)
-{
-    static char buf[128];
-    path_build(cwd, buf, sizeof(buf));
-    return buf;
-}
-
-int fs_cd(const char *path)
-{
-    fs_node_t *n = fs_resolve(path);
-    if(!n || n->type!=FS_DIR) return -1;
-    cwd = n;
-    return 0;
-}
-
-static void node_free_tree(fs_node_t *n)
-{
-    if(!n) return;
-    for(fs_node_t *c=n->child; c; ) {
-        fs_node_t *nx = c->next;
-        node_free_tree(c);
-        c = nx;
-    }
-    if(n->data) kfree(n->data);
-    kfree(n);
-}
-
-static void fs_clear(void)
-{
-    if(root) node_free_tree(root);
-    root = node_new("/", FS_DIR);
-    root->parent = root;
-    cwd = root;
+    size_t i=0; if(!src) src="";
+    for(; src[i] && i+1<max; i++) dst[i]=src[i];
+    dst[i]=0;
 }
 
 void fs_init(void)
 {
-    fs_clear();
-    fs_mkdir("/dev");
-    fs_mkdir("/etc");
-    fs_mkdir("/tmp");
-    fs_mkdir("/home");
-    fs_write("/etc/motd", "Welcome to VancOs ARM64\n", 24, 0);
-    fs_write("/etc/version", "0.4-arm64-dev\n", 14, 0);
-    { static const unsigned char elf_demo[] = { 0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0xb7, 0x00, 0x01, 0x00, 0x00, 0x00, 0x78, 0x00, 0x02, 0x10, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x38, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x10, 0x00, 0x00, 0x00, 0x00, 0xa8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xa8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0xd2, 0x01, 0x14, 0x80, 0xd2, 0x41, 0x00, 0xa2, 0xf2, 0xe2, 0x00, 0x80, 0xd2, 0x01, 0x00, 0x00, 0xd4, 0x20, 0x00, 0x80, 0xd2, 0x01, 0x00, 0x80, 0xd2, 0x01, 0x00, 0x00, 0xd4, 0x1f, 0x20, 0x03, 0xd5, 0x1f, 0x20, 0x03, 0xd5, 0x45, 0x4c, 0x46, 0x20, 0x4f, 0x4b, 0x0a, 0x00 };
-      fs_mkdir("/bin");
-      fs_write("/bin/helloelf", (const char*)elf_demo, sizeof(elf_demo), 0); }
-    { static const unsigned char badread[] = { 0x7f,0x45,0x4c,0x46,0x2,0x1,0x1,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x2,0x0,0xb7,0x0,0x1,0x0,0x0,0x0,0x78,0x0,0x2,0x10,0x0,0x0,0x0,0x0,0x40,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x40,0x0,0x38,0x0,0x1,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x1,0x0,0x0,0x0,0x5,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x2,0x10,0x0,0x0,0x0,0x0,0x0,0x0,0x2,0x10,0x0,0x0,0x0,0x0,0x90,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x90,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x0,0x10,0x0,0x0,0x0,0x0,0x0,0x0,0x1,0x0,0x90,0xd2,0x1,0x0,0xa2,0xf2,0x20,0x0,0x40,0xf9,0x20,0x0,0x80,0xd2,0x1,0x0,0x0,0xd4,0x0,0x0,0x0,0x14 };
-      fs_write("/bin/badread", (const char*)badread, sizeof(badread), 0); }
-    { static const unsigned char forktest[] = { 127,69,76,70,2,1,1,0,0,0,0,0,0,0,0,0,2,0,183,0,1,0,0,0,120,0,0,16,0,0,0,0,64,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,64,0,56,0,1,0,0,0,0,0,0,0,1,0,0,0,5,0,0,0,120,0,0,0,0,0,0,0,120,0,0,16,0,0,0,0,120,0,0,16,0,0,0,0,147,0,0,0,0,0,0,0,147,0,0,0,0,0,0,0,0,16,0,0,0,0,0,0,160,1,128,210,1,0,0,212,64,1,0,181,0,0,128,210,33,0,128,210,2,3,0,16,227,1,128,210,1,0,0,212,32,0,128,210,65,5,128,210,1,0,0,212,0,0,0,20,255,67,0,209,255,3,0,185,224,1,128,210,1,0,128,146,226,3,0,145,1,0,0,212,243,3,64,185,255,67,0,145,0,0,128,210,33,0,128,210,66,1,0,112,3,2,128,210,1,0,0,212,32,0,128,210,225,3,19,170,1,0,0,212,0,0,0,20,102,111,114,107,119,97,105,116,45,99,104,105,108,100,10,102,111,114,107,119,97,105,116,45,112,97,114,101,110,116,10 };
-      fs_write("/bin/forktest", (const char*)forktest, sizeof(forktest), 0); }
-    { static const unsigned char spawntest[] = { 127,69,76,70,2,1,1,0,0,0,0,0,0,0,0,0,2,0,183,0,1,0,0,0,120,0,0,16,0,0,0,0,64,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,64,0,56,0,1,0,0,0,0,0,0,0,1,0,0,0,5,0,0,0,120,0,0,0,0,0,0,0,120,0,0,16,0,0,0,0,120,0,0,16,0,0,0,0,93,0,0,0,0,0,0,0,93,0,0,0,0,0,0,0,0,16,0,0,0,0,0,0,0,2,128,210,1,2,0,16,1,0,0,212,243,3,0,170,224,1,128,210,225,3,19,170,2,0,128,210,1,0,0,212,0,0,128,210,33,0,128,210,66,1,0,80,99,1,128,210,1,0,0,212,32,0,128,210,1,0,128,210,1,0,0,212,0,0,0,20,47,98,105,110,47,104,101,108,108,111,101,108,102,0,115,112,97,119,110,45,100,111,110,101,10 };
-      fs_write("/bin/spawntest", (const char*)spawntest, sizeof(spawntest), 0); }
-    { static const unsigned char exectest[] = { 127,69,76,70,2,1,1,0,0,0,0,0,0,0,0,0,2,0,183,0,1,0,0,0,120,0,0,16,0,0,0,0,64,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,64,0,56,0,1,0,0,0,0,0,0,0,1,0,0,0,5,0,0,0,120,0,0,0,0,0,0,0,120,0,0,16,0,0,0,0,120,0,0,16,0,0,0,0,72,0,0,0,0,0,0,0,72,0,0,0,0,0,0,0,0,16,0,0,0,0,0,0,192,1,128,210,97,1,0,16,1,0,0,212,0,0,128,210,33,0,128,210,66,1,0,80,67,1,128,210,1,0,0,212,32,0,128,210,33,0,128,210,1,0,0,212,0,0,0,20,47,98,105,110,47,104,101,108,108,111,101,108,102,0,101,120,101,99,45,102,97,105,108,10 };
-      fs_write("/bin/exectest", (const char*)exectest, sizeof(exectest), 0); }
+    for(int i=0;i<FS_CACHE;i++) kmemset(&cache[i], 0, sizeof(cache[i]));
+    cache_next = 0;
+    block_init();
+    vfs_init();
+    /* Mount ramfs at / */
+    if(vfs_mount("/", &ramfs_fs_ops, 0) == 0) {
+        vnode_t *root = 0;
+        if(vfs_lookup("/", &root)==0) { ramfs_seed(root); vnode_put(root); }
+    }
 }
 
-/* --- Persistent snapshot on virtio-blk sector 1 (experimental) --- */
+fs_node_t *fs_resolve(const char *path)
+{
+    const char *p = (path && *path) ? path : vfs_cwd();
+    vnode_t *vn = 0;
+    if(vfs_lookup(p, &vn) != 0) return 0;
+    fs_node_t *n = cache_alloc();
+    n->vn = vn; /* takes ownership of ref from lookup */
+    n->type = (vn->type == VFS_DIR) ? FS_DIR : FS_FILE;
+    path_copy(n->name, vn->name, sizeof(n->name));
+    path_copy(n->path, p, sizeof(n->path));
+    if(vn->type == VFS_FILE) {
+        size_t sz = 0;
+        if(vn->ops && vn->ops->stat_size) vn->ops->stat_size(vn, &sz);
+        n->size = sz;
+        n->cap = sz + 1;
+        n->data = (char*)kmalloc(n->cap);
+        if(n->data) {
+            kmemset(n->data, 0, n->cap);
+            if(sz > 0 && vn->ops && vn->ops->read) vn->ops->read(vn, 0, n->data, sz);
+        } else {
+            n->size = 0; n->cap = 0;
+        }
+    }
+    return n;
+}
+
+int fs_mkdir(const char *path) { return vfs_mkdir(path); }
+int fs_touch(const char *path) { return vfs_create_file(path); }
+
+int fs_write(const char *path, const char *data, size_t len, int append)
+{
+    unsigned int flags = VFS_O_WRITE | VFS_O_CREAT;
+    flags |= append ? VFS_O_APPEND : VFS_O_TRUNC;
+    file_t f;
+    int r = vfs_open(path, flags, &f);
+    if(r != 0) return -1;
+    int wr = vfs_write(&f, data, len);
+    vfs_close(&f);
+    return wr < 0 ? -1 : 0;
+}
+
+int fs_rm(const char *path) { return vfs_unlink(path); }
+const char *fs_cwd_path(void) { return vfs_cwd(); }
+const char *fs_cwd(void) { return vfs_cwd(); }
+int fs_cd(const char *path) { return vfs_chdir(path); }
+
+/* --- Snapshot: keep old virtio-blk raw snapshot as fallback for now --- */
 #define FS_IMG_SECTOR 1UL
 #define FS_IMG_SECTORS 32UL
 #define FS_IMG_SIZE (FS_IMG_SECTORS * 512UL)
 #define FS_MAGIC "VANCOSFS"
 #define FS_VERSION 2u
-#define FS_HDR_SIZE 24u /* magic8 + count4 + version4 + checksum4 + payload_size4 */
+#define FS_HDR_SIZE 24u
 
 static unsigned char fs_img[FS_IMG_SIZE] __attribute__((aligned(16)));
-static size_t img_off;
-static int img_overflow;
-
-static void img_put(const void *src, size_t n)
-{
-    if(img_off + n > FS_IMG_SIZE) { img_overflow = 1; return; }
-    kmemcpy(fs_img + img_off, src, n);
-    img_off += n;
-}
-
-static unsigned int count_nodes(fs_node_t *n)
-{
-    unsigned int c = 0;
-    for(fs_node_t *child=n->child; child; child=child->next) {
-        c++;
-        c += count_nodes(child);
-    }
-    return c;
-}
-
-static void build_path(fs_node_t *n, const char *parent, char *out, size_t max)
-{
-    size_t pos = 0;
-    if(parent && parent[0]) {
-        while(parent[pos] && pos+1<max) { out[pos]=parent[pos]; pos++; }
-    }
-    if(pos == 0 || out[pos-1] != '/') { if(pos+1<max) out[pos++]='/'; }
-    for(size_t i=0; n->name[i] && pos+1<max; i++) out[pos++]=n->name[i];
-    out[pos]=0;
-}
-
-static void emit_node(fs_node_t *n, const char *parent_path)
-{
-    if(img_overflow) return;
-    if(n == root) {
-        for(fs_node_t *c=n->child; c; c=c->next) emit_node(c, "");
-        return;
-    }
-
-    char path[128];
-    build_path(n, parent_path, path, sizeof(path));
-
-    char p[64];
-    kmemset(p, 0, sizeof(p));
-    for(size_t i=0; path[i] && i<sizeof(p)-1; i++) p[i]=path[i];
-    unsigned char type = (unsigned char)n->type;
-    unsigned char pad[3] = {0,0,0};
-    unsigned int size = n->type == FS_FILE ? (unsigned int)n->size : 0u;
-
-    img_put(p, sizeof(p));
-    img_put(&type, 1);
-    img_put(pad, 3);
-    img_put(&size, 4);
-    if(size && n->data) img_put(n->data, size);
-
-    for(fs_node_t *c=n->child; c; c=c->next) emit_node(c, path);
-}
 
 static unsigned int fs_checksum(const unsigned char *p, size_t n)
 {
-    /* Simple FNV-1a 32-bit; experimental integrity, not cryptographic. */
     unsigned int h = 2166136261u;
     for(size_t i=0;i<n;i++){ h ^= p[i]; h *= 16777619u; }
     return h;
 }
 
+int fs_save_walk(const char *dir, unsigned char *img, unsigned int *offp, unsigned int cap, int *ovf);
+
+static unsigned int count_nodes_vfs(const char *dirpath)
+{
+    unsigned int count = 0;
+    char name[VFS_NAME_MAX]; vfs_type_t type; size_t sz;
+    for(unsigned int idx=0; ; idx++) {
+        if(vfs_readdir(dirpath, idx, name, &type, &sz) != 0) break;
+        count++;
+        if(type == VFS_DIR) {
+            char child[VFS_PATH_MAX];
+            int pos=0; const char *dp=dirpath;
+            for(; dp[pos] && pos<VFS_PATH_MAX-1; pos++) child[pos]=dp[pos];
+            if(pos>1 && child[pos-1]=='/') pos--;
+            if(!(pos==1&&child[0]=='/')) { if(pos<VFS_PATH_MAX-1) child[pos++]='/'; }
+            for(int j=0; name[j] && pos<VFS_PATH_MAX-1; j++) child[pos++]=name[j];
+            child[pos]=0;
+            count += count_nodes_vfs(child);
+        }
+    }
+    return count;
+}
+
 int fs_save(void)
 {
     if(!virtio_blk_ready()) return -1;
-
     kmemset(fs_img, 0, sizeof(fs_img));
-    img_off = FS_HDR_SIZE;
-    img_overflow = 0;
+    int ovf = 0; unsigned int offw = FS_HDR_SIZE;
+    unsigned int count = count_nodes_vfs("/");
+    int wr = fs_save_walk("/", fs_img, &offw, FS_IMG_SIZE, &ovf);
+    if(wr != 0 || ovf) return -2;
 
-    unsigned int count = count_nodes(root);
-    unsigned int version = FS_VERSION;
-    emit_node(root, "");
-    if(img_overflow) return -2;
-
-    unsigned int payload_size = (unsigned int)(img_off - FS_HDR_SIZE);
+    unsigned int payload_size = offw - FS_HDR_SIZE;
     unsigned int csum = fs_checksum(fs_img + FS_HDR_SIZE, payload_size);
+    unsigned int version = FS_VERSION;
     kmemcpy(fs_img, FS_MAGIC, 8);
     kmemcpy(fs_img + 8, &count, 4);
     kmemcpy(fs_img + 12, &version, 4);
@@ -347,16 +160,55 @@ int fs_save(void)
     return (int)count;
 }
 
+/* Helper for fs_save: separate non-nested function */
+int fs_save_walk(const char *dir, unsigned char *img, unsigned int *offp, unsigned int cap, int *ovf)
+{
+    char name[VFS_NAME_MAX]; vfs_type_t type; size_t sz;
+    for(unsigned int idx=0; ; idx++) {
+        if(vfs_readdir(dir, idx, name, &type, &sz) != 0) break;
+        char child[VFS_PATH_MAX];
+        int pos=0; const char *dp=dir;
+        for(; dp[pos] && pos<VFS_PATH_MAX-1; pos++) child[pos]=dp[pos];
+        if(pos>1 && child[pos-1]=='/') pos--;
+        if(!(pos==1&&child[0]=='/')) { if(pos<VFS_PATH_MAX-1) child[pos++]='/'; }
+        for(int j=0; name[j] && pos<VFS_PATH_MAX-1; j++) child[pos++]=name[j];
+        child[pos]=0;
+
+        unsigned int need = 72 + (type==VFS_FILE ? (unsigned int)sz : 0);
+        if(*offp + need > cap) { *ovf = 1; return -2; }
+        char rec[72]; kmemset(rec, 0, sizeof(rec));
+        for(int j=0; child[j] && j<63; j++) rec[j]=child[j];
+        rec[64] = (char)type;
+        unsigned int size32 = (type==VFS_FILE) ? (unsigned int)sz : 0;
+        kmemcpy(rec+68, &size32, 4);
+        kmemcpy(img + *offp, rec, 72); *offp += 72;
+        if(type == VFS_FILE && size32 > 0) {
+            file_t f;
+            if(vfs_open(child, VFS_O_READ, &f)==0) {
+                int rr = vfs_read(&f, img + *offp, size32);
+                if(rr > 0) *offp += (unsigned int)rr;
+                if((unsigned int)rr != size32) { /* pad */ kmemset(img + *offp, 0, size32 - (rr>0?rr:0)); *offp += size32 - (rr>0?(unsigned int)rr:0); }
+                vfs_close(&f);
+            } else {
+                kmemset(img + *offp, 0, size32); *offp += size32;
+            }
+        }
+        if(type == VFS_DIR) {
+            int r = fs_save_walk(child, img, offp, cap, ovf);
+            if(r != 0) return r;
+        }
+    }
+    return 0;
+}
+
 int fs_load(void)
 {
     if(!virtio_blk_ready()) return -1;
-
     kmemset(fs_img, 0, sizeof(fs_img));
     for(unsigned long s=0; s<FS_IMG_SECTORS; s++) {
         if(virtio_blk_read(FS_IMG_SECTOR + s, fs_img + s*512UL, 1) != 0) return -2;
     }
     if(kstrncmp((const char*)fs_img, FS_MAGIC, 8) != 0) return -3;
-
     unsigned int count = *(unsigned int*)(fs_img + 8);
     unsigned int version = *(unsigned int*)(fs_img + 12);
     unsigned int csum = *(unsigned int*)(fs_img + 16);
@@ -365,9 +217,12 @@ int fs_load(void)
     if(payload_size > FS_IMG_SIZE - FS_HDR_SIZE) return -4;
     if(fs_checksum(fs_img + FS_HDR_SIZE, payload_size) != csum) return -9;
 
+    /* Rebuild: clear ramfs by remount? Simpler: delete everything except / and recreate.
+     * We don't have full recursive rm; instead reinit vfs+ramfs+seed then apply snapshot. */
+    fs_init();
+    /* Now root is fresh ramfs with seed; overlay snapshot. */
     size_t off = FS_HDR_SIZE;
     size_t end = FS_HDR_SIZE + payload_size;
-    fs_clear();
     for(unsigned int i=0; i<count; i++) {
         if(off + 72 > end) return -5;
         const char *path = (const char*)(fs_img + off);
@@ -375,52 +230,44 @@ int fs_load(void)
         unsigned int size = *(unsigned int*)(fs_img + off + 68);
         off += 72;
         if(off + size > end) return -6;
-
         if(type == FS_DIR) {
-            if(fs_mkdir(path) != 0 && fs_cd(path) != 0) return -7;
+            vfs_mkdir(path);
         } else {
-            if(fs_write(path, (const char*)(fs_img + off), size, 0) != 0) return -8;
+            fs_write(path, (const char*)(fs_img + off), size, 0);
         }
         off += size;
     }
-    cwd = root;
+    vfs_chdir("/");
     return (int)count;
 }
 
-void cmd_fssave(void)
-{
-    int n = fs_save();
-    if(n < 0) { kprintf("fssave: failed %d (need virtio-blk)\n", n); return; }
-    kprintf("fssave: %d nodes -> blk sector %lu\n", n, FS_IMG_SECTOR);
-}
-
-void cmd_fsload(void)
-{
-    int n = fs_load();
-    if(n < 0) { kprintf("fsload: failed %d (need virtio-blk image)\n", n); return; }
-    kprintf("fsload: restored %d nodes from blk sector %lu\n", n, FS_IMG_SECTOR);
-}
-
+/* --- Commands (keep same behavior) --- */
 void cmd_ls(const char *path)
 {
-    fs_node_t *d = (path && *path) ? fs_resolve(path) : cwd;
-    if(!d) { kprintf("ls: not found: %s\n", path); return; }
-    if(d->type==FS_FILE) { kprintf("%s\n", d->name); return; }
-    for(fs_node_t *c=d->child; c; c=c->next) {
-        kprintf("%s%s  %lu\n", c->name, c->type==FS_DIR?"/":"", (unsigned long)c->size);
+    const char *p = (path && *path) ? path : vfs_cwd();
+    char name[VFS_NAME_MAX]; vfs_type_t type; size_t sz;
+    /* check if file */
+    vfs_type_t st; size_t ssz;
+    if(vfs_stat(p, &st, &ssz)==0 && st==VFS_FILE) { kprintf("%s\n", p); return; }
+    for(unsigned int idx=0; ; idx++) {
+        int r = vfs_readdir(p, idx, name, &type, &sz);
+        if(r != 0) break;
+        kprintf("%s%s  %lu\n", name, type==VFS_DIR?"/":"", (unsigned long)sz);
     }
 }
 
 void cmd_cat(const char *path)
 {
     if(!path || !*path){ kprintf("cat: path required\n"); return; }
-    fs_node_t *n = fs_resolve(path);
-    if(!n){ kprintf("cat: not found: %s\n", path); return; }
-    if(n->type==FS_DIR){ kprintf("cat: is directory: %s\n", path); return; }
-    if(n->data && n->size) {
-        for(size_t i=0;i<n->size;i++) uart_putc(n->data[i]);
-        if(n->size==0 || n->data[n->size-1] != '\n') uart_putc('\n');
+    file_t f;
+    if(vfs_open(path, VFS_O_READ, &f) != 0) { kprintf("cat: not found: %s\n", path); return; }
+    char buf[128]; int r;
+    int any = 0; char last=0;
+    while((r = vfs_read(&f, buf, sizeof(buf))) > 0) {
+        for(int i=0;i<r;i++){ uart_putc(buf[i]); last=buf[i]; any=1; }
     }
+    if(!any || last!='\n') uart_putc('\n');
+    vfs_close(&f);
 }
 
 static const char *skip_ws(const char *s){ while(*s==' ') s++; return s; }
@@ -451,42 +298,31 @@ void cmd_append_cmd(const char *args)
     else kprintf("append: failed\n");
 }
 
-void cmd_mkdir(const char *path)
-{
-    if(!path||!*path){ kprintf("mkdir: path required\n"); return; }
-    int r=fs_mkdir(path);
-    if(r==0) kprintf("ok\n"); else kprintf("mkdir: err %d\n", r);
-}
-
-void cmd_touch(const char *path)
-{
-    if(!path||!*path){ kprintf("touch: path required\n"); return; }
-    int r=fs_touch(path);
-    if(r==0) kprintf("ok\n"); else kprintf("touch: err %d\n", r);
-}
-
-void cmd_rm(const char *path)
-{
-    if(!path||!*path){ kprintf("rm: path required\n"); return; }
-    int r=fs_rm(path);
-    if(r==0) kprintf("ok\n"); else kprintf("rm: err %d (non-empty dir?)\n", r);
-}
-
-void cmd_cd(const char *path)
-{
-    if(!path||!*path) path="/";
-    if(fs_cd(path)!=0) kprintf("cd: not found: %s\n", path);
-}
-
-void cmd_pwd(void) { kprintf("%s\n", fs_cwd_path()); }
-
+void cmd_mkdir(const char *path) { if(!path||!*path){ kprintf("mkdir: path required\n"); return; } int r=vfs_mkdir(path); kprintf(r==0?"ok\n":"mkdir: err %d\n",r); }
+void cmd_touch(const char *path) { if(!path||!*path){ kprintf("touch: path required\n"); return; } int r=fs_touch(path); kprintf(r==0?"ok\n":"touch: err %d\n",r); }
+void cmd_rm(const char *path) { if(!path||!*path){ kprintf("rm: path required\n"); return; } int r=vfs_unlink(path); kprintf(r==0?"ok\n":"rm: err %d\n",r); }
+void cmd_cd(const char *path) { if(!path||!*path) path="/"; if(vfs_chdir(path)!=0) kprintf("cd: not found: %s\n", path); }
+void cmd_pwd(void) { kprintf("%s\n", vfs_cwd()); }
 void cmd_stat(const char *path)
 {
     if(!path||!*path){ kprintf("stat: path required\n"); return; }
-    fs_node_t *n = fs_resolve(path);
-    if(!n){ kprintf("stat: not found: %s\n", path); return; }
-    kprintf("name: %s\n", n->name);
-    kprintf("type: %s\n", n->type==FS_DIR?"dir":"file");
-    kprintf("size: %lu\n", (unsigned long)n->size);
-    kprintf("cap:  %lu\n", (unsigned long)n->cap);
+    vfs_type_t t; size_t sz;
+    if(vfs_stat(path, &t, &sz)!=0){ kprintf("stat: not found: %s\n", path); return; }
+    kprintf("name: %s\n", path);
+    kprintf("type: %s\n", t==VFS_DIR?"dir":"file");
+    kprintf("size: %lu\n", (unsigned long)sz);
+}
+
+void cmd_fssave(void)
+{
+    int n = fs_save();
+    if(n < 0) { kprintf("fssave: failed %d (need virtio-blk)\n", n); return; }
+    kprintf("fssave: %d nodes -> blk sector %lu\n", n, FS_IMG_SECTOR);
+}
+
+void cmd_fsload(void)
+{
+    int n = fs_load();
+    if(n < 0) { kprintf("fsload: failed %d (need virtio-blk image)\n", n); return; }
+    kprintf("fsload: restored %d nodes from blk sector %lu\n", n, FS_IMG_SECTOR);
 }

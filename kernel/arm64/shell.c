@@ -63,6 +63,7 @@ void cmd_gputest(void);
 void cmd_fbclear(void);
 void cmd_fbtext(const char *args);
 void gui_run(void);
+void cmd_mounts(void);
 
 static void cmd_help(void)
 {
@@ -77,7 +78,7 @@ static void cmd_help(void)
     kprintf("  echo ...     - print text\n");
     kprintf("  clear        - clear screen\n");
     kprintf("  history      - command history\n");
-    kprintf("  ls [path]    - list directory\n");
+    kprintf("  ls [path]    - list directory (VFS)\n");
     kprintf("  cat <path>   - print file\n");
     kprintf("  write p txt  - write file (overwrite)\n");
     kprintf("  append p txt - append line to file\n");
@@ -87,8 +88,9 @@ static void cmd_help(void)
     kprintf("  cd [path]    - change directory\n");
     kprintf("  pwd          - print working directory\n");
     kprintf("  stat <path>  - file info\n");
-    kprintf("  fssave       - snapshot RAMFS to virtio-blk sector 1\n");
-    kprintf("  fsload       - restore RAMFS snapshot from virtio-blk\n");
+    kprintf("  mount        - list VFS mounts\n");
+    kprintf("  fssave       - snapshot VFS to virtio-blk sector 1\n");
+    kprintf("  fsload       - restore VFS snapshot from virtio-blk\n");
     kprintf("  ps           - task list (preemptive scheduler)\n");
     kprintf("  spawn        - spawn EL1 demo task\n");
     kprintf("  spawnuser    - spawn EL0 user task (SVC test)\n");
@@ -200,6 +202,7 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"cd")==0) { cmd_cd("/"); return; }
     if(kstarts(line,"cd ")) { cmd_cd(line+3); return; }
     if(kstarts(line,"stat ")) { cmd_stat(line+5); return; }
+    if(kstrcmp(line,"mount")==0) { cmd_mounts(); return; }
     if(kstrcmp(line,"fssave")==0) { cmd_fssave(); return; }
     if(kstrcmp(line,"fsload")==0) { cmd_fsload(); return; }
     if(kstrcmp(line,"ps")==0) { cmd_ps(); return; }
