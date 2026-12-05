@@ -214,7 +214,7 @@ int virtio_queue_recover(virtqueue_t *vq)
      * caller must discard any descriptors that were in flight. */
     virtio_write(dev, status_reg(dev), 0);
     for(volatile int i=0;i<100000 && virtio_read(dev, status_reg(dev));i++)
-        __asm__ volatile("wfe" ::: "memory");
+        __asm__ volatile("yield" ::: "memory");
     if(virtio_read(dev, status_reg(dev)) != 0) return -2;
 
     kmemset((void*)vq->ring, 0, 8192);
@@ -272,7 +272,10 @@ int vq_wait(virtqueue_t *vq, unsigned int *len_out)
     for(;;) {
         if(vq_collect(vq, len_out) == 0) return 0;
         if(timer_ticks() - start >= 20UL) return -2; /* 200 ms timeout */
-        __asm__ volatile("wfe" ::: "memory");
+        /* Poll with yield instead of wfe: some callers hold the block lock
+         * with IRQs masked, so a missed completion event could put the CPU
+         * into an indefinite WFE sleep. */
+        __asm__ volatile("yield" ::: "memory");
     }
 }
 
@@ -282,6 +285,6 @@ int vq_trywait(virtqueue_t *vq, unsigned int *len_out)
     for(;;) {
         if(vq_collect(vq, len_out) == 0) return 0;
         if(timer_ticks() - start >= 2UL) return -2;
-        __asm__ volatile("wfe" ::: "memory");
+        __asm__ volatile("yield" ::: "memory");
     }
 }

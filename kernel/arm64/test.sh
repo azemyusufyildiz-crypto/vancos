@@ -3,6 +3,7 @@
 # Optional: VANCOS_QEMU_EXTRA="-device virtio-gpu-device -device virtio-rng-device ..."
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$ROOT/tests/kernel/lib.sh"
 K="$ROOT/kernel/arm64/kernel.if"
 QEMU="${QEMU:-qemu-system-aarch64}"
 
@@ -15,9 +16,10 @@ if [ ! -f "$K" ]; then
     (cd "$ROOT/kernel/arm64" && ./build.sh)
 fi
 
-TMP="$(mktemp -d /data/data/com.termux/files/usr/tmp/opencode/vancos-arm64-test.XXXXXX)"
+TMP="$(vancos_tmpdir)" || exit 1
 OUT="$TMP/out.txt"
-trap 'rm -rf "$TMP"' EXIT
+LAST_RC=0
+trap 'if [ "${KEEP_LOG:-0}" = 1 ]; then echo "log kept: $OUT"; else rm -rf "$TMP"; fi' EXIT
 
 EXTRA=()
 if [ -n "${VANCOS_QEMU_EXTRA:-}" ]; then
@@ -68,16 +70,11 @@ poweroff
 CMD
 )
 set +e
-timeout 50 "$QEMU" -machine virt -cpu cortex-a57 -m 256M -nographic -no-reboot \
-    -kernel "$K" -device virtio-rng-device "${EXTRA[@]}" -serial mon:stdio \
-    < <(printf '%s\n' "$CMDS"; sleep 18) > "$OUT" 2>&1
-rc=$?
+printf '%s\n' "$CMDS" | timeout 50 "$QEMU" -machine virt -cpu cortex-a57 -m 256M -nographic -no-reboot \
+    -kernel "$K" -device virtio-rng-device "${EXTRA[@]}" -monitor none -serial stdio > "$OUT" 2>&1
+LAST_RC=$?
 set -e
-if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then
-    echo "FAIL: qemu exited with status $rc"
-    tail -80 "$OUT" || true
-    exit 1
-fi
+vancos_qemu_rc_note "$LAST_RC" "$OUT" || vancos_fail "qemu did not shut down cleanly" "$OUT" "$LAST_RC"
 
 for needle in "VancOs ARM64 kernel" "vancos-arm64#" "Commands:" "MMU (EL1)" \
               "PMM arena" "Virtio-MMIO scan" "PL011" "memtest: OK" \
@@ -88,24 +85,16 @@ for needle in "VancOs ARM64 kernel" "vancos-arm64#" "Commands:" "MMU (EL1)" \
     if grep -Fq "$needle" "$OUT"; then
         echo "OK: $needle"
     else
-        echo "MISS: $needle"
-        tail -80 "$OUT" || true
-        exit 1
+        vancos_fail "missing expected output: $needle" "$OUT" "$LAST_RC"
     fi
 done
 if ! grep -Eq "virtio: [1-9][0-9]* IRQs acknowledged" "$OUT"; then
-    echo "FAIL: virtio IRQ not acknowledged"
-    tail -80 "$OUT" || true
-    exit 1
+    vancos_fail "virtio IRQ not acknowledged" "$OUT" "$LAST_RC"
 fi
 if grep -Fq "exec-fail" "$OUT"; then
-    echo "FAIL: exec did not replace the image"
-    tail -80 "$OUT" || true
-    exit 1
+    vancos_fail "exec did not replace the image" "$OUT" "$LAST_RC"
 fi
 if grep -Fq "System halted." "$OUT"; then
-    echo "FAIL: kernel halted"
-    tail -80 "$OUT" || true
-    exit 1
+    vancos_fail "kernel halted" "$OUT" "$LAST_RC"
 fi
 echo "ARM64 smoke test: PASS"

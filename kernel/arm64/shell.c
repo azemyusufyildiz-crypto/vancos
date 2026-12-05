@@ -216,8 +216,12 @@ static void vfs_stress_worker(void *arg)
         } else { __sync_fetch_and_add(&vfs_stress_fail,1); __sync_fetch_and_add(&vfs_stress_f_create,1); }
         if(vfs_open(path, VFS_O_READ, &f)==0) {
             char buf[8]; int r=vfs_read(&f, buf, sizeof(buf));
-            if(r != 4 || buf[0]!='o' || buf[1]!='k' || buf[2]!=idc || buf[3]!=(char)('0'+(iter%10)))
-                { __sync_fetch_and_add(&vfs_stress_fail,1); __sync_fetch_and_add(&vfs_stress_f_readval,1); }
+            if(r != 4 || buf[0]!='o' || buf[1]!='k' || buf[2]!=idc || buf[3]!=(char)('0'+(iter%10))) {
+                vfs_type_t dt; size_t dsz=0; vfs_stat(path, &dt, &dsz);
+                kprintf("vancfs.stress: read mismatch id=%lu iter=%d r=%d size=%lu\n",
+                        id, iter, r, (unsigned long)dsz);
+                __sync_fetch_and_add(&vfs_stress_fail,1); __sync_fetch_and_add(&vfs_stress_f_readval,1);
+            }
             vfs_close(&f);
             __sync_fetch_and_add(&vfs_stress_ops,1);
         } else { __sync_fetch_and_add(&vfs_stress_fail,1); __sync_fetch_and_add(&vfs_stress_f_readopen,1); }

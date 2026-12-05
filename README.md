@@ -222,7 +222,7 @@ tree. It is **not** a full ARM64 kernel boot.
 - **Safe switching**: `sched_resume` moves SP to the next task's persistent kernel stack and calls `sched_switch_complete` there; the outgoing task's `running_on` is cleared only after the switch finishes, preventing a cross-CPU stack-reuse race. `TASK_EXITING` keeps a task alive until its CPU has switched away so exit/reap is safe.
 - **Time and shared state**: each CPU programs its own CNTP PPI30, while `timer_ticks()` reads the shared CNTPCT counter, so sleeps use one wall clock. PMM, kheap and ASID allocation use IRQ-save spinlocks; AS teardown uses asynchronous SGI TLB shootdown and is never called while holding a scheduler/MMU lock.
 - **Console**: `kprintf` formats into a 512-byte local buffer and emits the whole line in one `uart_write` under a global console lock; the UART TX ring has its own lock. This fixed cross-CPU line interleaving and stale-ring replay that previously looked like a second boot. The `mmutest`/`mmaptest` diagnostics now mask IRQs around manual TTBR0 switches.
-- **Build requirement**: `-mstrict-align` stays enabled; without it an unaligned 64-bit store in `sched_init` produced a data abort on QEMU.
+- **Build requirements**: `-mstrict-align` stays enabled; without it an unaligned 64-bit store in `sched_init` produced a data abort on QEMU. `-mgeneral-regs-only` is also required because the trap frame saves only `x0..x30`; without it the compiler may vectorize C code with SIMD/FP registers and a timer IRQ/context switch can corrupt a live vector. `build.sh` rejects a linked kernel containing SIMD/FP instructions.
 
 Validation in this environment (`qemu-system-aarch64 11.1.3`, `virt/cortex-a57`, 256 MB, `-smp 4`):
 
@@ -282,6 +282,7 @@ Details: [`kernel/arm64/README.md`](kernel/arm64/README.md)
 - It does not mean “works on real hardware”.
 - It does not mean “full ARM OS exists”.
 - VancOs README intentionally keeps this distinction.
+- The kernel test harness picks a writable temp dir from `$TMPDIR`, `$PREFIX/tmp`, then `/tmp`; it does not hard-code a Termux path. QEMU exit status is checked (a timeout is accepted only after `PSCI: system_off`), and a failed run keeps its full log and prints fault markers plus the last 160 lines.
 
 ---
 

@@ -2,11 +2,13 @@
 # VFS smoke test: mounts, /proc, file ops through VFS, snapshot.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$ROOT/tests/kernel/lib.sh"
 K="$ROOT/kernel/arm64/kernel.if"
 QEMU="${QEMU:-qemu-system-aarch64}"
-TMP="$(mktemp -d /data/data/com.termux/files/usr/tmp/opencode/vancos-vfs.XXXXXX)"
+TMP="$(vancos_tmpdir)" || exit 1
 OUT="$TMP/out.txt"
-trap 'rm -rf "$TMP"' EXIT
+LAST_RC=0
+trap 'if [ "${KEEP_LOG:-0}" = 1 ]; then echo "log kept: $OUT"; else rm -rf "$TMP"; fi' EXIT
 
 if ! command -v "$QEMU" >/dev/null 2>&1; then echo "SKIP: qemu missing"; exit 0; fi
 (cd "$ROOT/kernel/arm64" && ./build.sh >/dev/null)
@@ -35,14 +37,18 @@ cat /etc/version
 poweroff
 CMD
 )
-( printf '%s\n' "$CMDS"; sleep 15 ) | timeout 45 "$QEMU" -machine virt -cpu cortex-a57 \
+set +e
+printf '%s\n' "$CMDS" | timeout 45 "$QEMU" -machine virt -cpu cortex-a57 \
     -m 256M -nographic -no-reboot -kernel "$K" \
     -device virtio-blk-device,drive=hd -drive file="$TMP/disk.img",if=none,id=hd,format=raw \
-    -serial mon:stdio > "$OUT" 2>&1 || true
+    -monitor none -serial stdio > "$OUT" 2>&1
+LAST_RC=$?
+set -e
+vancos_qemu_rc_note "$LAST_RC" "$OUT" || vancos_fail "qemu did not shut down cleanly" "$OUT" "$LAST_RC"
 
 pass(){ echo "PASS: $1"; }
-fail(){ echo "FAIL: $1"; tail -100 "$OUT"; exit 1; }
-need(){ grep -Fq "$1" "$OUT" && pass "$1" || fail "$1"; }
+fail(){ vancos_fail "$1" "$OUT" "${LAST_RC:-}"; }
+need(){ vancos_need "$1" "$OUT" "${LAST_RC:-}"; }
 
 need "VancOs ARM64 kernel"
 need "/ ramfs"

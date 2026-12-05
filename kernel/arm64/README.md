@@ -56,7 +56,7 @@ ELF64, entry `0x40080000`.
 - Each CPU programs its own CNTP PPI30. `timer_ticks()` uses the shared CNTPCT counter, so sleeps use a common wall clock; per-CPU IRQ counts are statistics only.
 - PMM, kheap and ASID allocation use IRQ-save spinlocks. AS teardown uses asynchronous SGI TLB shootdown and is never called while a scheduler/MMU lock is held.
 - `kprintf` formats into a 512-byte local buffer and emits one `uart_write` under a global console lock; the UART TX ring has its own lock. This removed cross-CPU line interleaving and stale-ring replay (which looked like a second boot). `mmutest`/`mmaptest` mask IRQs around manual TTBR0 switches.
-- `-mstrict-align` is required in `build.sh`; without it an unaligned 64-bit store in `sched_init` caused a QEMU data abort.
+- `-mstrict-align` is required in `build.sh`; without it an unaligned 64-bit store in `sched_init` caused a QEMU data abort. `-mgeneral-regs-only` is required too: the trap frame saves only `x0..x30`, so SIMD/FP registers are not preserved across IRQ/context switches; `build.sh` fails if the linked kernel contains SIMD/FP instructions.
 
 Validation on this device (`qemu-system-aarch64 11.1.3`, `virt/cortex-a57`, 256 MB):
 
@@ -66,6 +66,7 @@ Validation on this device (`qemu-system-aarch64 11.1.3`, `virt/cortex-a57`, 256 
 | `./test.sh` (1 CPU) | PASS |
 | `../../tests/kernel/run-smoke.sh` (1 CPU) | PASS |
 | `../../tests/kernel/run-smp.sh` (`-smp 4`) | PASS, 5/5 consecutive runs |
+| `../../tests/kernel/run-vfs.sh` (1 CPU) | PASS |
 | `../../tests/kernel/run-vancfs.sh` | PASS (2-boot persistence) |
 | `../../tests/kernel/run-vancfs-smp.sh` (`-smp 4`) | PASS (9 boots: stress, journal replay, fsck repair, backup superblock) |
 | `../../tests/kernel/run-vancfs-modern.sh` (`-smp 4`, `force-legacy=false`) | PASS (v2 transport + VIRTIO_F_VERSION_1) |

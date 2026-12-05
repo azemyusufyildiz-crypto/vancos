@@ -121,6 +121,7 @@ static unsigned int count_nodes_vfs(const char *dirpath)
     char name[VFS_NAME_MAX]; vfs_type_t type; size_t sz;
     for(unsigned int idx=0; ; idx++) {
         if(vfs_readdir(dirpath, idx, name, &type, &sz) != 0) break;
+        if(kstrcmp(name, ".")==0 || kstrcmp(name, "..")==0) continue;
         count++;
         if(type == VFS_DIR) {
             char child[VFS_PATH_MAX];
@@ -166,6 +167,7 @@ int fs_save_walk(const char *dir, unsigned char *img, unsigned int *offp, unsign
     char name[VFS_NAME_MAX]; vfs_type_t type; size_t sz;
     for(unsigned int idx=0; ; idx++) {
         if(vfs_readdir(dir, idx, name, &type, &sz) != 0) break;
+        if(kstrcmp(name, ".")==0 || kstrcmp(name, "..")==0) continue;
         char child[VFS_PATH_MAX];
         int pos=0; const char *dp=dir;
         for(; dp[pos] && pos<VFS_PATH_MAX-1; pos++) child[pos]=dp[pos];

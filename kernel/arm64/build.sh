@@ -6,7 +6,7 @@ OUT="$D/kernel.if"
 CC=${CC:-clang}
 LD=${LD:-ld.lld}
 
-CFLAGS="--target=aarch64-unknown-none -mstrict-align -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fno-common -Wall -Wextra -O2 -I$D"
+CFLAGS="--target=aarch64-unknown-none -mstrict-align -mgeneral-regs-only -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -fno-common -Wall -Wextra -O2 -I$D"
 LDFLAGS="-nostdlib -static -T $D/linker.ld"
 
 OBJS=""
@@ -60,5 +60,15 @@ echo "== arm64 kernel: link =="
 $LD $LDFLAGS -o "$OUT" $OBJS
 echo "== arm64 kernel: verify =="
 llvm-readelf -h "$OUT" | grep -E 'Machine:|Entry point address:|Type:'
+
+# The trap frame saves x0..x30 but not SIMD/FP registers. Kernel C must stay
+# general-register-only so an IRQ/context switch cannot corrupt a live vector.
+echo "== arm64 kernel: SIMD/FP guard =="
+if llvm-objdump -d "$OUT" | grep -Eq '\b(fmov|ushll|addv|cmeq|ldr[[:space:]]+q[0-9]|str[[:space:]]+q[0-9]|ldp[[:space:]]+q[0-9]|stp[[:space:]]+q[0-9])\b'; then
+    echo "ERROR: kernel uses SIMD/FP registers, but the trap frame does not save them" >&2
+    exit 1
+fi
+echo "OK: no SIMD/FP instructions"
+
 ls -lh "$OUT"
 echo "OK: $OUT"

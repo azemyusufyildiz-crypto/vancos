@@ -56,7 +56,7 @@ ELF64, giriş `0x40080000`.
 - Her CPU kendi CNTP PPI30’unu programlar. `timer_ticks()` ortak CNTPCT sayacını kullanır, dolayısıyla uyku işlemleri tek duvar saatinı kullanır; CPU başına IRQ sayacı yalnızca istatistiktir.
 - PMM, kheap ve ASID ayırma IRQ-save spinlock kullanır. AS teardown async SGI TLB shootdown yapar ve scheduler/MMU kilidi tutulurken çağrılmaz.
 - `kprintf` mesajı 512 baytlık yerel buffer’a formatlayıp global console lock altında tek `uart_write` ile gönderir; UART TX ring’in ayrı kilidi var. Bu, CPU’lar arası satır iç içe geçmesini ve eski ring içeriğinin tekrar basılmasını (ikinci boot görüntüsünü) düzeltti. `mmutest`/`mmaptest` elle TTBR0 değişimi etrafında IRQ maskeliyor.
-- `build.sh` içinde `-mstrict-align` gerekli; olmadan `sched_init` içindeki hizasız 64-bit store QEMU’da data abort veriyordu.
+- `build.sh` içinde `-mstrict-align` gerekli; olmadan `sched_init` içindeki hizasız 64-bit store QEMU’da data abort veriyordu. `-mgeneral-regs-only` de gerekli: trap frame yalnızca `x0..x30` kaydeder, SIMD/FP register’ları IRQ/context switch sırasında korunmaz; `build.sh` bağlanan kernel’de SIMD/FP komutu varsa hata verir.
 
 Bu cihazda doğrulama (`qemu-system-aarch64 11.1.3`, `virt/cortex-a57`, 256 MB):
 
@@ -66,6 +66,7 @@ Bu cihazda doğrulama (`qemu-system-aarch64 11.1.3`, `virt/cortex-a57`, 256 MB):
 | `./test.sh` (1 CPU) | PASS |
 | `../../tests/kernel/run-smoke.sh` (1 CPU) | PASS |
 | `../../tests/kernel/run-smp.sh` (`-smp 4`) | PASS, 5 ardışık çalışmanın 5’i |
+| `../../tests/kernel/run-vfs.sh` (1 CPU) | PASS |
 | `../../tests/kernel/run-vancfs.sh` | PASS (2 boot kalıcılık) |
 | `../../tests/kernel/run-vancfs-smp.sh` (`-smp 4`) | PASS (9 boot: stress, journal replay, fsck onarımı, yedek superblock) |
 | `../../tests/kernel/run-vancfs-modern.sh` (`-smp 4`, `force-legacy=false`) | PASS (v2 transport + VIRTIO_F_VERSION_1) |

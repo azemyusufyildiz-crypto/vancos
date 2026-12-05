@@ -221,7 +221,7 @@ Bu, deneysel `kernel/arm64` ağacından ayrı bir UEFI loader yoludur. **Tam ARM
 - **Güvenli geçiş**: `sched_resume` SP’yi sonraki task’ın kalıcı kernel stack’ine çeker ve `sched_switch_complete` çağrısını orada yapar; çıkan task’ın `running_on` alanı geçiş tamamlanınca temizlenir, böylece CPU’lar arası stack yeniden kullanım yarışı önlenir. `TASK_EXITING` durumu, task’ı kendi CPU’su geçişi bitene kadar hayatta tutar; exit/reap güvenli olur.
 - **Zaman ve paylaşılan durum**: her CPU kendi CNTP PPI30’unu programlar, `timer_ticks()` ortak CNTPCT sayacını okur; uyku işlemleri tek duvar saatinı kullanır. PMM, kheap ve ASID ayırma IRQ-save spinlock kullanır; AS teardown async SGI TLB shootdown yapar ve scheduler/MMU kilidi tutulurken çağrılmaz.
 - **Konsol**: `kprintf` mesajı 512 baytlık yerel buffer’a formatlayıp tek `uart_write` ile, global console lock altında gönderir; UART TX ring’in ayrı kilidi var. Bu, CPU’lar arası satır iç içe geçmesini ve eski ring içeriğinin tekrar basılmasını (ikinci boot gibi görünen durumu) düzeltti. `mmutest`/`mmaptest` tanılama kodları elle TTBR0 değişimi etrafında artık IRQ maskeliyor.
-- **Derleme zorunluluğu**: `-mstrict-align` açık kalmalı; olmadan `sched_init` içindeki hizasız 64-bit store QEMU’da data abort üretiyordu.
+- **Derleme zorunlulukları**: `-mstrict-align` açık kalmalı; olmadan `sched_init` içindeki hizasız 64-bit store QEMU’da data abort üretiyordu. `-mgeneral-regs-only` de zorunlu: trap frame yalnızca `x0..x30` kaydediyor; olmadan derleyici C kodunu SIMD/FP register’larıyla vektörleştirebilir ve timer IRQ/context switch canlı bir vektörü bozabilir. `build.sh` SIMD/FP komutu içeren kernel’i reddeder.
 
 Bu ortamda doğrulama (`qemu-system-aarch64 11.1.3`, `virt/cortex-a57`, 256 MB, `-smp 4`):
 
@@ -281,6 +281,7 @@ Detaylar: [`kernel/arm64/README.md`](kernel/arm64/README.md)
 - “Gerçek donanımda çalışıyor” anlamına gelmez.
 - “Tam ARM OS var” anlamına gelmez.
 - VancOs README’si bu ayrımı özellikle korur.
+- Kernel test harness’i `$TMPDIR`, `$PREFIX/tmp`, `/tmp` sırasıyla yazılabilir geçici dizin seçer; Termux’e özel bir yol sabitlenmez. QEMU dönüş kodu kontrol edilir (timeout yalnızca `PSCI: system_off` sonrası kabul edilir); başarısız koşuda tam log korunur, fault marker’ları ve son 160 satır basılır.
 
 ---
 
