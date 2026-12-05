@@ -283,6 +283,7 @@ Details: [`kernel/arm64/README.md`](kernel/arm64/README.md)
 - It does not mean “full ARM OS exists”.
 - VancOs README intentionally keeps this distinction.
 - The kernel test harness picks a writable temp dir from `$TMPDIR`, `$PREFIX/tmp`, then `/tmp`; it does not hard-code a Termux path. QEMU exit status is checked (a timeout is accepted only after `PSCI: system_off`), and a failed run keeps its full log and prints fault markers plus the last 160 lines.
+- Harness details, environment variables and per-script scope: [`tests/kernel/README.md`](tests/kernel/README.md).
 
 ---
 

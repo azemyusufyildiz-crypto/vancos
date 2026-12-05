@@ -110,3 +110,5 @@ Opsiyonel cihaz smoke:
 VANCOS_QEMU_EXTRA="-device virtio-gpu-device -device virtio-rng-device -device virtio-blk-device,drive=hd -drive file=disk.img,if=none,id=hd -device virtio-net-device -device virtio-mouse-device -device virtio-keyboard-device" \
   ./kernel/arm64/test.sh
 ```
+
+Tam QEMU harness’i (taşınabilir geçici dizinler, QEMU dönüş kodu kontrolü, hata logları ve betik kapsamları) [`tests/kernel/README.tr.md`](../../tests/kernel/README.tr.md) dosyasında.

@@ -282,6 +282,7 @@ Detaylar: [`kernel/arm64/README.md`](kernel/arm64/README.md)
 - “Tam ARM OS var” anlamına gelmez.
 - VancOs README’si bu ayrımı özellikle korur.
 - Kernel test harness’i `$TMPDIR`, `$PREFIX/tmp`, `/tmp` sırasıyla yazılabilir geçici dizin seçer; Termux’e özel bir yol sabitlenmez. QEMU dönüş kodu kontrol edilir (timeout yalnızca `PSCI: system_off` sonrası kabul edilir); başarısız koşuda tam log korunur, fault marker’ları ve son 160 satır basılır.
+- Harness ayrıntıları, ortam değişkenleri ve betik kapsamları: [`tests/kernel/README.tr.md`](tests/kernel/README.tr.md).
 
 ---
 

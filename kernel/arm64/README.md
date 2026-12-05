@@ -110,3 +110,5 @@ Optional device smoke:
 VANCOS_QEMU_EXTRA="-device virtio-gpu-device -device virtio-rng-device -device virtio-blk-device,drive=hd -drive file=disk.img,if=none,id=hd -device virtio-net-device -device virtio-mouse-device -device virtio-keyboard-device" \
   ./kernel/arm64/test.sh
 ```
+
+The full QEMU harness (portable temp dirs, QEMU exit-code checks, failure logs and per-script scope) is documented in [`tests/kernel/README.md`](../../tests/kernel/README.md).
