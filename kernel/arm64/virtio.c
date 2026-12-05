@@ -88,9 +88,13 @@ int virtio_find(unsigned int device_id, virtio_dev_t *out)
 
 void virtio_dump(const virtio_dev_t *dev)
 {
-    kprintf("virtio @ %lx: ver=%u dev=%u vendor=%x features=%x\n",
+    virtio_write(dev, REG_FEAT_SEL, 0);
+    unsigned int flo = virtio_read(dev, REG_FEATURES);
+    virtio_write(dev, REG_FEAT_SEL, 1);
+    unsigned int fhi = virtio_read(dev, REG_FEATURES);
+    kprintf("virtio @ %lx: ver=%u dev=%u vendor=%x features=%x:%x\n",
             dev->base, dev->version, dev->device,
-            virtio_read(dev, REG_VENDOR), virtio_read(dev, REG_FEATURES));
+            virtio_read(dev, REG_VENDOR), fhi, flo);
 }
 
 int virtio_dev_init(virtio_dev_t *dev, unsigned int queue_count)
@@ -100,14 +104,27 @@ int virtio_dev_init(virtio_dev_t *dev, unsigned int queue_count)
     virtio_write(dev, REG_INT_ACK, 0xFFFFFFFFu);
     virtio_write(dev, status_reg(dev), VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER);
 
-    /* We accept no features; enough for basic 2D block/RNG/GPU/input. */
-    for(unsigned int sel=0; sel<4; sel++) {
-        virtio_write(dev, REG_FEAT_SEL, sel);
-        unsigned int f = virtio_read(dev, REG_FEATURES);
-        if(!f) continue;
-        if(dev->version == 2) virtio_write(dev, REG_DRV_FEAT_SEL, sel);
+    /* Read the device feature words. Modern (v2) devices require
+     * VIRTIO_F_VERSION_1 (bit 32, i.e. bit 0 of feature word 1); the driver
+     * must accept it or the transport is not compliant. We accept only that
+     * bit and leave optional device features off. */
+    virtio_write(dev, REG_FEAT_SEL, 0);
+    unsigned int feat_lo = virtio_read(dev, REG_FEATURES);
+    virtio_write(dev, REG_FEAT_SEL, 1);
+    unsigned int feat_hi = virtio_read(dev, REG_FEATURES);
+    (void)feat_lo;
+
+    if(dev->version == 2) {
+        if(!(feat_hi & (1u << (VIRTIO_F_VERSION_1 - 32u)))) return -2;
+        virtio_write(dev, REG_DRV_FEAT_SEL, 0);
+        virtio_write(dev, REG_DRIVER_FEAT, 0);
+        virtio_write(dev, REG_DRV_FEAT_SEL, 1);
+        virtio_write(dev, REG_DRIVER_FEAT, 1u << (VIRTIO_F_VERSION_1 - 32u));
+    } else {
+        /* Legacy v1: no feature bits are required for our simple devices. */
         virtio_write(dev, REG_DRIVER_FEAT, 0);
     }
+
     virtio_write(dev, status_reg(dev),
                  VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRIVER | VIRTIO_STATUS_FEAT_OK);
     if(!(virtio_read(dev, status_reg(dev)) & VIRTIO_STATUS_FEAT_OK)) return -1;

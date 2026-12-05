@@ -273,6 +273,7 @@ Detaylar: [`kernel/arm64/README.md`](kernel/arm64/README.md)
 | `./tests/kernel/run-vfs.sh` | ARM64 VFS/procfs smoke | `qemu-system-aarch64` |
 | `./tests/kernel/run-vancfs.sh` | VancFS 2 boot kalıcılık smoke | `qemu-system-aarch64` |
 | `./tests/kernel/run-vancfs-smp.sh` | VancFS journal/fsck + ağır SMP smoke (`-smp 4`) | `qemu-system-aarch64` |
+| `./tests/kernel/run-vancfs-modern.sh` | Modern virtio-mmio v2 + VancFS smoke (`-smp 4`) | `qemu-system-aarch64` |
 
 ### Doğrulama Yorumu
 

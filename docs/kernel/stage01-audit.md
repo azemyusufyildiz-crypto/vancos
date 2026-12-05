@@ -140,3 +140,10 @@ Evidence: `kernel/arm64/build.sh`, `kernel/arm64/test.sh`, `tests/kernel/run-smo
 - **SMP safety**: all VancFS metadata mutation takes one IRQ-save spinlock; inode state is refreshed under that lock; virtio-blk IO is serialized by a global IRQ-save lock.
 - **Tests**: `run-vancfs-smp.sh` uses 9 boots under `-smp 4`: format + two 4-worker stress rounds, reboot persistence/append, dirty-journal replay, corruption injection (dangling dirent + orphan inode), fsck repair + `/lost+found` + idempotent second fsck, primary-superblock loss + backup recovery, final clean mount. `vancfs.stress N` runs concurrent kernel VFS workers doing create/write/read/verify/unlink in per-worker directories and then asserts fsck is clean.
 - **Still open**: no write barriers/FUA/`fsync`, no power-loss guarantee, no permissions/uid-gid, symlinks, rename, hardlinks or directory indexing; journal is small and fsck is experimental; all VancFS operations serialize on one lock (no parallel FS throughput); persistent FS is `/mnt` only, root stays RAMFS; userland FS syscall surface remains minimal.
+
+## Update 2026-12-05 (modern virtio-mmio v2 feature negotiation)
+
+- **Bug fixed**: `virtio_dev_init()` used to accept zero driver features. Modern (v2) virtio-mmio devices require `VIRTIO_F_VERSION_1` (bit 32, bit 0 of feature word 1); the driver now reads both feature words, refuses a v2 device that does not offer it, and writes only that bit back before `FEATURES_OK`. Legacy v1 devices still accept zero features.
+- **Diagnostics**: `virtio_dump` selects and prints both feature words (`features=hi:lo`).
+- **Validation**: `tests/kernel/run-vancfs-modern.sh` boots with `-global virtio-mmio.force-legacy=false` under `-smp 4`, verifies `ver=2`, `virtio-blk: ready (mmio v2`, format/mount, 4-worker stress and clean fsck across a reboot. Legacy `run-vancfs.sh`, `run-vancfs-smp.sh`, `test.sh`, `run-smoke.sh`, `run-smp.sh` and `run-vfs.sh` still PASS.
+- **Still open**: optional features (indirect descriptors, event idx, multiqueue, IOMMU/ACCESS_PLATFORM) are not negotiated; virtio is still polled/best-effort and QEMU-only.

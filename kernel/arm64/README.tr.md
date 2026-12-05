@@ -27,7 +27,7 @@ ELF64, giriş `0x40080000`.
 - **Scheduler**: CNTP 100 Hz PPI30 IRQ ile preemptive tick/schedule (deneysel). Exception-frame context switch EL1 kernel ve EL0 user task’ları paylaşır; `ps/spawn/spawnuser/sleep/yield`. Task’lar ortak spinlock’lu task tablosundan tüm online CPU’larda çalışır; her CPU’nun kendi `current` task’ı ve idle task’ı vardır. Per-CPU runqueue/load balancing yok.
 - **EL0/ELF64**: `spawnuser` küçük demo image ile EL0 SVC akışını test eder. `execelf /bin/helloelf` RAMFS’ten statik ET_EXEC AArch64 ELF yükler, user stack map eder, `ic iallu` sonrası EL0’a girer. `/bin/forktest` fork+wait ile child status 42’yi reap eder; `/bin/spawntest` ve `/bin/exectest` spawn/exec yollarını smoke eder.
 - **RAMFS/VFS**: `ls/cat/write/append/mkdir/touch/rm/cd/pwd/stat` + `fssave/fsload` (virtio-blk sector 1, ham snapshot; gerçek FS değil).
-- **Virtio-MMIO**: v1/v2 transport ve split virtqueue. blk/rng/gpu/net/input best-effort; rng/blk IRQ ack + timer timeout/recover var, tam IRQ-driven çok kuyruk yolu yok.
+- **Virtio-MMIO**: v1/v2 transport ve split virtqueue. Modern (v2) cihazlar `FEATURES_OK` öncesi `VIRTIO_F_VERSION_1` (bit 32) sunmalı ve kabul edilmeli; diğer opsiyonel özellikler kapalı kalır. blk/rng/gpu/net/input best-effort; rng/blk IRQ ack + timer timeout/recover var, tam IRQ-driven çok kuyruk yolu yok.
 - **GUI/VancDisplay**: `gui` basit framebuffer event loop; VancDisplay Wayland uyumlu değil, deneysel native scaffold (`vdinfo/vddemo/vdmove/vdclose/vdfocus`).
 - **SMP**: PSCI `CPU_ON` CPU1-3’ü uyandırır; her secondary `mmu_cpu_init` + GIC/timer init sonrası scheduler’a girer. `smpstart`/`smpinfo`/`sched_print_cpus`; SGI TLB shootdown secondary’lere yayınlanır. `tests/kernel/run-smp.sh` (`-smp 4`) ile doğrulanır.
 - **Tanılama**: `mem/hexdump/memtest`, `cpuinfo/uptime`, PL031 `rtc/date`, PSCI `reboot/poweroff`.
@@ -68,6 +68,7 @@ Bu cihazda doğrulama (`qemu-system-aarch64 11.1.3`, `virt/cortex-a57`, 256 MB):
 | `../../tests/kernel/run-smp.sh` (`-smp 4`) | PASS, 5 ardışık çalışmanın 5’i |
 | `../../tests/kernel/run-vancfs.sh` | PASS (2 boot kalıcılık) |
 | `../../tests/kernel/run-vancfs-smp.sh` (`-smp 4`) | PASS (9 boot: stress, journal replay, fsck onarımı, yedek superblock) |
+| `../../tests/kernel/run-vancfs-modern.sh` (`-smp 4`, `force-legacy=false`) | PASS (v2 transport + VIRTIO_F_VERSION_1) |
 
 `run-smp.sh`; CPU1-3 online, 3 ack’lı `tlbshoot`, `asidtest`, birden fazla CPU’da demo task (`[k* cpu*]`), status 42 ile `forkwait`, `spawntest`, `exectest` ve beklenmeyen exception/halt olmamasını doğrular.
 

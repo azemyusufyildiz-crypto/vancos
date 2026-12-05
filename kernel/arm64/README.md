@@ -27,7 +27,7 @@ ELF64, entry `0x40080000`.
 - **Scheduler**: CNTP 100 Hz PPI30 IRQ preemptive tick/schedule (experimental). Exception-frame context switch shared by EL1 kernel and EL0 user tasks; `ps/spawn/spawnuser/sleep/yield`. Tasks are scheduled on all online CPUs from one spinlock-protected task table; each CPU has its own `current` task and idle task. No per-CPU runqueue or load balancing.
 - **EL0/ELF64**: `spawnuser` runs a tiny demo image through the EL0 SVC flow. `execelf /bin/helloelf` loads a static ET_EXEC AArch64 ELF from RAMFS, maps user stack, runs `ic iallu`, enters EL0. `/bin/forktest` forks, waits, and reaps child status 42; `/bin/spawntest` and `/bin/exectest` smoke the spawn/exec paths.
 - **RAMFS/VFS**: `ls/cat/write/append/mkdir/touch/rm/cd/pwd/stat` + `fssave/fsload` (virtio-blk sector 1, raw snapshot; not a real FS).
-- **Virtio-MMIO**: v1/v2 transport and split virtqueues. blk/rng/gpu/net/input best-effort; rng/blk IRQ ack + timer timeout/recover, but no full IRQ-driven multi-queue path.
+- **Virtio-MMIO**: v1/v2 transport and split virtqueues. Modern (v2) devices must offer and accept `VIRTIO_F_VERSION_1` (bit 32) before `FEATURES_OK`; other optional features stay off. blk/rng/gpu/net/input best-effort; rng/blk IRQ ack + timer timeout/recover, but no full IRQ-driven multi-queue path.
 - **GUI/VancDisplay**: `gui` simple framebuffer event loop; VancDisplay is not Wayland-compatible, experimental native scaffold (`vdinfo/vddemo/vdmove/vdclose/vdfocus`).
 - **SMP**: PSCI `CPU_ON` wakes CPU1-3; each secondary runs `mmu_cpu_init` + GIC/timer init and enters the scheduler. `smpstart`/`smpinfo`/`sched_print_cpus`; SGI TLB shootdown is broadcast to secondaries. Verified in `tests/kernel/run-smp.sh` (`-smp 4`).
 - **Diagnostics**: `mem/hexdump/memtest`, `cpuinfo/uptime`, PL031 `rtc/date`, PSCI `reboot/poweroff`.
@@ -68,6 +68,7 @@ Validation on this device (`qemu-system-aarch64 11.1.3`, `virt/cortex-a57`, 256 
 | `../../tests/kernel/run-smp.sh` (`-smp 4`) | PASS, 5/5 consecutive runs |
 | `../../tests/kernel/run-vancfs.sh` | PASS (2-boot persistence) |
 | `../../tests/kernel/run-vancfs-smp.sh` (`-smp 4`) | PASS (9 boots: stress, journal replay, fsck repair, backup superblock) |
+| `../../tests/kernel/run-vancfs-modern.sh` (`-smp 4`, `force-legacy=false`) | PASS (v2 transport + VIRTIO_F_VERSION_1) |
 
 `run-smp.sh` verifies CPU1-3 online, `tlbshoot` 3 acks, `asidtest`, demo tasks on multiple CPUs (`[k* cpu*]`), `forkwait` status 42, `spawntest`, `exectest`, and no unexpected exception/halt.
 

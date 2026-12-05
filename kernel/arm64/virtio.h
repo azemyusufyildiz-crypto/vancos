@@ -20,6 +20,9 @@
 #define VIRTIO_STATUS_FEAT_OK  4
 #define VIRTIO_STATUS_DRIVER_OK 8
 
+/* Feature bits */
+#define VIRTIO_F_VERSION_1 32u   /* mandatory for modern (v2) transport */
+
 /* Descriptor flags */
 #define VQ_DESC_F_NEXT 1
 #define VQ_DESC_F_WRITE 2
@@ -75,7 +78,7 @@ void virtio_dump(const virtio_dev_t *dev);
 unsigned int virtio_read(const virtio_dev_t *dev, unsigned int off);
 void virtio_write(const virtio_dev_t *dev, unsigned int off, unsigned int val);
 
-/* Negotiates zero driver features (enough for 2D blk/rng/gpu/input). */
+/* Negotiates VIRTIO_F_VERSION_1 on modern (v2) devices; legacy accepts 0. */
 int virtio_dev_init(virtio_dev_t *dev, unsigned int queue_count);
 void virtio_dev_drv_ok(virtio_dev_t *dev);
 int virtio_queue_setup(virtio_dev_t *dev, unsigned int queue,
