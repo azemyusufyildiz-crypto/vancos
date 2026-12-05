@@ -4,6 +4,7 @@
 #include "kheap.h"
 #include "uart.h"
 #include "block.h"
+#include "spinlock.h"
 
 /* Virtio block driver over the shared v1/v2 MMIO transport. */
 
@@ -19,6 +20,7 @@ static int blk_ready;
 static blk_req_t blk_req __attribute__((aligned(16)));
 static unsigned char blk_status __attribute__((aligned(16)));
 static block_dev_t vblk_bdev;
+static spinlock_t blk_lock = SPINLOCK_INIT;
 
 int virtio_blk_ready(void) { return blk_ready; }
 
@@ -36,6 +38,8 @@ static int blk_io(unsigned int type, unsigned long sector, void *buf)
     unsigned long addrs[3];
     unsigned int lens[3];
     unsigned short flags[3];
+    unsigned long irqf;
+    spin_lock_irqsave(&blk_lock, &irqf);
 
     blk_req.type = type;
     blk_req.reserved = 0;
@@ -46,17 +50,20 @@ static int blk_io(unsigned int type, unsigned long sector, void *buf)
     addrs[1] = (unsigned long)buf;          lens[1] = 512;            flags[1] = type ? 0 : VQ_DESC_F_WRITE;
     addrs[2] = (unsigned long)&blk_status;  lens[2] = 1;              flags[2] = VQ_DESC_F_WRITE;
 
+    int ret = -3;
     for(int attempt=0; attempt<2; attempt++) {
-        if(vq_add(&blk_vq, addrs, lens, flags, 3, (unsigned int*)0) < 0) return -2;
+        if(vq_add(&blk_vq, addrs, lens, flags, 3, (unsigned int*)0) < 0) { ret = -2; goto out; }
         vq_notify(&blk_vq, 0);
         int w = vq_wait(&blk_vq, (unsigned int*)0);
-        if(w == 0) break;
-        if(w != -2) return -3;
-        if(virtio_queue_recover(&blk_vq) != 0) return -5;
-        if(attempt == 1) return -3;
+        if(w == 0) { ret = 0; break; }
+        if(w != -2) { ret = -3; goto out; }
+        if(virtio_queue_recover(&blk_vq) != 0) { ret = -5; goto out; }
+        if(attempt == 1) { ret = -3; goto out; }
     }
-    if(blk_status != 0) return -4;
-    return 0;
+    if(ret == 0 && blk_status != 0) ret = -4;
+out:
+    spin_unlock_irqrestore(&blk_lock, irqf);
+    return ret;
 }
 
 int virtio_blk_init(void)

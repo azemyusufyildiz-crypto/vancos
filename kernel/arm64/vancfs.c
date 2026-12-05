@@ -15,12 +15,13 @@
  */
 
 #define VFS1_MAGIC 0x31465356u /* "VSF1" little-endian */
-#define VFS1_VERSION 1u
+#define VFS1_VERSION 2u
 #define VFS1_BSIZE 1024u
 #define VFS1_INOSZ 128u
 #define VFS1_DIRENT 64u
 #define VFS1_DIRECT 10u
 #define VFS1_NAME 56
+#define VFS1_JOURNAL_MAX 32u
 
 typedef struct {
     unsigned int magic;
@@ -38,8 +39,20 @@ typedef struct {
     unsigned int free_inodes;
     unsigned int free_blocks;
     unsigned int root_ino;
-    unsigned int checksum; /* simple sum of first 60 bytes as u32 words */
+    unsigned int checksum; /* sum of first 84 bytes as u32 words (21 words) */
+
+    /* v2 journal (metadata redo log) */
+    unsigned int journal_start;   /* block number of journal header */
+    unsigned int journal_blocks;  /* total blocks in journal area incl header */
+    unsigned int journal_seq;
+    unsigned int journal_state;   /* 0=clean,1=dirty */
+    unsigned int journal_count;   /* valid entries */
 } __attribute__((packed)) vfs1_super_t;
+
+typedef struct {
+    unsigned int target[VFS1_JOURNAL_MAX];
+    unsigned int csum[VFS1_JOURNAL_MAX];
+} __attribute__((packed)) vfs1_journal_hdr_t;
 
 typedef struct {
     unsigned short type; /* 1=file 2=dir */
@@ -60,10 +73,13 @@ typedef struct vancfs {
     block_dev_t *dev;
     vfs1_super_t sb;
     spinlock_t lock;
-    unsigned char *io;      /* one block buffer */
-    unsigned char *io2;
+    unsigned char *io;      /* block buffer A */
+    unsigned char *io2;     /* block buffer B */
+    unsigned char *jio;     /* journal scratch buffer */
     vfs_mount_t *mnt;
 } vancfs_t;
+
+static vancfs_t *g_vancfs;
 
 typedef struct vancfs_node {
     unsigned int ino;
@@ -74,11 +90,23 @@ typedef struct vancfs_node {
 
 static const vnode_ops_t vancfs_vops;
 
-static unsigned int sb_checksum(vfs1_super_t *sb)
+static unsigned int sb_checksum_calc(vfs1_super_t *sb)
 {
+    /* checksum covers all header words except checksum itself */
     unsigned int sum = 0;
     unsigned int *p = (unsigned int*)sb;
-    for(unsigned int i=0;i<15;i++) sum += p[i]; /* 60 bytes */
+    for(unsigned int i=0;i<(sizeof(vfs1_super_t)/4u);i++) {
+        if(i == 15) continue; /* checksum field */
+        sum += p[i];
+    }
+    return sum;
+}
+
+static unsigned int block_checksum(const unsigned char *blk)
+{
+    unsigned int sum = 0;
+    const unsigned int *p = (const unsigned int*)blk;
+    for(unsigned int i=0;i<VFS1_BSIZE/4u;i++) sum ^= (p[i] + i * 0x9e3779b9u);
     return sum;
 }
 
@@ -97,10 +125,96 @@ static int write_block(vancfs_t *fs, unsigned int bno, const void *buf)
 
 static int sync_sb(vancfs_t *fs)
 {
-    fs->sb.checksum = sb_checksum(&fs->sb);
-    kmemset(fs->io, 0, VFS1_BSIZE);
-    kmemcpy(fs->io, &fs->sb, sizeof(fs->sb));
-    return write_block(fs, 0, fs->io);
+    fs->sb.checksum = sb_checksum_calc(&fs->sb);
+    kmemset(fs->jio, 0, VFS1_BSIZE);
+    kmemcpy(fs->jio, &fs->sb, sizeof(fs->sb));
+    return write_block(fs, 0, fs->jio);
+}
+
+static int journal_begin(vancfs_t *fs);
+static int journal_commit(vancfs_t *fs);
+
+static int journal_write_hdr(vancfs_t *fs, vfs1_journal_hdr_t *jh)
+{
+    kmemset(fs->jio, 0, VFS1_BSIZE);
+    kmemcpy(fs->jio, jh, sizeof(*jh));
+    return write_block(fs, fs->sb.journal_start, fs->jio);
+}
+
+static int journal_begin(vancfs_t *fs)
+{
+    if(fs->sb.journal_state == 1) return 0; /* already dirty */
+    fs->sb.journal_state = 1;
+    fs->sb.journal_seq++;
+    fs->sb.journal_count = 0;
+    if(sync_sb(fs) != 0) return -1;
+    vfs1_journal_hdr_t jh; kmemset(&jh,0,sizeof(jh));
+    return journal_write_hdr(fs, &jh);
+}
+
+static int journal_stage(vancfs_t *fs, unsigned int target_bno, const void *data, unsigned int *slot_out)
+{
+    vfs1_journal_hdr_t jh; kmemset(&jh,0,sizeof(jh));
+    if(read_block(fs, fs->sb.journal_start, fs->jio) == 0) kmemcpy(&jh, fs->jio, sizeof(jh));
+    /* dedupe: if same target already staged, update that slot */
+    for(unsigned int i=0;i<fs->sb.journal_count && i<VFS1_JOURNAL_MAX;i++) {
+        if(jh.target[i] == target_bno) {
+            unsigned int data_block = fs->sb.journal_start + 1 + i;
+            if(write_block(fs, data_block, data) != 0) return -2;
+            jh.csum[i] = block_checksum((const unsigned char*)data);
+            if(journal_write_hdr(fs, &jh) != 0) return -3;
+            if(slot_out) *slot_out = i;
+            return 0;
+        }
+    }
+    if(fs->sb.journal_count >= VFS1_JOURNAL_MAX) {
+        /* overflow: commit current batch and start fresh */
+        if(journal_commit(fs) != 0) return -1;
+        if(journal_begin(fs) != 0) return -1;
+        kmemset(&jh,0,sizeof(jh));
+    }
+    unsigned int slot = fs->sb.journal_count;
+    unsigned int data_block = fs->sb.journal_start + 1 + slot;
+    if(write_block(fs, data_block, data) != 0) return -2;
+    jh.target[slot] = target_bno;
+    jh.csum[slot] = block_checksum((const unsigned char*)data);
+    if(journal_write_hdr(fs, &jh) != 0) return -3;
+    fs->sb.journal_count = slot + 1;
+    if(slot_out) *slot_out = slot;
+    return 0;
+}
+
+static int journal_commit(vancfs_t *fs)
+{
+    /* replay staged blocks to targets. Use jio as data buffer (NOT io/io2,
+     * which callers may be using for in-flight metadata blocks). */
+    vfs1_journal_hdr_t jh; kmemset(&jh,0,sizeof(jh));
+    unsigned char hdr[VFS1_BSIZE];
+    if(read_block(fs, fs->sb.journal_start, hdr) != 0) return -1;
+    kmemcpy(&jh, hdr, sizeof(jh));
+    for(unsigned int i=0;i<fs->sb.journal_count && i<VFS1_JOURNAL_MAX;i++) {
+        unsigned int data_block = fs->sb.journal_start + 1 + i;
+        if(read_block(fs, data_block, fs->jio) != 0) return -2;
+        if(block_checksum(fs->jio) != jh.csum[i]) return -3;
+        if(write_block(fs, jh.target[i], fs->jio) != 0) return -4;
+    }
+    /* clear */
+    fs->sb.journal_state = 0;
+    fs->sb.journal_count = 0;
+    if(sync_sb(fs) != 0) return -5;
+    kmemset(&jh,0,sizeof(jh));
+    journal_write_hdr(fs, &jh);
+    return 0;
+}
+
+static int vancfs_replay_journal(vancfs_t *fs)
+{
+    if(fs->sb.journal_state == 0) return 0;
+    kprintf("vancfs: dirty journal (seq=%u count=%u), replaying...\n", fs->sb.journal_seq, fs->sb.journal_count);
+    int r = journal_commit(fs);
+    if(r == 0) kprintf("vancfs: journal replay OK\n");
+    else kprintf("vancfs: journal replay failed %d\n", r);
+    return r;
 }
 
 static int bitmap_get(vancfs_t *fs, unsigned int start, unsigned int bit)
@@ -111,6 +225,13 @@ static int bitmap_get(vancfs_t *fs, unsigned int start, unsigned int bit)
     return (fs->io[off/8] >> (off%8)) & 1u;
 }
 
+static int tx_write_meta(vancfs_t *fs, unsigned int bno, const void *data)
+{
+    /* stage to journal then apply to target */
+    if(journal_stage(fs, bno, data, 0) != 0) return -10;
+    return write_block(fs, bno, data);
+}
+
 static int bitmap_set(vancfs_t *fs, unsigned int start, unsigned int bit, int val)
 {
     unsigned int blk = start + bit / (VFS1_BSIZE * 8u);
@@ -118,7 +239,7 @@ static int bitmap_set(vancfs_t *fs, unsigned int start, unsigned int bit, int va
     if(read_block(fs, blk, fs->io) != 0) return -1;
     unsigned char mask = (unsigned char)(1u << (off%8));
     if(val) fs->io[off/8] |= mask; else fs->io[off/8] &= (unsigned char)~mask;
-    return write_block(fs, blk, fs->io);
+    return tx_write_meta(fs, blk, fs->io);
 }
 
 static int alloc_bit(vancfs_t *fs, unsigned int start, unsigned int nbits, unsigned int *out)
@@ -149,7 +270,7 @@ static int write_inode(vancfs_t *fs, unsigned int ino, const vfs1_inode_t *in)
     unsigned int bo = off % VFS1_BSIZE;
     if(read_block(fs, blk, fs->io) != 0) return -1;
     kmemcpy(fs->io + bo, in, sizeof(*in));
-    return write_block(fs, blk, fs->io);
+    return tx_write_meta(fs, blk, fs->io);
 }
 
 static int get_data_block(vancfs_t *fs, vfs1_inode_t *ino, unsigned int idx, unsigned int *bno, int alloc)
@@ -248,8 +369,12 @@ static int vancfs_lookup(vnode_t *dir, const char *name, vnode_t **out)
 {
     vancfs_node_t *dn = (vancfs_node_t*)dir->fs_data;
     vancfs_t *fs = dn->fs;
-    if(dn->din.type != 2) return -1;
-    unsigned int entries = dn->din.size / VFS1_DIRENT;
+    unsigned long f; spin_lock_irqsave(&fs->lock, &f);
+    vfs1_inode_t din_dir;
+    if(read_inode(fs, dn->ino, &din_dir) != 0) { spin_unlock_irqrestore(&fs->lock,f); return -1; }
+    dn->din = din_dir;
+    if(din_dir.type != 2) { spin_unlock_irqrestore(&fs->lock,f); return -1; }
+    unsigned int entries = din_dir.size / VFS1_DIRENT;
     vfs1_dirent_t de;
     for(unsigned int i=0;i<entries;i++) {
         int r = vancfs_read_at(fs, &dn->din, (size_t)i * VFS1_DIRENT, &de, sizeof(de));
@@ -257,11 +382,13 @@ static int vancfs_lookup(vnode_t *dir, const char *name, vnode_t **out)
         if(de.ino == 0) continue;
         if(kstrncmp(de.name, name, VFS1_NAME)==0 && kstrcmp(de.name, name)==0) {
             vfs1_inode_t din;
-            if(read_inode(fs, de.ino, &din) != 0) return -1;
+            if(read_inode(fs, de.ino, &din) != 0) { spin_unlock_irqrestore(&fs->lock,f); return -1; }
             *out = mk_vnode(fs, de.ino, &din, name);
+            spin_unlock_irqrestore(&fs->lock,f);
             return *out ? 0 : -1;
         }
     }
+    spin_unlock_irqrestore(&fs->lock,f);
     return -1;
 }
 
@@ -269,7 +396,11 @@ static int vancfs_readdir(vnode_t *dir, unsigned int idx, char *name_out, vfs_ty
 {
     vancfs_node_t *dn = (vancfs_node_t*)dir->fs_data;
     vancfs_t *fs = dn->fs;
-    unsigned int entries = dn->din.size / VFS1_DIRENT;
+    unsigned long f; spin_lock_irqsave(&fs->lock, &f);
+    vfs1_inode_t din_dir;
+    if(read_inode(fs, dn->ino, &din_dir) != 0) { spin_unlock_irqrestore(&fs->lock,f); return -1; }
+    dn->din = din_dir;
+    unsigned int entries = din_dir.size / VFS1_DIRENT;
     unsigned int seen = 0;
     vfs1_dirent_t de;
     for(unsigned int i=0;i<entries;i++) {
@@ -284,10 +415,12 @@ static int vancfs_readdir(vnode_t *dir, unsigned int idx, char *name_out, vfs_ty
                 *size_out = 0;
                 if(read_inode(fs, de.ino, &din)==0) *size_out = din.size;
             }
+            spin_unlock_irqrestore(&fs->lock,f);
             return 0;
         }
         seen++;
     }
+    spin_unlock_irqrestore(&fs->lock,f);
     return -1;
 }
 
@@ -295,6 +428,7 @@ static int vancfs_read(vnode_t *vn, size_t off, void *buf, size_t len)
 {
     vancfs_node_t *n = (vancfs_node_t*)vn->fs_data;
     unsigned long f; spin_lock_irqsave(&n->fs->lock, &f);
+    if(read_inode(n->fs, n->ino, &n->din) != 0) { spin_unlock_irqrestore(&n->fs->lock,f); return -1; }
     int r = vancfs_read_at(n->fs, &n->din, off, buf, len);
     spin_unlock_irqrestore(&n->fs->lock, f);
     return r;
@@ -304,8 +438,13 @@ static int vancfs_write(vnode_t *vn, size_t off, const void *buf, size_t len)
 {
     vancfs_node_t *n = (vancfs_node_t*)vn->fs_data;
     unsigned long f; spin_lock_irqsave(&n->fs->lock, &f);
+    if(read_inode(n->fs, n->ino, &n->din) != 0) { spin_unlock_irqrestore(&n->fs->lock,f); return -1; }
+    if(n->fs->sb.version >= 2) journal_begin(n->fs);
     int r = vancfs_write_at(n->fs, n->ino, &n->din, off, buf, len);
-    if(r>=0) sync_sb(n->fs);
+    if(r>=0) {
+        if(n->fs->sb.version >= 2) journal_commit(n->fs);
+        else sync_sb(n->fs);
+    }
     spin_unlock_irqrestore(&n->fs->lock, f);
     return r;
 }
@@ -314,6 +453,8 @@ static int vancfs_truncate(vnode_t *vn)
 {
     vancfs_node_t *n = (vancfs_node_t*)vn->fs_data;
     unsigned long f; spin_lock_irqsave(&n->fs->lock, &f);
+    if(read_inode(n->fs, n->ino, &n->din) != 0) { spin_unlock_irqrestore(&n->fs->lock,f); return -1; }
+    if(n->fs->sb.version >= 2) journal_begin(n->fs);
     /* Simple truncate: free direct/indirect data blocks, keep inode. */
     for(unsigned int i=0;i<VFS1_DIRECT;i++) {
         if(n->din.direct[i]) {
@@ -338,7 +479,7 @@ static int vancfs_truncate(vnode_t *vn)
     }
     n->din.size = 0;
     write_inode(n->fs, n->ino, &n->din);
-    sync_sb(n->fs);
+    if(n->fs->sb.version >= 2) journal_commit(n->fs); else sync_sb(n->fs);
     spin_unlock_irqrestore(&n->fs->lock, f);
     return 0;
 }
@@ -356,6 +497,8 @@ static int vancfs_create(vnode_t *dir, const char *name, vfs_type_t type, vnode_
     vancfs_node_t *dn = (vancfs_node_t*)dir->fs_data;
     vancfs_t *fs = dn->fs;
     unsigned long f; spin_lock_irqsave(&fs->lock, &f);
+    if(read_inode(fs, dn->ino, &dn->din) != 0) { spin_unlock_irqrestore(&fs->lock,f); return -10; }
+    if(fs->sb.version >= 2) journal_begin(fs);
     /* check exists */
     unsigned int entries = dn->din.size / VFS1_DIRENT;
     vfs1_dirent_t de;
@@ -378,7 +521,7 @@ static int vancfs_create(vnode_t *dir, const char *name, vfs_type_t type, vnode_
         write_inode(fs, dn->ino, &dn->din);
     }
     write_inode(fs, dn->ino, &dn->din);
-    sync_sb(fs);
+    if(fs->sb.version >= 2) journal_commit(fs); else sync_sb(fs);
     if(out) *out = mk_vnode(fs, ino_n, &din, name);
     spin_unlock_irqrestore(&fs->lock, f);
     return 0;
@@ -390,6 +533,8 @@ static int vancfs_unlink(vnode_t *dir, const char *name)
     vancfs_t *fs = dn->fs;
     if(kstrcmp(name, ".")==0 || kstrcmp(name, "..")==0) return -1;
     unsigned long f; spin_lock_irqsave(&fs->lock, &f);
+    if(read_inode(fs, dn->ino, &dn->din) != 0) { spin_unlock_irqrestore(&fs->lock,f); return -10; }
+    if(fs->sb.version >= 2) journal_begin(fs);
     unsigned int entries = dn->din.size / VFS1_DIRENT;
     vfs1_dirent_t de;
     for(unsigned int i=0;i<entries;i++) {
@@ -416,7 +561,7 @@ static int vancfs_unlink(vnode_t *dir, const char *name)
         write_inode(fs, victim, &din);
         bitmap_set(fs, fs->sb.inode_bitmap_start, victim, 0);
         fs->sb.free_inodes++;
-        sync_sb(fs);
+        if(fs->sb.version >= 2) journal_commit(fs); else sync_sb(fs);
         spin_unlock_irqrestore(&fs->lock,f);
         return 0;
     }
@@ -427,7 +572,13 @@ static int vancfs_unlink(vnode_t *dir, const char *name)
 static int vancfs_stat_size(vnode_t *vn, size_t *size_out)
 {
     vancfs_node_t *n = (vancfs_node_t*)vn->fs_data;
-    if(size_out) *size_out = n->din.size;
+    unsigned long f; spin_lock_irqsave(&n->fs->lock, &f);
+    if(read_inode(n->fs, n->ino, &n->din) == 0) {
+        if(size_out) *size_out = n->din.size;
+    } else {
+        if(size_out) *size_out = n->din.size;
+    }
+    spin_unlock_irqrestore(&n->fs->lock, f);
     return 0;
 }
 
@@ -456,6 +607,69 @@ static vnode_t *mk_vnode(vancfs_t *fs, unsigned int ino_n, vfs1_inode_t *din, co
     return &n->vnode;
 }
 
+static int vancfs_fsck(vancfs_t *fs)
+{
+    if(fs->sb.version >= 2) journal_begin(fs);
+    int issues = 0;
+    /* recompute free bit counts */
+    unsigned int free_inodes = 0, free_blocks = 0;
+    unsigned int data_bits = fs->sb.total_blocks - fs->sb.data_start;
+    for(unsigned int i=0;i<fs->sb.inode_count;i++) {
+        int g = bitmap_get(fs, fs->sb.inode_bitmap_start, i);
+        if(g == 0) free_inodes++;
+    }
+    for(unsigned int i=0;i<data_bits;i++) {
+        int g = bitmap_get(fs, fs->sb.data_bitmap_start, i);
+        if(g == 0) free_blocks++;
+    }
+    /* inode 0 and root should be allocated */
+    if(bitmap_get(fs, fs->sb.inode_bitmap_start, 0) != 1) { bitmap_set(fs, fs->sb.inode_bitmap_start, 0, 1); issues++; }
+    if(bitmap_get(fs, fs->sb.inode_bitmap_start, fs->sb.root_ino) != 1) { bitmap_set(fs, fs->sb.inode_bitmap_start, fs->sb.root_ino, 1); issues++; }
+
+    /* validate allocated inodes and dirents */
+    for(unsigned int ino=1; ino<fs->sb.inode_count; ino++) {
+        if(bitmap_get(fs, fs->sb.inode_bitmap_start, ino) != 1) continue;
+        vfs1_inode_t din;
+        if(read_inode(fs, ino, &din) != 0) { issues++; continue; }
+        if(din.type != 1 && din.type != 2) { /* bad inode, clear */ kmemset(&din,0,sizeof(din)); write_inode(fs, ino, &din); bitmap_set(fs, fs->sb.inode_bitmap_start, ino, 0); issues++; continue; }
+        if(din.type == 2) {
+            unsigned int entries = din.size / VFS1_DIRENT;
+            vfs1_dirent_t de;
+            for(unsigned int e=0;e<entries;e++) {
+                if(vancfs_read_at(fs, &din, (size_t)e*VFS1_DIRENT, &de, sizeof(de)) != (int)sizeof(de)) break;
+                if(de.ino == 0) continue;
+                if(de.ino >= fs->sb.inode_count || bitmap_get(fs, fs->sb.inode_bitmap_start, de.ino) != 1) {
+                    /* dangling dirent */
+                    kmemset(&de,0,sizeof(de));
+                    /* write zeroed dirent back directly */
+                    unsigned int idx = (unsigned int)(((size_t)e*VFS1_DIRENT) / VFS1_BSIZE);
+                    unsigned int bo = (unsigned int)(((size_t)e*VFS1_DIRENT) % VFS1_BSIZE);
+                    unsigned int bno=0;
+                    if(get_data_block(fs, &din, idx, &bno, 0)==0 && read_block(fs,bno,fs->io)==0) {
+                        kmemset(fs->io+bo,0,sizeof(de));
+                        tx_write_meta(fs,bno,fs->io);
+                        issues++;
+                    }
+                }
+            }
+        }
+    }
+
+    /* recompute free counts after repairs */
+    free_inodes = 0; free_blocks = 0;
+    for(unsigned int i=0;i<fs->sb.inode_count;i++) if(bitmap_get(fs, fs->sb.inode_bitmap_start, i) == 0) free_inodes++;
+    for(unsigned int i=0;i<data_bits;i++) if(bitmap_get(fs, fs->sb.data_bitmap_start, i) == 0) free_blocks++;
+    if(fs->sb.free_inodes != free_inodes) { fs->sb.free_inodes = free_inodes; issues++; }
+    if(fs->sb.free_blocks != free_blocks) { fs->sb.free_blocks = free_blocks; issues++; }
+    if(issues) {
+        if(fs->sb.version >= 2) journal_commit(fs);
+        else sync_sb(fs);
+    } else {
+        if(fs->sb.version >= 2) { fs->sb.journal_state=0; fs->sb.journal_count=0; sync_sb(fs); }
+    }
+    return issues;
+}
+
 static int vancfs_mount(vfs_mount_t *mnt, const char *devname)
 {
     block_dev_t *bd = devname ? block_find(devname) : block_first();
@@ -465,17 +679,29 @@ static int vancfs_mount(vfs_mount_t *mnt, const char *devname)
     fs->dev = bd;
     fs->io = (unsigned char*)kmalloc(VFS1_BSIZE);
     fs->io2 = (unsigned char*)kmalloc(VFS1_BSIZE);
-    if(!fs->io || !fs->io2) return -3;
+    fs->jio = (unsigned char*)kmalloc(VFS1_BSIZE);
+    if(!fs->io || !fs->io2 || !fs->jio) return -3;
     fs->lock = (spinlock_t)SPINLOCK_INIT;
     if(read_block(fs, 0, fs->io) != 0) return -4;
     kmemcpy(&fs->sb, fs->io, sizeof(fs->sb));
-    if(fs->sb.magic != VFS1_MAGIC || fs->sb.version != VFS1_VERSION || fs->sb.bsize != VFS1_BSIZE) return -5;
-    if(sb_checksum(&fs->sb) != fs->sb.checksum) return -6;
+    if(fs->sb.magic != VFS1_MAGIC || fs->sb.bsize != VFS1_BSIZE) return -5;
+    if(fs->sb.version != 1 && fs->sb.version != 2) return -5;
+    if(sb_checksum_calc(&fs->sb) != fs->sb.checksum) {
+        kprintf("vancfs: bad superblock checksum\n");
+        return -6;
+    }
+    if(fs->sb.version >= 2) {
+        if(vancfs_replay_journal(fs) != 0) kprintf("vancfs: journal replay issue (continuing)\n");
+        int fsck = vancfs_fsck(fs);
+        if(fsck != 0) kprintf("vancfs: fsck repaired/issues=%d\n", fsck);
+        else kprintf("vancfs: fsck clean\n");
+    }
     fs->mnt = mnt;
     vfs1_inode_t root_din;
     if(read_inode(fs, fs->sb.root_ino, &root_din) != 0) return -7;
     mnt->root = mk_vnode(fs, fs->sb.root_ino, &root_din, "/");
     mnt->fs_data = fs;
+    g_vancfs = fs;
     return mnt->root ? 0 : -8;
 }
 
@@ -484,7 +710,9 @@ static int vancfs_sync(vfs_mount_t *mnt)
     vancfs_t *fs = (vancfs_t*)mnt->fs_data;
     if(!fs) return -1;
     unsigned long f; spin_lock_irqsave(&fs->lock, &f);
-    int r = sync_sb(fs);
+    int r = 0;
+    if(fs->sb.journal_state == 1) r = journal_commit(fs);
+    if(r == 0) r = sync_sb(fs);
     spin_unlock_irqrestore(&fs->lock, f);
     return r;
 }
@@ -506,6 +734,73 @@ int vancfs_probe(block_dev_t *dev)
     return 0;
 }
 
+static int vancfs_fsck_on_dev(block_dev_t *bd)
+{
+    vancfs_t *fs = (vancfs_t*)kzalloc(sizeof(vancfs_t));
+    if(!fs) return -1;
+    fs->dev = bd;
+    fs->io = (unsigned char*)kmalloc(VFS1_BSIZE);
+    fs->io2 = (unsigned char*)kmalloc(VFS1_BSIZE);
+    fs->jio = (unsigned char*)kmalloc(VFS1_BSIZE);
+    if(!fs->io || !fs->io2 || !fs->jio) return -2;
+    fs->lock = (spinlock_t)SPINLOCK_INIT;
+    if(read_block(fs, 0, fs->io) != 0) return -3;
+    kmemcpy(&fs->sb, fs->io, sizeof(fs->sb));
+    if(fs->sb.magic != VFS1_MAGIC) return -4;
+    if(sb_checksum_calc(&fs->sb) != fs->sb.checksum) return -5;
+    if(fs->sb.version >= 2) vancfs_replay_journal(fs);
+    int issues = vancfs_fsck(fs);
+    kfree(fs->io); kfree(fs->io2); kfree(fs->jio); kfree(fs);
+    return issues;
+}
+
+int vancfs_fsck_cmd(void)
+{
+    block_dev_t *bd = block_first();
+    if(!bd) return -1;
+    return vancfs_fsck_on_dev(bd);
+}
+
+void cmd_fsck(void)
+{
+    int r = vancfs_fsck_cmd();
+    if(r < 0) kprintf("fsck.vancfs: error %d\n", r);
+    else if(r == 0) kprintf("fsck.vancfs: clean\n");
+    else kprintf("fsck.vancfs: repaired issues=%d\n", r);
+}
+
+int vancfs_debug_mark_dirty(void)
+{
+    block_dev_t *bd = block_first();
+    if(!bd) return -1;
+    vancfs_t *fs = (vancfs_t*)kzalloc(sizeof(vancfs_t));
+    if(!fs) return -2;
+    fs->dev = bd;
+    fs->io = (unsigned char*)kmalloc(VFS1_BSIZE);
+    fs->io2 = (unsigned char*)kmalloc(VFS1_BSIZE);
+    fs->jio = (unsigned char*)kmalloc(VFS1_BSIZE);
+    if(!fs->io || !fs->io2 || !fs->jio) return -3;
+    fs->lock = (spinlock_t)SPINLOCK_INIT;
+    if(read_block(fs, 0, fs->io) != 0) return -4;
+    kmemcpy(&fs->sb, fs->io, sizeof(fs->sb));
+    if(fs->sb.magic != VFS1_MAGIC || fs->sb.version < 2) return -5;
+    /* simulate unfinished tx: mark dirty and stage a harmless superblock rewrite in journal */
+    journal_begin(fs);
+    /* stage current root inode block as a no-op replay target */
+    unsigned int ino_blk = fs->sb.inode_table_start;
+    if(read_block(fs, ino_blk, fs->io) == 0) journal_stage(fs, ino_blk, fs->io, 0);
+    /* leave dirty on purpose (no commit) */
+    sync_sb(fs);
+    kfree(fs->io); kfree(fs->io2); kfree(fs->jio); kfree(fs);
+    return 0;
+}
+
+void cmd_vancfs_debug_dirty(void)
+{
+    int r = vancfs_debug_mark_dirty();
+    kprintf(r==0?"vancfs.debug: marked journal dirty (no commit)\n":"vancfs.debug: failed %d\n", r);
+}
+
 int vancfs_format(block_dev_t *dev)
 {
     if(!dev) return -1;
@@ -514,7 +809,9 @@ int vancfs_format(block_dev_t *dev)
     unsigned int ibm_blocks = 1;
     unsigned int dbm_blocks = 1;
     unsigned int itbl_blocks = (inode_count * VFS1_INOSZ + VFS1_BSIZE - 1) / VFS1_BSIZE;
-    unsigned int data_start = 1 + ibm_blocks + dbm_blocks + itbl_blocks;
+    unsigned int journal_start = 1 + ibm_blocks + dbm_blocks + itbl_blocks;
+    unsigned int journal_blocks = 1 + VFS1_JOURNAL_MAX; /* header + slots */
+    unsigned int data_start = journal_start + journal_blocks;
     if(data_start >= total) return -2;
     unsigned char *blk = (unsigned char*)kmalloc(VFS1_BSIZE);
     if(!blk) return -3;
@@ -527,28 +824,34 @@ int vancfs_format(block_dev_t *dev)
     sb.magic=VFS1_MAGIC; sb.version=VFS1_VERSION; sb.bsize=VFS1_BSIZE;
     sb.total_blocks=total; sb.inode_count=inode_count;
     sb.inode_bitmap_start=1; sb.inode_bitmap_blocks=ibm_blocks;
-    sb.data_bitmap_start=2; sb.data_bitmap_blocks=dbm_blocks;
-    sb.inode_table_start=3; sb.inode_table_blocks=itbl_blocks;
+    sb.data_bitmap_start=1+ibm_blocks; sb.data_bitmap_blocks=dbm_blocks;
+    sb.inode_table_start=1+ibm_blocks+dbm_blocks; sb.inode_table_blocks=itbl_blocks;
     sb.data_start=data_start;
     sb.free_inodes=inode_count-2; /* 0 reserved, 1 root */
-    sb.free_blocks=total-data_start;
+    sb.free_blocks=total-data_start-1; /* root data block allocated */
     sb.root_ino=1;
-    sb.checksum = sb_checksum(&sb);
+    sb.journal_start = journal_start;
+    sb.journal_blocks = journal_blocks;
+    sb.journal_seq = 0;
+    sb.journal_state = 0;
+    sb.journal_count = 0;
+    sb.checksum = sb_checksum_calc(&sb);
     kmemset(blk,0,VFS1_BSIZE); kmemcpy(blk,&sb,sizeof(sb));
     block_write(dev, 0, 2, blk);
 
     /* inode bitmap: mark 0 and 1 */
     kmemset(blk,0,VFS1_BSIZE); blk[0] = 0x03;
-    block_write(dev, 2, 2, blk);
+    block_write(dev, (unsigned long)sb.inode_bitmap_start*2, 2, blk);
     /* data bitmap clear */
-    kmemset(blk,0,VFS1_BSIZE); block_write(dev, 4, 2, blk);
+    kmemset(blk,0,VFS1_BSIZE); block_write(dev, (unsigned long)sb.data_bitmap_start*2, 2, blk);
+    /* journal header clear */
+    kmemset(blk,0,VFS1_BSIZE); block_write(dev, (unsigned long)sb.journal_start*2, 2, blk);
 
     /* root inode */
     vfs1_inode_t root; kmemset(&root,0,sizeof(root)); root.type=2; root.links=2;
     /* allocate first data block for root */
     unsigned int root_db = data_start;
     root.direct[0] = root_db;
-    sb.free_blocks--;
     /* write inode table block */
     kmemset(blk,0,VFS1_BSIZE);
     kmemcpy(blk + VFS1_INOSZ * 1, &root, sizeof(root));
@@ -565,7 +868,7 @@ int vancfs_format(block_dev_t *dev)
     root.size = 2*VFS1_DIRENT;
     kmemset(blk,0,VFS1_BSIZE); kmemcpy(blk + VFS1_INOSZ * 1, &root, sizeof(root));
     block_write(dev, (unsigned long)sb.inode_table_start*2, 2, blk);
-    sb.checksum = sb_checksum(&sb);
+    sb.checksum = sb_checksum_calc(&sb);
     kmemset(blk,0,VFS1_BSIZE); kmemcpy(blk,&sb,sizeof(sb));
     block_write(dev, 0, 2, blk);
 

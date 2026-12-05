@@ -3,6 +3,8 @@
 #include "vfs.h"
 #include "block.h"
 #include "vancfs.h"
+#include "sched.h"
+#include "timer.h"
 
 void cmd_mmio(void);
 void cmd_irq(void);
@@ -67,6 +69,7 @@ void cmd_fbclear(void);
 void cmd_fbtext(const char *args);
 void gui_run(void);
 void cmd_mounts(void);
+void cmd_vancfs_stress(int n);
 
 static void cmd_help(void)
 {
@@ -92,8 +95,9 @@ static void cmd_help(void)
     kprintf("  pwd          - print working directory\n");
     kprintf("  stat <path>  - file info\n");
     kprintf("  mount        - list VFS mounts\n");
-    kprintf("  mkfs.vancfs  - format first block device as VancFS\n");
-    kprintf("  vancfs.mount - mount VancFS on /mnt\n");
+    kprintf("  mkfs.vancfs  - format first block device as VancFS v2\n");
+    kprintf("  vancfs.mount - mount VancFS on /mnt (replay+fsck)\n");
+    kprintf("  fsck.vancfs  - replay journal + fsck check/repair\n");
     kprintf("  fssave       - snapshot VFS to virtio-blk sector 1 (legacy)\n");
     kprintf("  fsload       - restore VFS snapshot from virtio-blk (legacy)\n");
     kprintf("  ps           - task list (preemptive scheduler)\n");
@@ -181,6 +185,64 @@ static void cmd_ticks(void)
     kprintf("cntpct: %lu (%lx)\n", p, p);
 }
 
+static volatile int vfs_stress_done;
+static volatile int vfs_stress_fail;
+static volatile int vfs_stress_ops;
+
+static void vfs_stress_worker(void *arg)
+{
+    unsigned long id = (unsigned long)arg;
+    char path[64];
+    char msg[16];
+    const char *base = "/mnt/_s";
+    char idc = (char)('0' + (id % 10));
+    int p=0; for(int i=0;base[i];i++) path[p++]=base[i]; path[p++]=idc; path[p]=0;
+    for(int iter=0; iter<8; iter++) {
+        file_t f;
+        if(vfs_open(path, VFS_O_WRITE|VFS_O_CREAT|VFS_O_TRUNC, &f)==0) {
+            msg[0]='o'; msg[1]='k'; msg[2]=idc; msg[3]=(char)('0'+iter); msg[4]=0;
+            if(vfs_write(&f, msg, 4) != 4) __sync_fetch_and_add(&vfs_stress_fail,1);
+            vfs_close(&f);
+            __sync_fetch_and_add(&vfs_stress_ops,1);
+        } else __sync_fetch_and_add(&vfs_stress_fail,1);
+        if(vfs_open(path, VFS_O_READ, &f)==0) {
+            char buf[16]; int r=vfs_read(&f, buf, sizeof(buf));
+            if(r <= 0) __sync_fetch_and_add(&vfs_stress_fail,1);
+            vfs_close(&f);
+            __sync_fetch_and_add(&vfs_stress_ops,1);
+        } else __sync_fetch_and_add(&vfs_stress_fail,1);
+        sched_yield();
+    }
+    vfs_unlink(path);
+    __sync_fetch_and_add(&vfs_stress_done, 1);
+}
+
+void cmd_vancfs_stress(int n)
+{
+    if(n < 1) n = 1;
+    if(n > 4) n = 4;
+    vfs_type_t t; size_t sz;
+    if(vfs_stat("/mnt", &t, &sz) != 0 || t != VFS_DIR) { kprintf("vancfs.stress: /mnt not mounted\n"); return; }
+    vfs_stress_done = 0; vfs_stress_fail = 0; vfs_stress_ops = 0;
+    kprintf("vancfs.stress: spawning %d workers...\n", n);
+    for(int i=0;i<n;i++) {
+        char name[16]; name[0]='f'; name[1]='s'; name[2]=(char)('0'+i); name[3]=0;
+        sched_spawn_kernel(name, vfs_stress_worker, (void*)(unsigned long)i);
+    }
+    /* wait: yield to let workers run */
+    unsigned long start = timer_ticks();
+    while(vfs_stress_done < n) {
+        sched_yield();
+        for(volatile int z=0; z<50000; z++) {}
+        if((timer_ticks() - start) > 2000) break; /* ~20s */
+    }
+    kprintf("vancfs.stress: done=%d/%d ops=%d fail=%d\n", vfs_stress_done, n, vfs_stress_ops, vfs_stress_fail);
+    extern int vancfs_fsck_cmd(void);
+    int fr = vancfs_fsck_cmd();
+    kprintf("vancfs.stress: fsck=%s (%d)\n", fr==0?"CLEAN":(fr>0?"REPAIRED":"ERROR"), fr);
+    kprintf(vfs_stress_fail==0 && vfs_stress_done==n && fr==0 ? "vancfs.stress: PASS\n" : "vancfs.stress: FAIL\n");
+}
+
 static void run_cmd(char *line)
 {
     while(*line==' ') line++;
@@ -213,7 +275,8 @@ static void run_cmd(char *line)
         block_dev_t *bd = block_first();
         if(!bd){ kprintf("mkfs.vancfs: no block device\n"); return; }
         int r = vancfs_format(bd);
-        kprintf(r==0?"mkfs.vancfs: formatted %s\n":"mkfs.vancfs: failed %d\n", r==0?bd->name:r);
+        if(r==0) kprintf("mkfs.vancfs: formatted %s\n", bd->name);
+        else kprintf("mkfs.vancfs: failed %d\n", r);
         return;
     }
     if(kstrcmp(line,"vancfs.mount")==0) {
@@ -226,6 +289,10 @@ static void run_cmd(char *line)
         kprintf(r==0?"vancfs: mounted /mnt\n":"vancfs: mount failed %d\n", r);
         return;
     }
+    if(kstrcmp(line,"fsck.vancfs")==0 || kstrcmp(line,"fsck")==0) { cmd_fsck(); return; }
+    if(kstrcmp(line,"vancfs.debug_dirty")==0) { cmd_vancfs_debug_dirty(); return; }
+    if(kstrcmp(line,"vancfs.stress")==0) { cmd_vancfs_stress(1); return; }
+    if(kstarts(line,"vancfs.stress ")) { int n=1; const char *a=line+14; while(*a==' ')a++; while(*a>='0'&&*a<='9'){ n=n*10+(*a-'0'); a++; } cmd_vancfs_stress(n); return; }
     if(kstrcmp(line,"fssave")==0) { cmd_fssave(); return; }
     if(kstrcmp(line,"fsload")==0) { cmd_fsload(); return; }
     if(kstrcmp(line,"ps")==0) { cmd_ps(); return; }
