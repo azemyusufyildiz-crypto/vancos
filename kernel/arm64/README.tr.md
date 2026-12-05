@@ -12,6 +12,7 @@ ELF64, giriş `0x40080000`.
 - **Timer IRQ/preemption (deneysel)**: `enable_irqs()` açık; CNTP PPI30 GIC’te etkin. Handler akışı `tval reload -> gic_eoi -> sched_tick/schedule`. Shell polling tick kaldırıldı. QEMU smoke’ta `spawn/sleep/spawnuser/execelf` çalışıyor; kapsamlı stress/uzun koşu ve gerçek ARM donanım doğrulaması yok.
 - **ELF64 loader (deneysel, minimal)**: RAMFS’ten statik `ET_EXEC` AArch64 segmentlerini yükleyen `execelf` var; user stack ayrı RW+NX sayfa olarak map ediliyor. `fork/wait/spawn/exec` çalışıyor; `fork` tüm sayfaları kopyalar (COW yok), `exec` sabit VA’da imajı yerinde değiştirir. argv/env, relokasyon ve dinamik linker yok. Per-process TTBR0/ASID izolasyonu ve SMP TLB shootdown var; scheduler tüm online CPU’larda ortak kilitli task tablosundan çalışıyor (CPU başına current task + idle task).
 - **Stage 01/02 sertleştirme (deneysel, smoke-tested)**: PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; 16-bit generation/slot şemalı TTBR0/ASID ile per-process user address space (generation rollover ve canlı AS varken wrap reddi test edildi); SMP ASID teardown için SGI TLB shootdown (4 CPU’da 3 ack); EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması ve `-errno` dönüşleri; 1MB user penceresinde anonymous `mmap/munmap/brk`, rollback/geri kazanım testleriyle; statik `ET_EXEC` üzerinde gerçek `fork/wait/spawn/exec` (fork tam sayfa kopyası/COW yok, exec sabit VA’da yerinde, argv/env yok); ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri ve başarısız yüklemenin sayfa/ASID rollback’i. Eksik: COW/demand paging, argv/env, guard page, tam resource ownership, per-CPU runqueue/load balancing.
+- **VancFS v3 (deneysel)**: virtio-blk üzerinde `/mnt`’e mount edilen özel kalıcı dosya sistemi; 1 KB blok, birincil+yedek superblock, inode/data bitmap’leri, inode tablosu, direct+single-indirect bloklar, metadata redo journal ve mount’ta journal replay + fsck. ext2/FAT değil; izin/uid-gid, symlink, rename, hardlink ve write-barrier/FUA crash garantisi yok.
 - **Gerçek ARM donanım testi yok**.
 - **Öğrenme/deneysel iskelet**; üretim OS değil. Virtio IRQ/timeout ve RAMFS snapshot sağlamlaştırması tamamlanmadı. SMP scheduling QEMU `-smp 4` smoke’ta çalışıyor; load balancing yok ve stress kapsamı sınırlı.
 
@@ -65,10 +66,21 @@ Bu cihazda doğrulama (`qemu-system-aarch64 11.1.3`, `virt/cortex-a57`, 256 MB):
 | `./test.sh` (1 CPU) | PASS |
 | `../../tests/kernel/run-smoke.sh` (1 CPU) | PASS |
 | `../../tests/kernel/run-smp.sh` (`-smp 4`) | PASS, 5 ardışık çalışmanın 5’i |
+| `../../tests/kernel/run-vancfs.sh` | PASS (2 boot kalıcılık) |
+| `../../tests/kernel/run-vancfs-smp.sh` (`-smp 4`) | PASS (9 boot: stress, journal replay, fsck onarımı, yedek superblock) |
 
 `run-smp.sh`; CPU1-3 online, 3 ack’lı `tlbshoot`, `asidtest`, birden fazla CPU’da demo task (`[k* cpu*]`), status 42 ile `forkwait`, `spawntest`, `exectest` ve beklenmeyen exception/halt olmamasını doğrular.
 
 Kanıtlanmadı: gerçek ARM donanımı, uzun koşu/stress, per-CPU runqueue/work stealing/IPI preemption/load balancing, secondary CPU hata kurtarma.
+
+## VancFS v3 (deneysel)
+
+- **Yerleşim**: blok 0 superblock, blok 1 yedek superblock, inode bitmap, data bitmap, inode tablosu, journal (header + 32 slot), ardından veri. 1 KB blok, 128-byte inode, 64-byte dirent, direct + single-indirect adresleme.
+- **Journal (metadata redo log)**: `journal_begin` journal’ı dirty işaretler ve sequence artırır; `journal_stage` önce slot verisini, sonra header’ı (magic/seq/slot magic/hedef/checksum) yazar; `journal_commit` her slot checksum’ını doğrulayıp hedefine replay eder ve journal’ı temizler. Mount, fsck’ten önce dirty journal’ı replay eder. Journal dolunca mevcut batch commit edilip yeni batch başlar.
+- **fsck**: inode tablosu ve bitmap’leri belleğe alır; inode tipi ve blok pointer’larını (sınır + çift blok tespiti), dirent’leri (dangling/çift/boş isim) doğrular; `.`/`..` eksiklerini onarır; root’tan erişilebilirliği hesaplar; erişilemeyen inode’ları (önce dizinler, sonra dosyalar) `/lost+found`’a bağlar; bitmap, link sayıları ve free sayaçlarını yeniden kurar; metadata’yı journal üzerinden geri yazar. Birincil superblock checksum’ı bozuksa mount yedek superblock’a düşer.
+- **Komutlar**: `mkfs.vancfs`, `vancfs.mount`, `fsck.vancfs`/`fsck`, `vancfs.stress N` (eşzamanlı kernel VFS worker’ları), `vancfs.debug_dirty`, `vancfs.debug_corrupt`, `vancfs.debug_badsb`.
+- **Doğrulama**: `tests/kernel/run-vancfs.sh` (2 boot kalıcılık) ve `tests/kernel/run-vancfs-smp.sh` (9 boot, `-smp 4`) PASS: 4 CPU VFS/VancFS stress, dirty-journal replay, bozulma enjeksiyonu (dangling dirent + orphan inode), fsck onarımı + `/lost+found`, ikinci fsck’in temiz kalması, birincil superblock kaybı + yedekten kurtarma.
+- **Sınırlar**: tüm VancFS işlemleri tek IRQ-save spinlock’ta serileşir; write barrier/FUA, `fsync`, rename, hardlink, symlink, izinler ve dizin indeksleme yok; journal küçük (32 slot) ve fsck deneysel, üretim checker’ı değil.
 
 ## Bilinen boşluklar
 
@@ -79,6 +91,7 @@ Kanıtlanmadı: gerçek ARM donanımı, uzun koşu/stress, per-CPU runqueue/work
 - Secondary CPU’lar online ve task çalıştırıyor; ancak per-CPU runqueue, work stealing, IPI tabanlı preemption veya load balancing yok. Çöken/asan secondary CPU kurtarılmıyor.
 - MMU kaba (1 GB kernel block, 2 MB user L3); demand paging/COW yok.
 - Virtio sürücüleri used-ring poll ediyor; device IRQ, GPU 3D/cursor, PCI virtio, block partition yok.
+- VancFS deneysel: write barrier/FUA olmayan metadata redo journal, tek global writer kilidi, küçük journal ve ev yapımı fsck. İzin/uid-gid, symlink, rename, hardlink ve dizin indeksleme yok. `fssave/fsload` legacy ham snapshot olarak kalıyor.
 - `fssave/fsload` ham sabit snapshot; magic/version/checksum yok.
 - TCP/IP, USB, audio yok. GUI/VancDisplay event routing ve policy minimal.
 

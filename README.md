@@ -213,6 +213,7 @@ tree. It is **not** a full ARM64 kernel boot.
 - PPI30 timer IRQ preemption is enabled experimentally in QEMU smoke; no stress/long-run or real ARM hardware validation.
 - Minimal ELF64 loader (`execelf`) prints `ELF OK` in QEMU smoke; `SYS_EXEC` replaces a static `ET_EXEC` image in place. There is no argv/env, relocation, or dynamic linker.
 - **Stage 01/02 hardening (experimental, smoke-tested):** PMM stats + invalid/double-free checks; MMU user map/unmap/address validation and W^X rejection; per-process user address spaces with a 16-bit generation/slot TTBR0/ASID scheme (generation rollover and wrap refusal while ASes are live are smoke-tested); SGI TLB shootdown for SMP ASID teardown (3 acks on 4 CPUs); EL0 sync faults terminate the offending task instead of halting the kernel; syscall ABI validation with `-errno` returns; anonymous `mmap/munmap/brk` inside a 1MB user window with rollback and reclaim tests; real `fork/wait/spawn/exec` for static `ET_EXEC` (fork copies every page, no COW; exec replaces the image in place at fixed VA; no argv/env); ELF64 loader checks magic/class/machine/phdr/bounds/alignment/overlap and rolled-back failed loads are smoke-tested; SMP runtime scheduling on all online CPUs from a shared locked task table (per-CPU current + idle task) with `tests/kernel/run-smp.sh` under `-smp 4`. Missing: COW/demand paging, argv/env, per-CPU runqueue/load balancing, guard pages, full resource ownership.
+- **VancFS v3 (experimental persistent FS):** custom virtio-blk filesystem mounted at `/mnt` with primary+backup superblock, inode/data bitmaps, inode table, direct+single-indirect blocks, a metadata redo journal, and mount-time journal replay + fsck (dangling dirents, orphan reconnection to `/lost+found`, bitmap/link-count rebuild). `tests/kernel/run-vancfs-smp.sh` covers 4-CPU stress, dirty-journal replay, corruption repair and backup-superblock recovery. Not ext2/FAT; no permissions, symlinks, rename, hardlinks, write barriers or production crash guarantee.
 - Not a production OS; virtio/RAMFS/VancDisplay paths are best-effort/experimental.
 
 ### SMP runtime scheduler (details and validation)
@@ -234,7 +235,7 @@ Validation in this environment (`qemu-system-aarch64 11.1.3`, `virt/cortex-a57`,
 
 `run-smp.sh` checks CPU1-3 online, `tlbshoot` with 3 acks, `asidtest`, cross-CPU demo tasks (`[k* cpu*]`), `forkwait` status 42, `spawntest`, `exectest`, and the absence of unexpected exceptions/halts.
 
-Limits: no per-CPU runqueue, work stealing, IPI-based preemption or load balancing; no secondary-CPU failure recovery; QEMU-only smoke with no real hardware or long-run stress. COW/demand paging, argv/env, persistent VFS, full IRQ-driven Virtio and VancDisplay IPC/client isolation are still open.
+Limits: no per-CPU runqueue, work stealing, IPI-based preemption or load balancing; no secondary-CPU failure recovery; QEMU-only smoke with no real hardware or long-run stress. COW/demand paging, argv/env, full IRQ-driven Virtio and VancDisplay IPC/client isolation are still open. VancFS is experimental: no write barriers/FUA, permissions, symlinks, rename, hardlinks or directory indexing.
 
 Details: [`kernel/arm64/README.md`](kernel/arm64/README.md)
 
@@ -271,6 +272,8 @@ Details: [`kernel/arm64/README.md`](kernel/arm64/README.md)
 | `./tests/kernel/run-smoke.sh` | Stage 01/02 single-CPU smoke (SKIP if QEMU absent) | `qemu-system-aarch64` |
 | `./tests/kernel/run-smp.sh` | ARM64 SMP smoke (`-smp 4`) | `qemu-system-aarch64` |
 | `./tests/kernel/run-vfs.sh` | ARM64 VFS/procfs smoke | `qemu-system-aarch64` |
+| `./tests/kernel/run-vancfs.sh` | VancFS 2-boot persistence smoke | `qemu-system-aarch64` |
+| `./tests/kernel/run-vancfs-smp.sh` | VancFS journal/fsck + heavy SMP smoke (`-smp 4`) | `qemu-system-aarch64` |
 
 ### Validation Interpretation
 

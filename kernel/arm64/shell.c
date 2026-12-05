@@ -192,28 +192,37 @@ static volatile int vfs_stress_ops;
 static void vfs_stress_worker(void *arg)
 {
     unsigned long id = (unsigned long)arg;
+    char dir[48];
     char path[64];
-    char msg[16];
-    const char *base = "/mnt/_s";
+    char msg[8];
     char idc = (char)('0' + (id % 10));
-    int p=0; for(int i=0;base[i];i++) path[p++]=base[i]; path[p++]=idc; path[p]=0;
-    for(int iter=0; iter<8; iter++) {
+    /* per-worker directory: /mnt/_d<id> */
+    const char *dpre = "/mnt/_d";
+    int dp=0; for(int i=0;dpre[i];i++) dir[dp++]=dpre[i];
+    dir[dp++]=idc; dir[dp]=0;
+    vfs_mkdir(dir);
+    for(int iter=0; iter<12; iter++) {
         file_t f;
+        int p=0; for(int i=0;dir[i];i++) path[p++]=dir[i];
+        path[p++]='/'; path[p++]='f';
+        path[p++]=(char)('0'+(iter%10)); path[p]=0;
+        msg[0]='o'; msg[1]='k'; msg[2]=idc; msg[3]=(char)('0'+(iter%10)); msg[4]=0;
         if(vfs_open(path, VFS_O_WRITE|VFS_O_CREAT|VFS_O_TRUNC, &f)==0) {
-            msg[0]='o'; msg[1]='k'; msg[2]=idc; msg[3]=(char)('0'+iter); msg[4]=0;
             if(vfs_write(&f, msg, 4) != 4) __sync_fetch_and_add(&vfs_stress_fail,1);
             vfs_close(&f);
             __sync_fetch_and_add(&vfs_stress_ops,1);
         } else __sync_fetch_and_add(&vfs_stress_fail,1);
         if(vfs_open(path, VFS_O_READ, &f)==0) {
-            char buf[16]; int r=vfs_read(&f, buf, sizeof(buf));
-            if(r <= 0) __sync_fetch_and_add(&vfs_stress_fail,1);
+            char buf[8]; int r=vfs_read(&f, buf, sizeof(buf));
+            if(r != 4 || buf[0]!='o' || buf[1]!='k' || buf[2]!=idc || buf[3]!=(char)('0'+(iter%10)))
+                __sync_fetch_and_add(&vfs_stress_fail,1);
             vfs_close(&f);
             __sync_fetch_and_add(&vfs_stress_ops,1);
         } else __sync_fetch_and_add(&vfs_stress_fail,1);
+        vfs_unlink(path);
         sched_yield();
     }
-    vfs_unlink(path);
+    vfs_unlink(dir);
     __sync_fetch_and_add(&vfs_stress_done, 1);
 }
 
@@ -291,6 +300,8 @@ static void run_cmd(char *line)
     }
     if(kstrcmp(line,"fsck.vancfs")==0 || kstrcmp(line,"fsck")==0) { cmd_fsck(); return; }
     if(kstrcmp(line,"vancfs.debug_dirty")==0) { cmd_vancfs_debug_dirty(); return; }
+    if(kstrcmp(line,"vancfs.debug_corrupt")==0) { cmd_vancfs_debug_corrupt(); return; }
+    if(kstrcmp(line,"vancfs.debug_badsb")==0) { cmd_vancfs_debug_badsb(); return; }
     if(kstrcmp(line,"vancfs.stress")==0) { cmd_vancfs_stress(1); return; }
     if(kstarts(line,"vancfs.stress ")) { int n=1; const char *a=line+14; while(*a==' ')a++; while(*a>='0'&&*a<='9'){ n=n*10+(*a-'0'); a++; } cmd_vancfs_stress(n); return; }
     if(kstrcmp(line,"fssave")==0) { cmd_fssave(); return; }

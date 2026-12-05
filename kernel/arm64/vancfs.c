@@ -15,13 +15,17 @@
  */
 
 #define VFS1_MAGIC 0x31465356u /* "VSF1" little-endian */
-#define VFS1_VERSION 2u
+#define VFS1_VERSION 3u
 #define VFS1_BSIZE 1024u
 #define VFS1_INOSZ 128u
 #define VFS1_DIRENT 64u
 #define VFS1_DIRECT 10u
 #define VFS1_NAME 56
 #define VFS1_JOURNAL_MAX 32u
+#define VFS1_JHDR_MAGIC 0x314A4656u /* "VFJ1" journal header */
+#define VFS1_JMAGIC 0x314D4656u     /* "VFM1" journal slot */
+#define VFS1_SB_BACKUP 1u           /* fixed backup superblock block */
+#define VFS1_MAX_FILE_BYTES ((VFS1_DIRECT + (VFS1_BSIZE/4u)) * VFS1_BSIZE)
 
 typedef struct {
     unsigned int magic;
@@ -50,6 +54,11 @@ typedef struct {
 } __attribute__((packed)) vfs1_super_t;
 
 typedef struct {
+    unsigned int magic;
+    unsigned int seq;
+    unsigned int count;
+    unsigned int state; /* 1 = dirty/committing */
+    unsigned int slot_magic[VFS1_JOURNAL_MAX];
     unsigned int target[VFS1_JOURNAL_MAX];
     unsigned int csum[VFS1_JOURNAL_MAX];
 } __attribute__((packed)) vfs1_journal_hdr_t;
@@ -60,7 +69,7 @@ typedef struct {
     unsigned int size;
     unsigned int direct[VFS1_DIRECT];
     unsigned int indirect;
-    unsigned int reserved[32 - 2 - 1 - VFS1_DIRECT - 1]; /* pad to 128 bytes */
+    unsigned int reserved[32 - 1 - 1 - VFS1_DIRECT - 1]; /* pad to 128 bytes */
 } __attribute__((packed)) vfs1_inode_t;
 
 typedef struct {
@@ -68,6 +77,9 @@ typedef struct {
     unsigned char type;
     char name[VFS1_NAME + 3]; /* padded to 64 */
 } __attribute__((packed)) vfs1_dirent_t;
+
+_Static_assert(sizeof(vfs1_inode_t) == VFS1_INOSZ, "VancFS inode must be 128 bytes");
+_Static_assert(sizeof(vfs1_dirent_t) == VFS1_DIRENT, "VancFS dirent must be 64 bytes");
 
 typedef struct vancfs {
     block_dev_t *dev;
@@ -128,7 +140,9 @@ static int sync_sb(vancfs_t *fs)
     fs->sb.checksum = sb_checksum_calc(&fs->sb);
     kmemset(fs->jio, 0, VFS1_BSIZE);
     kmemcpy(fs->jio, &fs->sb, sizeof(fs->sb));
-    return write_block(fs, 0, fs->jio);
+    if(write_block(fs, 0, fs->jio) != 0) return -1;
+    if(write_block(fs, VFS1_SB_BACKUP, fs->jio) != 0) return -1;
+    return 0;
 }
 
 static int journal_begin(vancfs_t *fs);
@@ -136,6 +150,7 @@ static int journal_commit(vancfs_t *fs);
 
 static int journal_write_hdr(vancfs_t *fs, vfs1_journal_hdr_t *jh)
 {
+    jh->magic = VFS1_JHDR_MAGIC;
     kmemset(fs->jio, 0, VFS1_BSIZE);
     kmemcpy(fs->jio, jh, sizeof(*jh));
     return write_block(fs, fs->sb.journal_start, fs->jio);
@@ -143,22 +158,32 @@ static int journal_write_hdr(vancfs_t *fs, vfs1_journal_hdr_t *jh)
 
 static int journal_begin(vancfs_t *fs)
 {
-    if(fs->sb.journal_state == 1) return 0; /* already dirty */
+    if(fs->sb.journal_state == 1) return 0;
     fs->sb.journal_state = 1;
     fs->sb.journal_seq++;
     fs->sb.journal_count = 0;
     if(sync_sb(fs) != 0) return -1;
     vfs1_journal_hdr_t jh; kmemset(&jh,0,sizeof(jh));
+    jh.magic = VFS1_JHDR_MAGIC;
+    jh.seq = fs->sb.journal_seq;
+    jh.state = 1;
     return journal_write_hdr(fs, &jh);
 }
 
 static int journal_stage(vancfs_t *fs, unsigned int target_bno, const void *data, unsigned int *slot_out)
 {
     vfs1_journal_hdr_t jh; kmemset(&jh,0,sizeof(jh));
-    if(read_block(fs, fs->sb.journal_start, fs->jio) == 0) kmemcpy(&jh, fs->jio, sizeof(jh));
-    /* dedupe: if same target already staged, update that slot */
-    for(unsigned int i=0;i<fs->sb.journal_count && i<VFS1_JOURNAL_MAX;i++) {
-        if(jh.target[i] == target_bno) {
+    if(read_block(fs, fs->sb.journal_start, fs->jio) != 0) return -2;
+    kmemcpy(&jh, fs->jio, sizeof(jh));
+    if(jh.magic != VFS1_JHDR_MAGIC || jh.seq != fs->sb.journal_seq || jh.state != 1) {
+        jh.magic = VFS1_JHDR_MAGIC;
+        jh.seq = fs->sb.journal_seq;
+        jh.state = 1;
+        jh.count = 0;
+    }
+    /* dedupe by target */
+    for(unsigned int i=0;i<jh.count && i<VFS1_JOURNAL_MAX;i++) {
+        if(jh.slot_magic[i] == VFS1_JMAGIC && jh.target[i] == target_bno) {
             unsigned int data_block = fs->sb.journal_start + 1 + i;
             if(write_block(fs, data_block, data) != 0) return -2;
             jh.csum[i] = block_checksum((const unsigned char*)data);
@@ -167,44 +192,55 @@ static int journal_stage(vancfs_t *fs, unsigned int target_bno, const void *data
             return 0;
         }
     }
-    if(fs->sb.journal_count >= VFS1_JOURNAL_MAX) {
-        /* overflow: commit current batch and start fresh */
+    if(jh.count >= VFS1_JOURNAL_MAX) {
+        /* journal full: commit current batch, then start a fresh one */
         if(journal_commit(fs) != 0) return -1;
         if(journal_begin(fs) != 0) return -1;
         kmemset(&jh,0,sizeof(jh));
+        jh.magic = VFS1_JHDR_MAGIC;
+        jh.seq = fs->sb.journal_seq;
+        jh.state = 1;
     }
-    unsigned int slot = fs->sb.journal_count;
+    unsigned int slot = jh.count;
     unsigned int data_block = fs->sb.journal_start + 1 + slot;
     if(write_block(fs, data_block, data) != 0) return -2;
+    jh.slot_magic[slot] = VFS1_JMAGIC;
     jh.target[slot] = target_bno;
     jh.csum[slot] = block_checksum((const unsigned char*)data);
+    jh.count = slot + 1;
+    fs->sb.journal_count = jh.count;
     if(journal_write_hdr(fs, &jh) != 0) return -3;
-    fs->sb.journal_count = slot + 1;
     if(slot_out) *slot_out = slot;
     return 0;
 }
 
 static int journal_commit(vancfs_t *fs)
 {
-    /* replay staged blocks to targets. Use jio as data buffer (NOT io/io2,
-     * which callers may be using for in-flight metadata blocks). */
+    /* Replay staged blocks to their targets. jio is used for journal data
+     * so caller-owned io/io2 metadata buffers stay intact. */
     vfs1_journal_hdr_t jh; kmemset(&jh,0,sizeof(jh));
-    unsigned char hdr[VFS1_BSIZE];
-    if(read_block(fs, fs->sb.journal_start, hdr) != 0) return -1;
-    kmemcpy(&jh, hdr, sizeof(jh));
-    for(unsigned int i=0;i<fs->sb.journal_count && i<VFS1_JOURNAL_MAX;i++) {
-        unsigned int data_block = fs->sb.journal_start + 1 + i;
-        if(read_block(fs, data_block, fs->jio) != 0) return -2;
-        if(block_checksum(fs->jio) != jh.csum[i]) return -3;
-        if(write_block(fs, jh.target[i], fs->jio) != 0) return -4;
+    if(read_block(fs, fs->sb.journal_start, fs->jio) != 0) return -1;
+    kmemcpy(&jh, fs->jio, sizeof(jh));
+    int rc = 0;
+    if(jh.magic == VFS1_JHDR_MAGIC && jh.state == 1) {
+        unsigned int count = jh.count;
+        if(count > VFS1_JOURNAL_MAX) count = VFS1_JOURNAL_MAX;
+        for(unsigned int i=0;i<count;i++) {
+            if(jh.slot_magic[i] != VFS1_JMAGIC) continue;
+            unsigned int data_block = fs->sb.journal_start + 1 + i;
+            if(read_block(fs, data_block, fs->jio) != 0) { rc = -2; break; }
+            if(block_checksum(fs->jio) != jh.csum[i]) { rc = -3; break; }
+            if(write_block(fs, jh.target[i], fs->jio) != 0) { rc = -4; break; }
+        }
     }
-    /* clear */
+    /* clear journal state even on partial replay failure, so mount can
+     * continue and fsck can repair whatever is inconsistent. */
     fs->sb.journal_state = 0;
     fs->sb.journal_count = 0;
     if(sync_sb(fs) != 0) return -5;
     kmemset(&jh,0,sizeof(jh));
     journal_write_hdr(fs, &jh);
-    return 0;
+    return rc;
 }
 
 static int vancfs_replay_journal(vancfs_t *fs)
@@ -308,12 +344,14 @@ static int get_data_block(vancfs_t *fs, vfs1_inode_t *ino, unsigned int idx, uns
         if(!alloc) return -2;
         unsigned int bit;
         if(alloc_bit(fs, fs->sb.data_bitmap_start, fs->sb.total_blocks - fs->sb.data_start, &bit) != 0) return -3;
-        tab[idx] = fs->sb.data_start + bit;
+        unsigned int newb = fs->sb.data_start + bit;
+        tab[idx] = newb;
         if(fs->sb.free_blocks) fs->sb.free_blocks--;
         if(write_block(fs, ino->indirect, fs->io2) != 0) return -4;
         kmemset(fs->io2, 0, VFS1_BSIZE);
-        if(write_block(fs, tab[idx], fs->io2) != 0) return -4;
-        if(read_block(fs, ino->indirect, fs->io2) != 0) return -6; /* restore io2 for caller? not needed */
+        if(write_block(fs, newb, fs->io2) != 0) return -4;
+        *bno = newb;
+        return 0;
     }
     *bno = tab[idx];
     return 0;
@@ -439,11 +477,20 @@ static int vancfs_write(vnode_t *vn, size_t off, const void *buf, size_t len)
     vancfs_node_t *n = (vancfs_node_t*)vn->fs_data;
     unsigned long f; spin_lock_irqsave(&n->fs->lock, &f);
     if(read_inode(n->fs, n->ino, &n->din) != 0) { spin_unlock_irqrestore(&n->fs->lock,f); return -1; }
-    if(n->fs->sb.version >= 2) journal_begin(n->fs);
+    int err = 0;
+    if(n->fs->sb.version >= 2) {
+        err = journal_begin(n->fs);
+        if(err != 0) { spin_unlock_irqrestore(&n->fs->lock, f); return err; }
+    }
     int r = vancfs_write_at(n->fs, n->ino, &n->din, off, buf, len);
-    if(r>=0) {
-        if(n->fs->sb.version >= 2) journal_commit(n->fs);
-        else sync_sb(n->fs);
+    if(r >= 0) {
+        if(n->fs->sb.version >= 2) {
+            int cr = journal_commit(n->fs);
+            if(cr != 0) r = cr;
+        } else {
+            int sr = sync_sb(n->fs);
+            if(sr != 0) r = sr;
+        }
     }
     spin_unlock_irqrestore(&n->fs->lock, f);
     return r;
@@ -454,12 +501,16 @@ static int vancfs_truncate(vnode_t *vn)
     vancfs_node_t *n = (vancfs_node_t*)vn->fs_data;
     unsigned long f; spin_lock_irqsave(&n->fs->lock, &f);
     if(read_inode(n->fs, n->ino, &n->din) != 0) { spin_unlock_irqrestore(&n->fs->lock,f); return -1; }
-    if(n->fs->sb.version >= 2) journal_begin(n->fs);
+    int err = 0;
+    if(n->fs->sb.version >= 2) {
+        err = journal_begin(n->fs);
+        if(err != 0) { spin_unlock_irqrestore(&n->fs->lock, f); return err; }
+    }
     /* Simple truncate: free direct/indirect data blocks, keep inode. */
     for(unsigned int i=0;i<VFS1_DIRECT;i++) {
         if(n->din.direct[i]) {
             unsigned int bit = n->din.direct[i] - n->fs->sb.data_start;
-            bitmap_set(n->fs, n->fs->sb.data_bitmap_start, bit, 0);
+            if(bitmap_set(n->fs, n->fs->sb.data_bitmap_start, bit, 0) != 0) err = -1;
             n->din.direct[i]=0; n->fs->sb.free_blocks++;
         }
     }
@@ -469,19 +520,25 @@ static int vancfs_truncate(vnode_t *vn)
             unsigned int per = VFS1_BSIZE/4;
             for(unsigned int i=0;i<per;i++) if(tab[i]) {
                 unsigned int bit = tab[i] - n->fs->sb.data_start;
-                bitmap_set(n->fs, n->fs->sb.data_bitmap_start, bit, 0);
+                if(bitmap_set(n->fs, n->fs->sb.data_bitmap_start, bit, 0) != 0) err = -1;
                 n->fs->sb.free_blocks++;
             }
         }
         unsigned int bit = n->din.indirect - n->fs->sb.data_start;
-        bitmap_set(n->fs, n->fs->sb.data_bitmap_start, bit, 0);
+        if(bitmap_set(n->fs, n->fs->sb.data_bitmap_start, bit, 0) != 0) err = -1;
         n->din.indirect=0; n->fs->sb.free_blocks++;
     }
     n->din.size = 0;
-    write_inode(n->fs, n->ino, &n->din);
-    if(n->fs->sb.version >= 2) journal_commit(n->fs); else sync_sb(n->fs);
+    if(write_inode(n->fs, n->ino, &n->din) != 0) err = -1;
+    if(n->fs->sb.version >= 2) {
+        int cr = journal_commit(n->fs);
+        if(cr != 0 && err == 0) err = cr;
+    } else {
+        int sr = sync_sb(n->fs);
+        if(sr != 0 && err == 0) err = sr;
+    }
     spin_unlock_irqrestore(&n->fs->lock, f);
-    return 0;
+    return err;
 }
 
 static int dir_add(vancfs_t *fs, unsigned int dir_ino, vfs1_inode_t *dir_din, const char *name, unsigned int ino, unsigned char type)
@@ -498,33 +555,44 @@ static int vancfs_create(vnode_t *dir, const char *name, vfs_type_t type, vnode_
     vancfs_t *fs = dn->fs;
     unsigned long f; spin_lock_irqsave(&fs->lock, &f);
     if(read_inode(fs, dn->ino, &dn->din) != 0) { spin_unlock_irqrestore(&fs->lock,f); return -10; }
-    if(fs->sb.version >= 2) journal_begin(fs);
+    int err = 0;
+    if(fs->sb.version >= 2) {
+        err = journal_begin(fs);
+        if(err != 0) { spin_unlock_irqrestore(&fs->lock, f); return err; }
+    }
     /* check exists */
     unsigned int entries = dn->din.size / VFS1_DIRENT;
     vfs1_dirent_t de;
     for(unsigned int i=0;i<entries;i++) {
         if(vancfs_read_at(fs, &dn->din, (size_t)i*VFS1_DIRENT, &de, sizeof(de)) != (int)sizeof(de)) break;
-        if(de.ino && kstrcmp(de.name,name)==0) { spin_unlock_irqrestore(&fs->lock, f); return -1; }
+        if(de.ino && kstrcmp(de.name,name)==0) { err = -1; goto commit; }
     }
     unsigned int ino_n;
-    if(alloc_bit(fs, fs->sb.inode_bitmap_start, fs->sb.inode_count, &ino_n) != 0 || ino_n == 0) { spin_unlock_irqrestore(&fs->lock, f); return -2; }
+    if(alloc_bit(fs, fs->sb.inode_bitmap_start, fs->sb.inode_count, &ino_n) != 0 || ino_n == 0) { err = -2; goto commit; }
     if(fs->sb.free_inodes) fs->sb.free_inodes--;
     vfs1_inode_t din; kmemset(&din, 0, sizeof(din));
     din.type = (type==VFS_DIR) ? 2 : 1;
     din.links = 1;
-    if(write_inode(fs, ino_n, &din) != 0) { spin_unlock_irqrestore(&fs->lock, f); return -3; }
-    if(dir_add(fs, dn->ino, &dn->din, name, ino_n, din.type) < 0) { spin_unlock_irqrestore(&fs->lock, f); return -4; }
+    if(write_inode(fs, ino_n, &din) != 0) { err = -3; goto commit; }
+    if(dir_add(fs, dn->ino, &dn->din, name, ino_n, din.type) < 0) { err = -4; goto commit; }
     if(type == VFS_DIR) {
-        dir_add(fs, ino_n, &din, ".", ino_n, 2);
-        dir_add(fs, ino_n, &din, "..", dn->ino, 2);
+        if(dir_add(fs, ino_n, &din, ".", ino_n, 2) < 0) { err = -5; goto commit; }
+        if(dir_add(fs, ino_n, &din, "..", dn->ino, 2) < 0) { err = -6; goto commit; }
         dn->din.links++;
-        write_inode(fs, dn->ino, &dn->din);
+        if(write_inode(fs, dn->ino, &dn->din) != 0) { err = -7; goto commit; }
     }
-    write_inode(fs, dn->ino, &dn->din);
-    if(fs->sb.version >= 2) journal_commit(fs); else sync_sb(fs);
+    if(write_inode(fs, dn->ino, &dn->din) != 0) { err = -8; goto commit; }
     if(out) *out = mk_vnode(fs, ino_n, &din, name);
+commit:
+    if(fs->sb.version >= 2) {
+        int cr = journal_commit(fs);
+        if(cr != 0 && err == 0) err = cr;
+    } else {
+        int sr = sync_sb(fs);
+        if(sr != 0 && err == 0) err = sr;
+    }
     spin_unlock_irqrestore(&fs->lock, f);
-    return 0;
+    return err;
 }
 
 static int vancfs_unlink(vnode_t *dir, const char *name)
@@ -534,39 +602,60 @@ static int vancfs_unlink(vnode_t *dir, const char *name)
     if(kstrcmp(name, ".")==0 || kstrcmp(name, "..")==0) return -1;
     unsigned long f; spin_lock_irqsave(&fs->lock, &f);
     if(read_inode(fs, dn->ino, &dn->din) != 0) { spin_unlock_irqrestore(&fs->lock,f); return -10; }
-    if(fs->sb.version >= 2) journal_begin(fs);
+    int err = 0;
+    if(fs->sb.version >= 2) {
+        err = journal_begin(fs);
+        if(err != 0) { spin_unlock_irqrestore(&fs->lock, f); return err; }
+    }
     unsigned int entries = dn->din.size / VFS1_DIRENT;
     vfs1_dirent_t de;
+    err = -1;
     for(unsigned int i=0;i<entries;i++) {
         size_t off = (size_t)i * VFS1_DIRENT;
         if(vancfs_read_at(fs, &dn->din, off, &de, sizeof(de)) != (int)sizeof(de)) break;
         if(de.ino == 0 || kstrcmp(de.name,name)!=0) continue;
-        vfs1_inode_t din; if(read_inode(fs, de.ino, &din)!=0) { spin_unlock_irqrestore(&fs->lock,f); return -2; }
+        vfs1_inode_t din;
+        if(read_inode(fs, de.ino, &din)!=0) { err = -2; goto commit; }
         if(din.type==2) { /* only empty dir (except . ..) */
             unsigned int e2 = din.size / VFS1_DIRENT, cnt=0; vfs1_dirent_t de2;
             for(unsigned int j=0;j<e2;j++){ if(vancfs_read_at(fs,&din,(size_t)j*VFS1_DIRENT,&de2,sizeof(de2))==(int)sizeof(de2) && de2.ino) cnt++; }
-            if(cnt > 2) { spin_unlock_irqrestore(&fs->lock,f); return -3; }
+            if(cnt > 2) { err = -3; goto commit; }
         }
         unsigned int victim = de.ino;
+        err = 0;
         /* clear dirent */
         kmemset(&de, 0, sizeof(de));
-        vancfs_write_at(fs, dn->ino, &dn->din, off, &de, sizeof(de));
+        if(vancfs_write_at(fs, dn->ino, &dn->din, off, &de, sizeof(de)) < 0) err = -4;
+        if(din.type == 2 && dn->din.links > 0) {
+            dn->din.links--;
+            if(write_inode(fs, dn->ino, &dn->din) != 0) err = -5;
+        }
         /* free data blocks */
-        for(unsigned int k=0;k<VFS1_DIRECT;k++) if(din.direct[k]) { bitmap_set(fs, fs->sb.data_bitmap_start, din.direct[k]-fs->sb.data_start, 0); fs->sb.free_blocks++; }
+        for(unsigned int k=0;k<VFS1_DIRECT;k++) if(din.direct[k]) {
+            if(bitmap_set(fs, fs->sb.data_bitmap_start, din.direct[k]-fs->sb.data_start, 0) != 0 && err == 0) err = -6;
+            fs->sb.free_blocks++;
+        }
         if(din.indirect) {
-            if(read_block(fs,din.indirect,fs->io2)==0){ unsigned int *tab=(unsigned int*)fs->io2; for(unsigned int k=0;k<VFS1_BSIZE/4;k++) if(tab[k]) { bitmap_set(fs,fs->sb.data_bitmap_start,tab[k]-fs->sb.data_start,0); fs->sb.free_blocks++; } }
-            bitmap_set(fs,fs->sb.data_bitmap_start,din.indirect-fs->sb.data_start,0); fs->sb.free_blocks++;
+            if(read_block(fs,din.indirect,fs->io2)==0){ unsigned int *tab=(unsigned int*)fs->io2; for(unsigned int k=0;k<VFS1_BSIZE/4;k++) if(tab[k]) { if(bitmap_set(fs,fs->sb.data_bitmap_start,tab[k]-fs->sb.data_start,0)!=0 && err==0) err=-6; fs->sb.free_blocks++; } }
+            if(bitmap_set(fs,fs->sb.data_bitmap_start,din.indirect-fs->sb.data_start,0)!=0 && err==0) err=-6;
+            fs->sb.free_blocks++;
         }
         kmemset(&din,0,sizeof(din));
-        write_inode(fs, victim, &din);
-        bitmap_set(fs, fs->sb.inode_bitmap_start, victim, 0);
+        if(write_inode(fs, victim, &din) != 0 && err == 0) err = -7;
+        if(bitmap_set(fs, fs->sb.inode_bitmap_start, victim, 0) != 0 && err == 0) err = -8;
         fs->sb.free_inodes++;
-        if(fs->sb.version >= 2) journal_commit(fs); else sync_sb(fs);
-        spin_unlock_irqrestore(&fs->lock,f);
-        return 0;
+        goto commit;
+    }
+commit:
+    if(fs->sb.version >= 2) {
+        int cr = journal_commit(fs);
+        if(cr != 0 && err == 0) err = cr;
+    } else {
+        int sr = sync_sb(fs);
+        if(sr != 0 && err == 0) err = sr;
     }
     spin_unlock_irqrestore(&fs->lock, f);
-    return -1;
+    return err;
 }
 
 static int vancfs_stat_size(vnode_t *vn, size_t *size_out)
@@ -607,47 +696,454 @@ static vnode_t *mk_vnode(vancfs_t *fs, unsigned int ino_n, vfs1_inode_t *din, co
     return &n->vnode;
 }
 
+/* ---------------- in-memory bitmap helpers (fsck) ---------------- */
+static int mb_test(const unsigned char *bm, unsigned int bit) { return (bm[bit/8] >> (bit%8)) & 1u; }
+static void mb_set(unsigned char *bm, unsigned int bit, int v)
+{
+    unsigned char m = (unsigned char)(1u << (bit%8));
+    if(v) bm[bit/8] |= m; else bm[bit/8] &= (unsigned char)~m;
+}
+
+static int fsck_claim_alloc(vancfs_t *fs, unsigned char *claims, unsigned int data_bits,
+                            unsigned int data_start, unsigned int *out)
+{
+    for(unsigned int b=0;b<data_bits;b++) {
+        if(!mb_test(claims,b)) {
+            mb_set(claims,b,1);
+            unsigned int bno = data_start + b;
+            kmemset(fs->jio, 0, VFS1_BSIZE);
+            if(write_block(fs, bno, fs->jio) != 0) return -1;
+            *out = bno;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+static void fsck_unclaim_inode(vancfs_t *fs, unsigned char *claims, unsigned int data_bits,
+                               unsigned int data_start, vfs1_inode_t *in)
+{
+    for(unsigned int d=0;d<VFS1_DIRECT;d++) {
+        unsigned int b = in->direct[d];
+        if(b >= data_start && (b-data_start) < data_bits) mb_set(claims, b-data_start, 0);
+        in->direct[d] = 0;
+    }
+    if(in->indirect) {
+        unsigned int ib = in->indirect;
+        if(ib >= data_start && (ib-data_start) < data_bits) {
+            unsigned char buf[VFS1_BSIZE];
+            if(read_block(fs, ib, buf) == 0) {
+                unsigned int *tab = (unsigned int*)buf;
+                for(unsigned int i=0;i<VFS1_BSIZE/4u;i++) {
+                    unsigned int b = tab[i];
+                    if(b >= data_start && (b-data_start) < data_bits) mb_set(claims, b-data_start, 0);
+                }
+            }
+            mb_set(claims, ib-data_start, 0);
+        }
+        in->indirect = 0;
+    }
+    in->size = 0;
+}
+
+/* Read/write a byte range inside an inode using local buffers (no fs->io). */
+static int fsck_read_range(vancfs_t *fs, vfs1_inode_t *in, size_t off, void *buf, size_t len)
+{
+    unsigned char blk[VFS1_BSIZE];
+    size_t done = 0;
+    while(done < len) {
+        unsigned int idx = (unsigned int)((off+done)/VFS1_BSIZE);
+        unsigned int bo = (unsigned int)((off+done)%VFS1_BSIZE);
+        unsigned int bno = 0;
+        if(get_data_block(fs, in, idx, &bno, 0) != 0) return -1;
+        if(read_block(fs, bno, blk) != 0) return -1;
+        size_t chunk = VFS1_BSIZE - bo;
+        if(chunk > len-done) chunk = len-done;
+        kmemcpy((unsigned char*)buf+done, blk+bo, chunk);
+        done += chunk;
+    }
+    return (int)done;
+}
+
+static int fsck_write_range(vancfs_t *fs, vfs1_inode_t *in, size_t off, const void *buf, size_t len)
+{
+    unsigned char blk[VFS1_BSIZE];
+    size_t done = 0;
+    while(done < len) {
+        unsigned int idx = (unsigned int)((off+done)/VFS1_BSIZE);
+        unsigned int bo = (unsigned int)((off+done)%VFS1_BSIZE);
+        unsigned int bno = 0;
+        if(get_data_block(fs, in, idx, &bno, 1) != 0) return -1;
+        if(read_block(fs, bno, blk) != 0) return -1;
+        size_t chunk = VFS1_BSIZE - bo;
+        if(chunk > len-done) chunk = len-done;
+        kmemcpy(blk+bo, (const unsigned char*)buf+done, chunk);
+        if(tx_write_meta(fs, bno, blk) != 0) return -1;
+        done += chunk;
+    }
+    return (int)done;
+}
+
+static int fsck_dir_append(vancfs_t *fs, vfs1_inode_t *dir, const char *name, unsigned int ino,
+                           unsigned char type, unsigned char *claims, unsigned int data_bits,
+                           unsigned int data_start)
+{
+    vfs1_dirent_t de; kmemset(&de,0,sizeof(de));
+    de.ino = ino; de.type = type;
+    size_t j=0; for(; name[j] && j<VFS1_NAME; j++) de.name[j]=name[j]; de.name[j]=0;
+    if(dir->size + VFS1_DIRENT > VFS1_MAX_FILE_BYTES) return -1;
+    /* ensure the block that will hold the entry exists */
+    unsigned int idx = (unsigned int)(dir->size / VFS1_BSIZE);
+    unsigned int bno = 0;
+    if(get_data_block(fs, dir, idx, &bno, 0) != 0) {
+        if(idx < VFS1_DIRECT) {
+            if(fsck_claim_alloc(fs, claims, data_bits, data_start, &bno) != 0) return -1;
+            dir->direct[idx] = bno;
+        } else {
+            unsigned int ii = idx - VFS1_DIRECT;
+            if(dir->indirect == 0) {
+                unsigned int ib = 0;
+                if(fsck_claim_alloc(fs, claims, data_bits, data_start, &ib) != 0) return -1;
+                dir->indirect = ib;
+            }
+            unsigned char tabbuf[VFS1_BSIZE];
+            if(read_block(fs, dir->indirect, tabbuf) != 0) return -1;
+            unsigned int *tab = (unsigned int*)tabbuf;
+            if(tab[ii] == 0) {
+                unsigned int nb = 0;
+                if(fsck_claim_alloc(fs, claims, data_bits, data_start, &nb) != 0) return -1;
+                tab[ii] = nb;
+                if(tx_write_meta(fs, dir->indirect, tabbuf) != 0) return -1;
+            }
+            bno = tab[ii];
+        }
+    }
+    if(fsck_write_range(fs, dir, dir->size, &de, sizeof(de)) != (int)sizeof(de)) return -1;
+    dir->size += VFS1_DIRENT;
+    return 0;
+}
+
+static int fsck_has_entry(vancfs_t *fs, vfs1_inode_t *dir, const char *name, unsigned int *ino_out)
+{
+    unsigned int entries = dir->size / VFS1_DIRENT;
+    vfs1_dirent_t de;
+    for(unsigned int e=0;e<entries;e++) {
+        if(fsck_read_range(fs, dir, (size_t)e*VFS1_DIRENT, &de, sizeof(de)) != (int)sizeof(de)) break;
+        if(de.ino && kstrcmp(de.name, name)==0) { if(ino_out) *ino_out = de.ino; return 1; }
+    }
+    return 0;
+}
+
 static int vancfs_fsck(vancfs_t *fs)
 {
-    if(fs->sb.version >= 2) journal_begin(fs);
     int issues = 0;
-    /* recompute free bit counts */
-    unsigned int free_inodes = 0, free_blocks = 0;
-    unsigned int data_bits = fs->sb.total_blocks - fs->sb.data_start;
-    for(unsigned int i=0;i<fs->sb.inode_count;i++) {
-        int g = bitmap_get(fs, fs->sb.inode_bitmap_start, i);
-        if(g == 0) free_inodes++;
-    }
-    for(unsigned int i=0;i<data_bits;i++) {
-        int g = bitmap_get(fs, fs->sb.data_bitmap_start, i);
-        if(g == 0) free_blocks++;
-    }
-    /* inode 0 and root should be allocated */
-    if(bitmap_get(fs, fs->sb.inode_bitmap_start, 0) != 1) { bitmap_set(fs, fs->sb.inode_bitmap_start, 0, 1); issues++; }
-    if(bitmap_get(fs, fs->sb.inode_bitmap_start, fs->sb.root_ino) != 1) { bitmap_set(fs, fs->sb.inode_bitmap_start, fs->sb.root_ino, 1); issues++; }
+    unsigned int total = fs->sb.total_blocks;
+    unsigned int data_start = fs->sb.data_start;
+    if(data_start >= total || fs->sb.inode_count == 0) return 1;
+    unsigned int data_bits = total - data_start;
+    unsigned int ibm_blocks = fs->sb.inode_bitmap_blocks ? fs->sb.inode_bitmap_blocks : 1;
+    unsigned int dbm_blocks = fs->sb.data_bitmap_blocks ? fs->sb.data_bitmap_blocks : 1;
+    unsigned int itbl_blocks = fs->sb.inode_table_blocks;
+    unsigned int ibm_bytes = ibm_blocks * VFS1_BSIZE;
+    unsigned int dbm_bytes = dbm_blocks * VFS1_BSIZE;
+    unsigned int itbl_bytes = itbl_blocks * VFS1_BSIZE;
 
-    /* validate allocated inodes and dirents */
+    unsigned char *ibm = (unsigned char*)kzalloc(ibm_bytes);
+    unsigned char *dbm = (unsigned char*)kzalloc(dbm_bytes);
+    unsigned char *claims = (unsigned char*)kzalloc((data_bits + 7u)/8u + 1u);
+    vfs1_inode_t *itbl = (vfs1_inode_t*)kzalloc(itbl_bytes);
+    unsigned int *refs = (unsigned int*)kzalloc(sizeof(unsigned int) * fs->sb.inode_count);
+    unsigned char *reachable = (unsigned char*)kzalloc(fs->sb.inode_count);
+    if(!ibm || !dbm || !claims || !itbl || !refs || !reachable) {
+        if(ibm) kfree(ibm); if(dbm) kfree(dbm); if(claims) kfree(claims);
+        if(itbl) kfree(itbl); if(refs) kfree(refs); if(reachable) kfree(reachable);
+        return 1;
+    }
+    for(unsigned int i=0;i<ibm_blocks;i++) read_block(fs, fs->sb.inode_bitmap_start + i, ibm + i*VFS1_BSIZE);
+    for(unsigned int i=0;i<dbm_blocks;i++) read_block(fs, fs->sb.data_bitmap_start + i, dbm + i*VFS1_BSIZE);
+    for(unsigned int i=0;i<itbl_blocks;i++) read_block(fs, fs->sb.inode_table_start + i, (unsigned char*)itbl + i*VFS1_BSIZE);
+
+    if(fs->sb.version >= 2) {
+        int jr = journal_begin(fs);
+        if(jr != 0) {
+            kfree(ibm); kfree(dbm); kfree(claims); kfree(itbl); kfree(refs); kfree(reachable);
+            return -1;
+        }
+    }
+
+    /* Pass 1: validate inodes and claim data blocks. */
     for(unsigned int ino=1; ino<fs->sb.inode_count; ino++) {
-        if(bitmap_get(fs, fs->sb.inode_bitmap_start, ino) != 1) continue;
-        vfs1_inode_t din;
-        if(read_inode(fs, ino, &din) != 0) { issues++; continue; }
-        if(din.type != 1 && din.type != 2) { /* bad inode, clear */ kmemset(&din,0,sizeof(din)); write_inode(fs, ino, &din); bitmap_set(fs, fs->sb.inode_bitmap_start, ino, 0); issues++; continue; }
-        if(din.type == 2) {
-            unsigned int entries = din.size / VFS1_DIRENT;
+        vfs1_inode_t *in = &itbl[ino];
+        int allocated = mb_test(ibm, ino);
+        if(!allocated) {
+            if(in->type == 1 || in->type == 2) { /* bitmap lost an inode: keep data, mark used */
+                mb_set(ibm, ino, 1); allocated = 1; issues++;
+            } else continue;
+        }
+        if(in->type != 1 && in->type != 2) {
+            kmemset(in, 0, sizeof(*in));
+            mb_set(ibm, ino, 0);
+            issues++;
+            continue;
+        }
+        if(in->size > VFS1_MAX_FILE_BYTES) { in->size = VFS1_MAX_FILE_BYTES; issues++; }
+        for(unsigned int d=0; d<VFS1_DIRECT; d++) {
+            unsigned int b = in->direct[d];
+            if(!b) continue;
+            if(b < data_start || b >= total) { in->direct[d]=0; issues++; continue; }
+            unsigned int bit = b - data_start;
+            if(mb_test(claims, bit)) { in->direct[d]=0; issues++; }
+            else mb_set(claims, bit, 1);
+        }
+        if(in->indirect) {
+            unsigned int ib = in->indirect;
+            if(ib < data_start || ib >= total) { in->indirect=0; issues++; }
+            else {
+                unsigned int bit = ib - data_start;
+                if(mb_test(claims, bit)) { in->indirect=0; issues++; }
+                else {
+                    mb_set(claims, bit, 1);
+                    unsigned char tabbuf[VFS1_BSIZE];
+                    if(read_block(fs, ib, tabbuf) == 0) {
+                        unsigned int *tab = (unsigned int*)tabbuf;
+                        int changed = 0;
+                        for(unsigned int i=0;i<VFS1_BSIZE/4u;i++) {
+                            unsigned int b = tab[i];
+                            if(!b) continue;
+                            if(b < data_start || b >= total) { tab[i]=0; changed=1; issues++; continue; }
+                            unsigned int bbit = b - data_start;
+                            if(mb_test(claims, bbit)) { tab[i]=0; changed=1; issues++; }
+                            else mb_set(claims, bbit, 1);
+                        }
+                        if(changed) tx_write_meta(fs, ib, tabbuf);
+                    }
+                }
+            }
+        }
+        /* clamp size to actually reachable bytes */
+        unsigned int maxb = (VFS1_DIRECT + (in->indirect ? VFS1_BSIZE/4u : 0u)) * VFS1_BSIZE;
+        if(in->size > maxb) { in->size = maxb; issues++; }
+    }
+
+    /* Pass 2: validate directory entries and count references. */
+    for(unsigned int ino=1; ino<fs->sb.inode_count; ino++) {
+        vfs1_inode_t *in = &itbl[ino];
+        if(in->type != 2 || !mb_test(ibm, ino)) continue;
+        unsigned int entries = in->size / VFS1_DIRENT;
+        if(entries > 512) { entries = 512; in->size = 512*VFS1_DIRENT; issues++; }
+        for(unsigned int e=0;e<entries;e++) {
+            vfs1_dirent_t de;
+            if(fsck_read_range(fs, in, (size_t)e*VFS1_DIRENT, &de, sizeof(de)) != (int)sizeof(de)) break;
+            int bad = 0;
+            if(de.ino == 0) continue;
+            if(de.ino >= fs->sb.inode_count) bad = 1;
+            else if(!mb_test(ibm, de.ino)) bad = 1;
+            else if(itbl[de.ino].type != 1 && itbl[de.ino].type != 2) bad = 1;
+            if(de.name[0] == 0) bad = 1;
+            if(!bad) {
+                for(unsigned int p=0;p<e;p++) {
+                    vfs1_dirent_t pd;
+                    if(fsck_read_range(fs, in, (size_t)p*VFS1_DIRENT, &pd, sizeof(pd)) != (int)sizeof(pd)) break;
+                    if(pd.ino && kstrcmp(pd.name, de.name)==0) { bad = 1; break; }
+                }
+            }
+            if(bad) {
+                kmemset(&de, 0, sizeof(de));
+                fsck_write_range(fs, in, (size_t)e*VFS1_DIRENT, &de, sizeof(de));
+                issues++;
+            } else {
+                refs[de.ino]++;
+            }
+        }
+    }
+
+    /* Pass 3: ensure . and .. exist for every directory. */
+    for(unsigned int ino=1; ino<fs->sb.inode_count; ino++) {
+        vfs1_inode_t *in = &itbl[ino];
+        if(in->type != 2 || !mb_test(ibm, ino)) continue;
+        unsigned int dot_ino = 0, dotdot_ino = 0;
+        if(!fsck_has_entry(fs, in, ".", &dot_ino)) {
+            if(fsck_dir_append(fs, in, ".", ino, 2, claims, data_bits, data_start) == 0) refs[ino]++;
+            issues++;
+        } else if(dot_ino != ino) {
+            if(dot_ino < fs->sb.inode_count && refs[dot_ino]) refs[dot_ino]--;
+            refs[ino]++;
+            unsigned int entries = in->size / VFS1_DIRENT;
             vfs1_dirent_t de;
             for(unsigned int e=0;e<entries;e++) {
-                if(vancfs_read_at(fs, &din, (size_t)e*VFS1_DIRENT, &de, sizeof(de)) != (int)sizeof(de)) break;
-                if(de.ino == 0) continue;
-                if(de.ino >= fs->sb.inode_count || bitmap_get(fs, fs->sb.inode_bitmap_start, de.ino) != 1) {
-                    /* dangling dirent */
-                    kmemset(&de,0,sizeof(de));
-                    /* write zeroed dirent back directly */
-                    unsigned int idx = (unsigned int)(((size_t)e*VFS1_DIRENT) / VFS1_BSIZE);
-                    unsigned int bo = (unsigned int)(((size_t)e*VFS1_DIRENT) % VFS1_BSIZE);
-                    unsigned int bno=0;
-                    if(get_data_block(fs, &din, idx, &bno, 0)==0 && read_block(fs,bno,fs->io)==0) {
-                        kmemset(fs->io+bo,0,sizeof(de));
-                        tx_write_meta(fs,bno,fs->io);
+                if(fsck_read_range(fs, in, (size_t)e*VFS1_DIRENT, &de, sizeof(de)) != (int)sizeof(de)) break;
+                if(de.ino && kstrcmp(de.name,".")==0) { de.ino=ino; fsck_write_range(fs,in,(size_t)e*VFS1_DIRENT,&de,sizeof(de)); break; }
+            }
+            issues++;
+        }
+        if(!fsck_has_entry(fs, in, "..", &dotdot_ino)) {
+            unsigned int parent = fs->sb.root_ino;
+            if(fsck_dir_append(fs, in, "..", parent, 2, claims, data_bits, data_start) == 0) refs[parent]++;
+            issues++;
+        } else if(dotdot_ino >= fs->sb.inode_count || itbl[dotdot_ino].type != 2) {
+            if(dotdot_ino < fs->sb.inode_count && refs[dotdot_ino]) refs[dotdot_ino]--;
+            refs[fs->sb.root_ino]++;
+            unsigned int entries = in->size / VFS1_DIRENT;
+            vfs1_dirent_t de;
+            for(unsigned int e=0;e<entries;e++) {
+                if(fsck_read_range(fs, in, (size_t)e*VFS1_DIRENT, &de, sizeof(de)) != (int)sizeof(de)) break;
+                if(de.ino && kstrcmp(de.name,"..")==0) { de.ino=fs->sb.root_ino; fsck_write_range(fs,in,(size_t)e*VFS1_DIRENT,&de,sizeof(de)); break; }
+            }
+            issues++;
+        }
+    }
+
+    /* Pass 4: reachability from root, then reconnect true orphans to
+     * /lost+found. Only inodes unreachable from the root are orphans; a
+     * disconnected directory keeps its own "." entry, so refs==0 is not a
+     * reliable orphan test. */
+    vfs1_inode_t *root = &itbl[fs->sb.root_ino];
+    if(root->type == 2) {
+        unsigned int *queue = (unsigned int*)kzalloc(sizeof(unsigned int) * fs->sb.inode_count);
+        if(queue) {
+            unsigned int qh = 0, qt = 0;
+            reachable[fs->sb.root_ino] = 1;
+            queue[qt++] = fs->sb.root_ino;
+            while(qh < qt) {
+                unsigned int cur = queue[qh++];
+                vfs1_inode_t *cd = &itbl[cur];
+                if(cd->type != 2) continue;
+                unsigned int entries = cd->size / VFS1_DIRENT;
+                for(unsigned int e=0;e<entries;e++) {
+                    vfs1_dirent_t de;
+                    if(fsck_read_range(fs, cd, (size_t)e*VFS1_DIRENT, &de, sizeof(de)) != (int)sizeof(de)) break;
+                    if(!de.ino || de.ino >= fs->sb.inode_count) continue;
+                    if(!mb_test(ibm, de.ino)) continue;
+                    if(itbl[de.ino].type != 1 && itbl[de.ino].type != 2) continue;
+                    if(!reachable[de.ino]) {
+                        reachable[de.ino] = 1;
+                        if(qt < fs->sb.inode_count) queue[qt++] = de.ino;
+                    }
+                }
+            }
+            kfree(queue);
+        }
+
+        int any_orphan = 0;
+        for(unsigned int ino=1; ino<fs->sb.inode_count; ino++) {
+            if(!mb_test(ibm, ino)) continue;
+            if(itbl[ino].type != 1 && itbl[ino].type != 2) continue;
+            if(!reachable[ino]) { any_orphan = 1; break; }
+        }
+
+        unsigned int lf_ino = 0;
+        if(any_orphan) {
+            int lf_ok = fsck_has_entry(fs, root, "lost+found", &lf_ino) &&
+                        lf_ino < fs->sb.inode_count && itbl[lf_ino].type == 2;
+            if(!lf_ok) {
+                unsigned int candidate = 0;
+                for(unsigned int i=2;i<fs->sb.inode_count;i++) {
+                    if(itbl[i].type == 0 && !mb_test(ibm,i)) { candidate = i; break; }
+                }
+                if(candidate) {
+                    vfs1_inode_t *lf = &itbl[candidate];
+                    kmemset(lf, 0, sizeof(*lf));
+                    lf->type = 2; lf->links = 2; lf->size = 2*VFS1_DIRENT;
+                    unsigned int db = 0;
+                    if(fsck_claim_alloc(fs, claims, data_bits, data_start, &db) == 0) {
+                        vfs1_dirent_t d0, d1;
+                        kmemset(&d0,0,sizeof(d0)); d0.ino=candidate; d0.type=2; kstrcpy(d0.name,".");
+                        kmemset(&d1,0,sizeof(d1)); d1.ino=fs->sb.root_ino; d1.type=2; kstrcpy(d1.name,"..");
+                        unsigned char dbuf[VFS1_BSIZE]; kmemset(dbuf,0,sizeof(dbuf));
+                        kmemcpy(dbuf, &d0, sizeof(d0));
+                        kmemcpy(dbuf+sizeof(d0), &d1, sizeof(d1));
+                        write_block(fs, db, dbuf);
+                        lf->direct[0] = db;
+                        mb_set(ibm, candidate, 1);
+                        if(fsck_dir_append(fs, root, "lost+found", candidate, 2, claims, data_bits, data_start) == 0) {
+                            lf_ino = candidate;
+                            refs[candidate] = 2;      /* own "." + root entry */
+                            refs[fs->sb.root_ino]++;  /* lf ".." */
+                            reachable[candidate] = 1;
+                            issues++;
+                        } else {
+                            fsck_unclaim_inode(fs, claims, data_bits, data_start, lf);
+                            mb_set(ibm, candidate, 0);
+                        }
+                    }
+                }
+            }
+
+            if(lf_ino && lf_ino < fs->sb.inode_count) {
+                vfs1_inode_t *lf = &itbl[lf_ino];
+                /* Reconnect directories first and mark their subtrees reachable,
+                 * so files inside an orphan directory are not duplicated. */
+                for(unsigned int ino=1; ino<fs->sb.inode_count; ino++) {
+                    if(ino == fs->sb.root_ino || ino == lf_ino) continue;
+                    if(!mb_test(ibm, ino)) continue;
+                    if(itbl[ino].type != 2) continue;
+                    if(reachable[ino]) continue;
+                    char nm[32]; int p=0;
+                    const char *pre = "orphan";
+                    for(int i=0;pre[i];i++) nm[p++]=pre[i];
+                    unsigned int v = ino; char tmp[12]; int t=0;
+                    if(v==0) tmp[t++]='0';
+                    while(v) { tmp[t++]=(char)('0'+v%10); v/=10; }
+                    while(t>0) nm[p++]=tmp[--t];
+                    nm[p]=0;
+                    if(fsck_dir_append(fs, lf, nm, ino, 2, claims, data_bits, data_start) == 0) {
+                        refs[ino]++;         /* new parent entry */
+                        issues++;
+                        unsigned int entries = itbl[ino].size / VFS1_DIRENT;
+                        vfs1_dirent_t de;
+                        for(unsigned int e=0;e<entries;e++) {
+                            if(fsck_read_range(fs, &itbl[ino], (size_t)e*VFS1_DIRENT, &de, sizeof(de)) != (int)sizeof(de)) break;
+                            if(de.ino && kstrcmp(de.name,"..")==0) {
+                                if(de.ino < fs->sb.inode_count && refs[de.ino]) refs[de.ino]--;
+                                de.ino = lf_ino;
+                                fsck_write_range(fs, &itbl[ino], (size_t)e*VFS1_DIRENT, &de, sizeof(de));
+                                refs[lf_ino]++;
+                                break;
+                            }
+                        }
+                        unsigned int *q2 = (unsigned int*)kzalloc(sizeof(unsigned int) * fs->sb.inode_count);
+                        if(q2) {
+                            unsigned int qh=0, qt=0;
+                            reachable[ino] = 1;
+                            q2[qt++] = ino;
+                            while(qh < qt) {
+                                unsigned int cur = q2[qh++];
+                                vfs1_inode_t *cd = &itbl[cur];
+                                if(cd->type != 2) continue;
+                                unsigned int en = cd->size / VFS1_DIRENT;
+                                for(unsigned int e=0;e<en;e++) {
+                                    vfs1_dirent_t dd;
+                                    if(fsck_read_range(fs, cd, (size_t)e*VFS1_DIRENT, &dd, sizeof(dd)) != (int)sizeof(dd)) break;
+                                    if(!dd.ino || dd.ino >= fs->sb.inode_count) continue;
+                                    if(!mb_test(ibm, dd.ino)) continue;
+                                    if(itbl[dd.ino].type != 1 && itbl[dd.ino].type != 2) continue;
+                                    if(!reachable[dd.ino]) {
+                                        reachable[dd.ino] = 1;
+                                        if(qt < fs->sb.inode_count) q2[qt++] = dd.ino;
+                                    }
+                                }
+                            }
+                            kfree(q2);
+                        }
+                    }
+                }
+                /* Remaining unreachable regular files. */
+                for(unsigned int ino=1; ino<fs->sb.inode_count; ino++) {
+                    if(ino == fs->sb.root_ino || ino == lf_ino) continue;
+                    if(!mb_test(ibm, ino)) continue;
+                    if(itbl[ino].type != 1) continue;
+                    if(reachable[ino]) continue;
+                    char nm[32]; int p=0;
+                    const char *pre = "orphan";
+                    for(int i=0;pre[i];i++) nm[p++]=pre[i];
+                    unsigned int v = ino; char tmp[12]; int t=0;
+                    if(v==0) tmp[t++]='0';
+                    while(v) { tmp[t++]=(char)('0'+v%10); v/=10; }
+                    while(t>0) nm[p++]=tmp[--t];
+                    nm[p]=0;
+                    if(fsck_dir_append(fs, lf, nm, ino, 1, claims, data_bits, data_start) == 0) {
+                        refs[ino]++;
+                        reachable[ino] = 1;
                         issues++;
                     }
                 }
@@ -655,18 +1151,43 @@ static int vancfs_fsck(vancfs_t *fs)
         }
     }
 
-    /* recompute free counts after repairs */
-    free_inodes = 0; free_blocks = 0;
-    for(unsigned int i=0;i<fs->sb.inode_count;i++) if(bitmap_get(fs, fs->sb.inode_bitmap_start, i) == 0) free_inodes++;
-    for(unsigned int i=0;i<data_bits;i++) if(bitmap_get(fs, fs->sb.data_bitmap_start, i) == 0) free_blocks++;
+    /* Pass 5: recompute link counts from the validated dirent graph. */
+    for(unsigned int ino=1; ino<fs->sb.inode_count; ino++) {
+        vfs1_inode_t *in = &itbl[ino];
+        if((in->type != 1 && in->type != 2) || !mb_test(ibm, ino)) continue;
+        unsigned int want = refs[ino];
+        if(in->type == 2 && want < 2) want = 2;
+        if(in->type == 1 && want < 1) want = 1;
+        if(in->links != want) { in->links = (unsigned short)want; issues++; }
+    }
+
+    /* Pass 6: rebuild bitmaps from truth. */
+    kmemset(ibm, 0, ibm_bytes);
+    mb_set(ibm, 0, 1);
+    for(unsigned int ino=1; ino<fs->sb.inode_count; ino++)
+        if(itbl[ino].type == 1 || itbl[ino].type == 2) mb_set(ibm, ino, 1);
+    kmemset(dbm, 0, dbm_bytes);
+    for(unsigned int b=0;b<data_bits;b++) if(mb_test(claims,b)) mb_set(dbm,b,1);
+
+    /* write back metadata */
+    for(unsigned int i=0;i<itbl_blocks;i++) tx_write_meta(fs, fs->sb.inode_table_start + i, (unsigned char*)itbl + i*VFS1_BSIZE);
+    for(unsigned int i=0;i<ibm_blocks;i++) tx_write_meta(fs, fs->sb.inode_bitmap_start + i, ibm + i*VFS1_BSIZE);
+    for(unsigned int i=0;i<dbm_blocks;i++) tx_write_meta(fs, fs->sb.data_bitmap_start + i, dbm + i*VFS1_BSIZE);
+
+    /* free counters */
+    unsigned int free_inodes = 0, free_blocks = 0;
+    for(unsigned int i=0;i<fs->sb.inode_count;i++) if(!mb_test(ibm,i)) free_inodes++;
+    for(unsigned int b=0;b<data_bits;b++) if(!mb_test(claims,b)) free_blocks++;
     if(fs->sb.free_inodes != free_inodes) { fs->sb.free_inodes = free_inodes; issues++; }
     if(fs->sb.free_blocks != free_blocks) { fs->sb.free_blocks = free_blocks; issues++; }
-    if(issues) {
-        if(fs->sb.version >= 2) journal_commit(fs);
-        else sync_sb(fs);
-    } else {
-        if(fs->sb.version >= 2) { fs->sb.journal_state=0; fs->sb.journal_count=0; sync_sb(fs); }
+
+    if(fs->sb.version >= 2) {
+        int jr = journal_commit(fs);
+        if(jr != 0) issues++;   /* report journal failure as an issue */
     }
+    if(sync_sb(fs) != 0) issues++;
+
+    kfree(ibm); kfree(dbm); kfree(claims); kfree(itbl); kfree(refs); kfree(reachable);
     return issues;
 }
 
@@ -682,19 +1203,30 @@ static int vancfs_mount(vfs_mount_t *mnt, const char *devname)
     fs->jio = (unsigned char*)kmalloc(VFS1_BSIZE);
     if(!fs->io || !fs->io2 || !fs->jio) return -3;
     fs->lock = (spinlock_t)SPINLOCK_INIT;
-    if(read_block(fs, 0, fs->io) != 0) return -4;
-    kmemcpy(&fs->sb, fs->io, sizeof(fs->sb));
-    if(fs->sb.magic != VFS1_MAGIC || fs->sb.bsize != VFS1_BSIZE) return -5;
-    if(fs->sb.version != 1 && fs->sb.version != 2) return -5;
-    if(sb_checksum_calc(&fs->sb) != fs->sb.checksum) {
-        kprintf("vancfs: bad superblock checksum\n");
-        return -6;
+    int sb_ok = 0;
+    if(read_block(fs, 0, fs->io) == 0) {
+        kmemcpy(&fs->sb, fs->io, sizeof(fs->sb));
+        if(fs->sb.magic == VFS1_MAGIC && fs->sb.bsize == VFS1_BSIZE &&
+           fs->sb.version >= 1 && fs->sb.version <= VFS1_VERSION &&
+           sb_checksum_calc(&fs->sb) == fs->sb.checksum) sb_ok = 1;
+    }
+    if(!sb_ok) {
+        kprintf("vancfs: primary superblock bad, trying backup\n");
+        if(read_block(fs, VFS1_SB_BACKUP, fs->io) != 0) return -4;
+        kmemcpy(&fs->sb, fs->io, sizeof(fs->sb));
+        if(fs->sb.magic != VFS1_MAGIC || fs->sb.bsize != VFS1_BSIZE ||
+           fs->sb.version < 1 || fs->sb.version > VFS1_VERSION ||
+           sb_checksum_calc(&fs->sb) != fs->sb.checksum) return -6;
+        kprintf("vancfs: backup superblock used\n");
     }
     if(fs->sb.version >= 2) {
         if(vancfs_replay_journal(fs) != 0) kprintf("vancfs: journal replay issue (continuing)\n");
         int fsck = vancfs_fsck(fs);
-        if(fsck != 0) kprintf("vancfs: fsck repaired/issues=%d\n", fsck);
+        if(fsck < 0) kprintf("vancfs: fsck error %d\n", fsck);
+        else if(fsck != 0) kprintf("vancfs: fsck repaired/issues=%d\n", fsck);
         else kprintf("vancfs: fsck clean\n");
+    } else {
+        sync_sb(fs); /* upgrade metadata copies on next write path */
     }
     fs->mnt = mnt;
     vfs1_inode_t root_din;
@@ -727,11 +1259,16 @@ int vancfs_probe(block_dev_t *dev)
 {
     if(!dev) return -1;
     unsigned char buf[1024];
-    unsigned long sec = 0;
-    if(block_read(dev, sec, 2, buf) != 0) return -2;
-    vfs1_super_t *sb = (vfs1_super_t*)buf;
-    if(sb->magic != VFS1_MAGIC) return -3;
-    return 0;
+    if(block_read(dev, 0, 2, buf) == 0) {
+        vfs1_super_t *sb = (vfs1_super_t*)buf;
+        if(sb->magic == VFS1_MAGIC) return 0;
+    }
+    /* accept a valid backup superblock so mount can recover */
+    if(block_read(dev, (unsigned long)VFS1_SB_BACKUP * 2, 2, buf) == 0) {
+        vfs1_super_t *sb = (vfs1_super_t*)buf;
+        if(sb->magic == VFS1_MAGIC) return 0;
+    }
+    return -3;
 }
 
 static int vancfs_fsck_on_dev(block_dev_t *bd)
@@ -785,7 +1322,11 @@ int vancfs_debug_mark_dirty(void)
     kmemcpy(&fs->sb, fs->io, sizeof(fs->sb));
     if(fs->sb.magic != VFS1_MAGIC || fs->sb.version < 2) return -5;
     /* simulate unfinished tx: mark dirty and stage a harmless superblock rewrite in journal */
-    journal_begin(fs);
+    int jr = journal_begin(fs);
+    if(jr != 0) {
+        kfree(fs->io); kfree(fs->io2); kfree(fs->jio); kfree(fs);
+        return jr;
+    }
     /* stage current root inode block as a no-op replay target */
     unsigned int ino_blk = fs->sb.inode_table_start;
     if(read_block(fs, ino_blk, fs->io) == 0) journal_stage(fs, ino_blk, fs->io, 0);
@@ -801,6 +1342,111 @@ void cmd_vancfs_debug_dirty(void)
     kprintf(r==0?"vancfs.debug: marked journal dirty (no commit)\n":"vancfs.debug: failed %d\n", r);
 }
 
+/* Deliberately corrupt on-disk metadata to exercise fsck repair paths:
+ *  - invalidate one root directory entry (dangling dirent)
+ *  - create an allocated inode + data block with no directory entry (orphan)
+ * Runs without journaling on purpose; fsck must fix both. */
+int vancfs_debug_corrupt(void)
+{
+    block_dev_t *bd = block_first();
+    if(!bd) return -1;
+    vancfs_t *fs = (vancfs_t*)kzalloc(sizeof(vancfs_t));
+    if(!fs) return -2;
+    fs->dev = bd;
+    fs->io = (unsigned char*)kmalloc(VFS1_BSIZE);
+    fs->io2 = (unsigned char*)kmalloc(VFS1_BSIZE);
+    fs->jio = (unsigned char*)kmalloc(VFS1_BSIZE);
+    if(!fs->io || !fs->io2 || !fs->jio) return -3;
+    fs->lock = (spinlock_t)SPINLOCK_INIT;
+    if(read_block(fs, 0, fs->io) != 0) return -4;
+    kmemcpy(&fs->sb, fs->io, sizeof(fs->sb));
+    if(fs->sb.magic != VFS1_MAGIC || fs->sb.version < 2) return -5;
+
+    vfs1_inode_t root;
+    if(read_inode(fs, fs->sb.root_ino, &root) != 0) return -6;
+    unsigned int root_db = root.direct[0];
+    if(!root_db) return -7;
+
+    /* 1) invalidate a real directory entry */
+    if(read_block(fs, root_db, fs->io) != 0) return -8;
+    vfs1_dirent_t *de = (vfs1_dirent_t*)fs->io;
+    unsigned int entries = root.size / VFS1_DIRENT;
+    int hit = 0;
+    /* prefer victim.txt so tests can keep other files intact */
+    for(unsigned int i=0;i<entries && i<(VFS1_BSIZE/VFS1_DIRENT);i++) {
+        if(de[i].ino == 0) continue;
+        if(kstrcmp(de[i].name,"victim.txt")==0) { de[i].ino = 0x7FFFFFFFu; hit = 1; break; }
+    }
+    if(!hit) {
+        for(unsigned int i=0;i<entries && i<(VFS1_BSIZE/VFS1_DIRENT);i++) {
+            if(de[i].ino == 0) continue;
+            if(kstrcmp(de[i].name,".")==0 || kstrcmp(de[i].name,"..")==0) continue;
+            de[i].ino = 0x7FFFFFFFu; /* dangling */
+            hit = 1;
+            break;
+        }
+    }
+    if(write_block(fs, root_db, fs->io) != 0) return -9;
+
+    /* 2) allocate an inode + data block without any dirent (orphan) */
+    unsigned char ibm[VFS1_BSIZE], dbm[VFS1_BSIZE];
+    if(read_block(fs, fs->sb.inode_bitmap_start, ibm) != 0) return -10;
+    int free_ino = -1;
+    for(unsigned int i=2;i<fs->sb.inode_count;i++) {
+        if(!((ibm[i/8] >> (i%8)) & 1u)) { free_ino = (int)i; ibm[i/8] |= (unsigned char)(1u<<(i%8)); break; }
+    }
+    if(free_ino < 0) return -11;
+    if(write_block(fs, fs->sb.inode_bitmap_start, ibm) != 0) return -12;
+
+    if(read_block(fs, fs->sb.data_bitmap_start, dbm) != 0) return -13;
+    unsigned int data_bits = fs->sb.total_blocks - fs->sb.data_start;
+    int free_bit = -1;
+    for(unsigned int b=0;b<data_bits;b++) {
+        if(!((dbm[b/8] >> (b%8)) & 1u)) { free_bit = (int)b; dbm[b/8] |= (unsigned char)(1u<<(b%8)); break; }
+    }
+    if(free_bit < 0) return -14;
+    if(write_block(fs, fs->sb.data_bitmap_start, dbm) != 0) return -15;
+    unsigned int abs = fs->sb.data_start + (unsigned int)free_bit;
+
+    vfs1_inode_t orph; kmemset(&orph, 0, sizeof(orph));
+    orph.type = 1; orph.links = 1; orph.size = 12; orph.direct[0] = abs;
+    unsigned int off = (unsigned int)free_ino * VFS1_INOSZ;
+    unsigned int blk = fs->sb.inode_table_start + off / VFS1_BSIZE;
+    unsigned int bo = off % VFS1_BSIZE;
+    if(read_block(fs, blk, fs->io) != 0) return -16;
+    kmemcpy(fs->io + bo, &orph, sizeof(orph));
+    if(write_block(fs, blk, fs->io) != 0) return -17;
+
+    kmemset(fs->io, 0, VFS1_BSIZE);
+    kmemcpy(fs->io, "orphan-data\n", 12);
+    if(write_block(fs, abs, fs->io) != 0) return -18;
+
+    kfree(fs->io); kfree(fs->io2); kfree(fs->jio); kfree(fs);
+    return hit ? 0 : 1;
+}
+
+void cmd_vancfs_debug_corrupt(void)
+{
+    int r = vancfs_debug_corrupt();
+    kprintf(r==0?"vancfs.debug: corrupted dirent + orphan inode\n":"vancfs.debug: corrupt failed %d\n", r);
+}
+
+/* Zero the primary superblock while keeping the backup intact. */
+int vancfs_debug_bad_super(void)
+{
+    block_dev_t *bd = block_first();
+    if(!bd) return -1;
+    unsigned char z[VFS1_BSIZE];
+    kmemset(z, 0, sizeof(z));
+    return block_write(bd, 0, VFS1_BSIZE / 512u, z);
+}
+
+void cmd_vancfs_debug_badsb(void)
+{
+    int r = vancfs_debug_bad_super();
+    kprintf(r==0?"vancfs.debug: primary superblock zeroed (backup kept)\n":"vancfs.debug: badsb failed %d\n", r);
+}
+
 int vancfs_format(block_dev_t *dev)
 {
     if(!dev) return -1;
@@ -809,7 +1455,9 @@ int vancfs_format(block_dev_t *dev)
     unsigned int ibm_blocks = 1;
     unsigned int dbm_blocks = 1;
     unsigned int itbl_blocks = (inode_count * VFS1_INOSZ + VFS1_BSIZE - 1) / VFS1_BSIZE;
-    unsigned int journal_start = 1 + ibm_blocks + dbm_blocks + itbl_blocks;
+    /* block 0 = superblock, block 1 = backup superblock, then metadata */
+    unsigned int meta_base = VFS1_SB_BACKUP + 1u;
+    unsigned int journal_start = meta_base + ibm_blocks + dbm_blocks + itbl_blocks;
     unsigned int journal_blocks = 1 + VFS1_JOURNAL_MAX; /* header + slots */
     unsigned int data_start = journal_start + journal_blocks;
     if(data_start >= total) return -2;
@@ -823,9 +1471,9 @@ int vancfs_format(block_dev_t *dev)
     vfs1_super_t sb; kmemset(&sb, 0, sizeof(sb));
     sb.magic=VFS1_MAGIC; sb.version=VFS1_VERSION; sb.bsize=VFS1_BSIZE;
     sb.total_blocks=total; sb.inode_count=inode_count;
-    sb.inode_bitmap_start=1; sb.inode_bitmap_blocks=ibm_blocks;
-    sb.data_bitmap_start=1+ibm_blocks; sb.data_bitmap_blocks=dbm_blocks;
-    sb.inode_table_start=1+ibm_blocks+dbm_blocks; sb.inode_table_blocks=itbl_blocks;
+    sb.inode_bitmap_start=meta_base; sb.inode_bitmap_blocks=ibm_blocks;
+    sb.data_bitmap_start=meta_base+ibm_blocks; sb.data_bitmap_blocks=dbm_blocks;
+    sb.inode_table_start=meta_base+ibm_blocks+dbm_blocks; sb.inode_table_blocks=itbl_blocks;
     sb.data_start=data_start;
     sb.free_inodes=inode_count-2; /* 0 reserved, 1 root */
     sb.free_blocks=total-data_start-1; /* root data block allocated */
@@ -838,6 +1486,7 @@ int vancfs_format(block_dev_t *dev)
     sb.checksum = sb_checksum_calc(&sb);
     kmemset(blk,0,VFS1_BSIZE); kmemcpy(blk,&sb,sizeof(sb));
     block_write(dev, 0, 2, blk);
+    block_write(dev, (unsigned long)VFS1_SB_BACKUP*2, 2, blk);
 
     /* inode bitmap: mark 0 and 1 */
     kmemset(blk,0,VFS1_BSIZE); blk[0] = 0x03;
@@ -871,6 +1520,7 @@ int vancfs_format(block_dev_t *dev)
     sb.checksum = sb_checksum_calc(&sb);
     kmemset(blk,0,VFS1_BSIZE); kmemcpy(blk,&sb,sizeof(sb));
     block_write(dev, 0, 2, blk);
+    block_write(dev, (unsigned long)VFS1_SB_BACKUP*2, 2, blk);
 
     kfree(blk);
     return 0;

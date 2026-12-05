@@ -212,6 +212,7 @@ Bu, deneysel `kernel/arm64` ağacından ayrı bir UEFI loader yoludur. **Tam ARM
 - PPI30 timer IRQ preemption QEMU smoke’ta açık/deneysel; kapsamlı stress ve gerçek ARM donanım testi yok.
 - Minimal ELF64 loader (`execelf`) QEMU smoke’ta `ELF OK` üretiyor; `SYS_EXEC` aynı adres alanında statik `ET_EXEC` imajını değiştiriyor. argv/env, relokasyon ve dinamik linker yok.
 - **Stage 01/02 sertleştirme (deneysel, smoke-tested):** PMM istatistikleri + invalid/double-free kontrolleri; MMU user map/unmap/adres doğrulaması ve W^X reddi; 16-bit generation/slot şemalı TTBR0/ASID ile per-process user address space (generation rollover ve canlı AS varken wrap reddi smoke-tested); SMP ASID teardown için SGI TLB shootdown (4 CPU’da 3 ack); EL0 sync fault’ları kernel’ı durdurmak yerine ilgili task’ı sonlandırır; syscall ABI doğrulaması ve `-errno` dönüşleri; 1MB user penceresinde anonymous `mmap/munmap/brk`, rollback ve geri kazanım testleriyle; statik `ET_EXEC` üzerinde gerçek `fork/wait/spawn/exec` (fork tam sayfa kopyası, COW yok; exec sabit VA’da yerinde değiştirme; argv/env yok); ELF64 loader magic/class/machine/phdr/bounds/alignment/overlap kontrolleri ve başarısız yüklemenin sayfa/ASID rollback’i smoke-tested; ortak kilitli task tablosundan tüm online CPU’larda SMP runtime scheduling (CPU başına current + idle task) ve `-smp 4` altında `tests/kernel/run-smp.sh`. Eksik: COW/demand paging, argv/env, per-CPU runqueue/load balancing, guard page, tam resource ownership.
+- **VancFS v3 (deneysel kalıcı FS):** `/mnt`’e mount edilen, virtio-blk üzerinde çalışan özel dosya sistemi; birincil+yedek superblock, inode/data bitmap’leri, inode tablosu, direct+single-indirect bloklar, metadata redo journal ve mount’ta journal replay + fsck (dangling dirent, `/lost+found`’a orphan bağlama, bitmap/link sayısı yeniden kurma). `tests/kernel/run-vancfs-smp.sh` 4 CPU stress, dirty-journal replay, bozulma onarımı ve yedek superblock kurtarmasını kapsar. ext2/FAT değil; izin, symlink, rename, hardlink, write barrier ve üretim crash garantisi yok.
 - Üretim OS değildir; virtio/RAMFS/VancDisplay yolları best-effort/deneyseldir.
 
 ### SMP çalışma zamanı scheduler’ı (ayrıntılar ve doğrulama)
@@ -233,7 +234,7 @@ Bu ortamda doğrulama (`qemu-system-aarch64 11.1.3`, `virt/cortex-a57`, 256 MB, 
 
 `run-smp.sh`; CPU1-3 online, 3 ack’lı `tlbshoot`, `asidtest`, CPU’lar arası demo task’ları (`[k* cpu*]`), status 42 ile `forkwait`, `spawntest`, `exectest` ve beklenmeyen exception/halt olmamasını kontrol eder.
 
-Sınırlar: per-CPU runqueue, work stealing, IPI tabanlı preemption veya load balancing yok; secondary CPU hata kurtarması yok; yalnız QEMU smoke, gerçek donanım/uzun stress yok. COW/demand paging, argv/env, kalıcı VFS, tam IRQ-driven Virtio ve VancDisplay IPC/client izolasyonu hâlâ açık.
+Sınırlar: per-CPU runqueue, work stealing, IPI tabanlı preemption veya load balancing yok; secondary CPU hata kurtarması yok; yalnız QEMU smoke, gerçek donanım/uzun stress yok. COW/demand paging, argv/env, tam IRQ-driven Virtio ve VancDisplay IPC/client izolasyonu hâlâ açık. VancFS deneysel: write barrier/FUA, izinler, symlink, rename, hardlink ve dizin indeksleme yok.
 
 Detaylar: [`kernel/arm64/README.md`](kernel/arm64/README.md)
 
@@ -270,6 +271,8 @@ Detaylar: [`kernel/arm64/README.md`](kernel/arm64/README.md)
 | `./tests/kernel/run-smoke.sh` | Stage 01/02 tek CPU smoke (QEMU yoksa SKIP) | `qemu-system-aarch64` |
 | `./tests/kernel/run-smp.sh` | ARM64 SMP smoke (`-smp 4`) | `qemu-system-aarch64` |
 | `./tests/kernel/run-vfs.sh` | ARM64 VFS/procfs smoke | `qemu-system-aarch64` |
+| `./tests/kernel/run-vancfs.sh` | VancFS 2 boot kalıcılık smoke | `qemu-system-aarch64` |
+| `./tests/kernel/run-vancfs-smp.sh` | VancFS journal/fsck + ağır SMP smoke (`-smp 4`) | `qemu-system-aarch64` |
 
 ### Doğrulama Yorumu
 

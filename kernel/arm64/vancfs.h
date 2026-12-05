@@ -11,5 +11,7 @@ int vancfs_probe(block_dev_t *dev);
 int vancfs_fsck_cmd(void);
 void cmd_fsck(void);
 void cmd_vancfs_debug_dirty(void);
+void cmd_vancfs_debug_corrupt(void);
+void cmd_vancfs_debug_badsb(void);
 
 #endif

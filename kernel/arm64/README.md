@@ -12,6 +12,7 @@ ELF64, entry `0x40080000`.
 - **Timer IRQ/preemption (experimental)**: `enable_irqs()` is on; CNTP PPI30 is enabled in GIC. Handler flow: `tval reload -> gic_eoi -> sched_tick/schedule`. Shell polling tick removed. QEMU smoke covers `spawn/sleep/spawnuser/execelf`; no stress/long-run or real ARM hardware validation.
 - **ELF64 loader (experimental, minimal)**: `execelf` loads static `ET_EXEC` AArch64 segments from RAMFS; user stack is mapped as a separate RW+NX page. `fork/wait/spawn/exec` works; `fork` copies every page (no COW) and `exec` replaces the image in place at fixed VA. No argv/env, relocation, or dynamic linker. Per-process TTBR0/ASID isolation and SMP TLB shootdown exist; the scheduler runs tasks on all online CPUs from a shared locked task table (per-CPU current task + idle task).
 - **Stage 01/02 hardening (experimental, smoke-tested)**: PMM stats + invalid/double-free checks; MMU user map/unmap/address validation and W^X rejection; per-process user address spaces with a 16-bit generation/slot TTBR0/ASID scheme (generation rollover and wrap refusal while ASes are live are tested); SGI TLB shootdown for SMP ASID teardown (3 acks on 4 CPUs); EL0 sync faults terminate the offending task instead of halting the kernel; syscall ABI validation with `-errno` returns; anonymous `mmap/munmap/brk` inside a 1MB user window with rollback/reclaim tests; real `fork/wait/spawn/exec` for static `ET_EXEC` (fork copies every page, no COW; exec replaces the image in place at fixed VA; no argv/env); ELF64 loader validates magic/class/machine/phdr/bounds/alignment/overlap and failed-load page/ASID rollback. Missing: COW/demand paging, argv/env, guard pages, full resource ownership, per-CPU runqueue/load balancing.
+- **VancFS v3 (experimental)**: custom persistent filesystem on virtio-blk mounted at `/mnt`; 1 KB blocks, primary+backup superblock, inode/data bitmaps, inode table, direct+single-indirect blocks, metadata redo journal, and mount-time journal replay + fsck. Not ext2/FAT; no permissions/uid-gid, symlinks, rename, hardlinks, or write-barrier/FUA crash guarantee.
 - **No real ARM hardware test**.
 - **Learning/experimental skeleton**; not a production OS. Virtio IRQ/timeout and RAMFS snapshot hardening are incomplete. SMP scheduling works in QEMU `-smp 4` smoke tests but has no load balancing and only light stress coverage.
 
@@ -65,10 +66,21 @@ Validation on this device (`qemu-system-aarch64 11.1.3`, `virt/cortex-a57`, 256 
 | `./test.sh` (1 CPU) | PASS |
 | `../../tests/kernel/run-smoke.sh` (1 CPU) | PASS |
 | `../../tests/kernel/run-smp.sh` (`-smp 4`) | PASS, 5/5 consecutive runs |
+| `../../tests/kernel/run-vancfs.sh` | PASS (2-boot persistence) |
+| `../../tests/kernel/run-vancfs-smp.sh` (`-smp 4`) | PASS (9 boots: stress, journal replay, fsck repair, backup superblock) |
 
 `run-smp.sh` verifies CPU1-3 online, `tlbshoot` 3 acks, `asidtest`, demo tasks on multiple CPUs (`[k* cpu*]`), `forkwait` status 42, `spawntest`, `exectest`, and no unexpected exception/halt.
 
 Not proven: real ARM hardware, long-run/stress, per-CPU runqueues/work stealing/IPI preemption/load balancing, secondary-CPU failure recovery.
+
+## VancFS v3 (experimental)
+
+- **Layout**: block 0 superblock, block 1 backup superblock, inode bitmap, data bitmap, inode table, journal (header + 32 slots), then data. 1 KB blocks, 128-byte inodes, 64-byte dirents, direct + single-indirect addressing.
+- **Journal (metadata redo log)**: `journal_begin` marks the journal dirty and bumps the sequence; `journal_stage` writes slot data first, then the header (magic/seq/slot magic/target/checksum); `journal_commit` validates each slot checksum and replays it to its target, then clears the journal. Mount replays a dirty journal before fsck. Journal overflow commits and starts a new batch.
+- **fsck**: loads inode table and bitmaps into memory, validates inode types and block pointers (bounds + duplicate-block detection), validates dirents (dangling/duplicate/empty names), ensures `.`/`..`, computes reachability from root, reconnects unreachable inodes to `/lost+found` (directories before files), rebuilds bitmaps, link counts and free counters, and writes metadata back through the journal. If the primary superblock checksum is bad, mount falls back to the backup superblock.
+- **Commands**: `mkfs.vancfs`, `vancfs.mount`, `fsck.vancfs`/`fsck`, `vancfs.stress N` (concurrent kernel VFS workers), `vancfs.debug_dirty`, `vancfs.debug_corrupt`, `vancfs.debug_badsb`.
+- **Validation**: `tests/kernel/run-vancfs.sh` (2-boot persistence) and `tests/kernel/run-vancfs-smp.sh` (9 boots, `-smp 4`) PASS: 4-CPU VFS/VancFS stress, dirty-journal replay, corruption injection (dangling dirent + orphan inode), fsck repair + `/lost+found`, idempotent second fsck, and primary-superblock loss + backup recovery.
+- **Limits**: all VancFS operations serialize on one IRQ-save spinlock; no write barriers/FUA, `fsync`, rename, hardlink, symlink, permissions or directory indexing; journal is small (32 slots) and fsck is experimental, not a production checker.
 
 ## Known gaps
 
@@ -79,6 +91,7 @@ Not proven: real ARM hardware, long-run/stress, per-CPU runqueues/work stealing/
 - Secondary CPUs are online and schedule tasks, but there is no per-CPU runqueue, work stealing, IPI-based preemption or load balancing. A crashed/hung secondary is not recovered.
 - MMU is coarse (1 GB kernel block, 2 MB user L3); no demand paging or COW.
 - Virtio drivers poll used ring; no device IRQ, no GPU 3D/cursor, no PCI virtio, no block partition table.
+- VancFS is experimental: metadata redo journal without write barriers/FUA, single global writer lock, small journal, and a home-grown fsck. No permissions/uid-gid, symlinks, rename, hardlinks or directory indexing. `fssave/fsload` remains a legacy raw snapshot.
 - `fssave/fsload` is a raw fixed snapshot; no magic/version/checksum hardening.
 - No TCP/IP, USB, audio. GUI/VancDisplay event routing and policy are minimal.
 
