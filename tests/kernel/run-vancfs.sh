@@ -63,5 +63,34 @@ need "hi-vancfs-more"
 # ensure after rm the listing section does not show hello.txt
 after_rm=$(awk '/^vancos-arm64# rm \/mnt\/persist\/hello.txt$/{found=1} found{print}' "$OUT")
 if printf '%s' "$after_rm" | grep -Fq "hello.txt  9"; then fail "hello.txt still listed after rm"; else pass "hello removed from listing"; fi
+# Boot 3: force a journal commit target-write failure. The operation must
+# report failure, but the journal must stay dirty: clearing it here would
+# silently drop the staged metadata.
+run $'
+
+mount
+vancfs.debug_failcommit
+write /mnt/fail.txt staged
+poweroff
+'
+need "vancfs.debug: fail next commit"
+need "write: failed"
+
+# Boot 4: the failed commit must be replayed from the still-dirty journal.
+# The staged create transaction only reaches the disk through that replay,
+# so the file existing now proves the journal was not discarded.
+run $'
+
+mount
+stat /mnt/fail.txt
+fsck.vancfs
+poweroff
+'
+need "vancfs: dirty journal"
+need "vancfs: journal replay OK"
+need "name: /mnt/fail.txt"
+need "type: file"
+need "fsck.vancfs: clean"
+
 if grep -Fq "System halted." "$OUT"; then fail "kernel halted"; fi
 echo "VANCFS smoke: PASS"

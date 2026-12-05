@@ -148,6 +148,10 @@ static int sync_sb(vancfs_t *fs)
 static int journal_begin(vancfs_t *fs);
 static int journal_commit(vancfs_t *fs);
 
+/* Test-only fault injection: fail the next journal target write. */
+static int g_fail_commit_once;
+int vancfs_debug_fail_commit(void) { g_fail_commit_once = 1; return 0; }
+
 static int journal_write_hdr(vancfs_t *fs, vfs1_journal_hdr_t *jh)
 {
     jh->magic = VFS1_JHDR_MAGIC;
@@ -217,30 +221,39 @@ static int journal_stage(vancfs_t *fs, unsigned int target_bno, const void *data
 static int journal_commit(vancfs_t *fs)
 {
     /* Replay staged blocks to their targets. jio is used for journal data
-     * so caller-owned io/io2 metadata buffers stay intact. */
+     * so caller-owned io/io2 metadata buffers stay intact.
+     *
+     * The journal is the recovery record. Do not clear it unless every
+     * target write succeeded: a partial replay must stay dirty so the next
+     * mount retries it instead of silently continuing with missing metadata.
+     */
     vfs1_journal_hdr_t jh; kmemset(&jh,0,sizeof(jh));
     if(read_block(fs, fs->sb.journal_start, fs->jio) != 0) return -1;
     kmemcpy(&jh, fs->jio, sizeof(jh));
-    int rc = 0;
-    if(jh.magic == VFS1_JHDR_MAGIC && jh.state == 1) {
-        unsigned int count = jh.count;
-        if(count > VFS1_JOURNAL_MAX) count = VFS1_JOURNAL_MAX;
-        for(unsigned int i=0;i<count;i++) {
-            if(jh.slot_magic[i] != VFS1_JMAGIC) continue;
-            unsigned int data_block = fs->sb.journal_start + 1 + i;
-            if(read_block(fs, data_block, fs->jio) != 0) { rc = -2; break; }
-            if(block_checksum(fs->jio) != jh.csum[i]) { rc = -3; break; }
-            if(write_block(fs, jh.target[i], fs->jio) != 0) { rc = -4; break; }
-        }
+
+    if(jh.magic != VFS1_JHDR_MAGIC || jh.state != 1) {
+        /* Nothing committed. A superblock that still claims dirty with no
+         * valid header is an error; a clean superblock simply has no journal. */
+        return (fs->sb.journal_state == 1) ? -2 : 0;
     }
-    /* clear journal state even on partial replay failure, so mount can
-     * continue and fsck can repair whatever is inconsistent. */
+    if(jh.count > VFS1_JOURNAL_MAX) return -3;
+
+    for(unsigned int i=0;i<jh.count;i++) {
+        if(jh.slot_magic[i] != VFS1_JMAGIC) return -4;
+        unsigned int data_block = fs->sb.journal_start + 1 + i;
+        if(read_block(fs, data_block, fs->jio) != 0) return -5;
+        if(block_checksum(fs->jio) != jh.csum[i]) return -6;
+        if(g_fail_commit_once) { g_fail_commit_once = 0; return -7; }
+        if(write_block(fs, jh.target[i], fs->jio) != 0) return -7;
+    }
+
+    /* All metadata targets are applied. Only now clear the recovery record. */
     fs->sb.journal_state = 0;
     fs->sb.journal_count = 0;
-    if(sync_sb(fs) != 0) return -5;
+    if(sync_sb(fs) != 0) return -8; /* leave the header dirty for retry */
     kmemset(&jh,0,sizeof(jh));
-    journal_write_hdr(fs, &jh);
-    return rc;
+    if(journal_write_hdr(fs, &jh) != 0) return -9;
+    return 0;
 }
 
 static int vancfs_replay_journal(vancfs_t *fs)
@@ -1181,14 +1194,15 @@ static int vancfs_fsck(vancfs_t *fs)
     if(fs->sb.free_inodes != free_inodes) { fs->sb.free_inodes = free_inodes; issues++; }
     if(fs->sb.free_blocks != free_blocks) { fs->sb.free_blocks = free_blocks; issues++; }
 
+    int fatal = 0;
     if(fs->sb.version >= 2) {
         int jr = journal_commit(fs);
-        if(jr != 0) issues++;   /* report journal failure as an issue */
+        if(jr != 0) fatal = -11; /* keep journal dirty, refuse the mount */
     }
-    if(sync_sb(fs) != 0) issues++;
+    if(sync_sb(fs) != 0 && fatal == 0) fatal = -12;
 
     kfree(ibm); kfree(dbm); kfree(claims); kfree(itbl); kfree(refs); kfree(reachable);
-    return issues;
+    return fatal ? fatal : issues;
 }
 
 static int vancfs_mount(vfs_mount_t *mnt, const char *devname)
@@ -1220,10 +1234,17 @@ static int vancfs_mount(vfs_mount_t *mnt, const char *devname)
         kprintf("vancfs: backup superblock used\n");
     }
     if(fs->sb.version >= 2) {
-        if(vancfs_replay_journal(fs) != 0) kprintf("vancfs: journal replay issue (continuing)\n");
+        int jr = vancfs_replay_journal(fs);
+        if(jr != 0) {
+            kprintf("vancfs: journal replay failed %d, refusing mount\n", jr);
+            return -9;
+        }
         int fsck = vancfs_fsck(fs);
-        if(fsck < 0) kprintf("vancfs: fsck error %d\n", fsck);
-        else if(fsck != 0) kprintf("vancfs: fsck repaired/issues=%d\n", fsck);
+        if(fsck < 0) {
+            kprintf("vancfs: fsck error %d, refusing mount\n", fsck);
+            return -10;
+        }
+        if(fsck != 0) kprintf("vancfs: fsck repaired/issues=%d\n", fsck);
         else kprintf("vancfs: fsck clean\n");
     } else {
         sync_sb(fs); /* upgrade metadata copies on next write path */
@@ -1285,7 +1306,13 @@ static int vancfs_fsck_on_dev(block_dev_t *bd)
     kmemcpy(&fs->sb, fs->io, sizeof(fs->sb));
     if(fs->sb.magic != VFS1_MAGIC) return -4;
     if(sb_checksum_calc(&fs->sb) != fs->sb.checksum) return -5;
-    if(fs->sb.version >= 2) vancfs_replay_journal(fs);
+    if(fs->sb.version >= 2) {
+        int jr = vancfs_replay_journal(fs);
+        if(jr != 0) {
+            kfree(fs->io); kfree(fs->io2); kfree(fs->jio); kfree(fs);
+            return jr;
+        }
+    }
     int issues = vancfs_fsck(fs);
     kfree(fs->io); kfree(fs->io2); kfree(fs->jio); kfree(fs);
     return issues;
@@ -1340,6 +1367,12 @@ void cmd_vancfs_debug_dirty(void)
 {
     int r = vancfs_debug_mark_dirty();
     kprintf(r==0?"vancfs.debug: marked journal dirty (no commit)\n":"vancfs.debug: failed %d\n", r);
+}
+
+void cmd_vancfs_debug_failcommit(void)
+{
+    vancfs_debug_fail_commit();
+    kprintf("vancfs.debug: fail next commit\n");
 }
 
 /* Deliberately corrupt on-disk metadata to exercise fsck repair paths:

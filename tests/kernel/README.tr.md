@@ -43,7 +43,7 @@ Kullanışlı değişkenler:
 | `run-smoke.sh` | 1 | Stage 01/02 smoke: MMU, PMM, syscall, ELF, negatif ELF testleri, VFS/procfs temelleri |
 | `run-smp.sh` | 4 | CPU online, TLB shootdown, ASID, CPU’lar arası task’lar, `fork/wait/spawn/exec` |
 | `run-vfs.sh` | 1 | VFS/ramfs/procfs, dosya işlemleri, `fssave`/`fsload` |
-| `run-vancfs.sh` | 1 | VancFS format, mount, yazma, reboot sonrası kalıcılık |
+| `run-vancfs.sh` | 1 | VancFS format, mount, yazma, reboot sonrası kalıcılık, enjekte commit hatası + journal replay |
 | `run-vancfs-modern.sh` | 4 | Modern virtio-mmio v2, `VIRTIO_F_VERSION_1`, VancFS stress/fsck |
 | `run-vancfs-smp.sh` | 4 | Dokuz boot: VancFS stress, journal replay, fsck onarımı, yedek superblock kurtarma |
 

@@ -246,17 +246,27 @@ void cmd_vancfs_stress(int n)
         char name[16]; name[0]='f'; name[1]='s'; name[2]=(char)('0'+i); name[3]=0;
         sched_spawn_kernel(name, vfs_stress_worker, (void*)(unsigned long)i);
     }
-    /* wait: yield to let workers run */
+    /* Wait for the workers. Synchronous virtio block I/O behind one global
+     * VancFS lock is slow under four CPUs, so the timeout is deliberately
+     * generous; it is a hang detector, not a performance benchmark. */
     unsigned long start = timer_ticks();
+    int timed_out = 0;
     while(vfs_stress_done < n) {
         sched_yield();
         for(volatile int z=0; z<50000; z++) {}
-        if((timer_ticks() - start) > 2000) break; /* ~20s */
+        if((timer_ticks() - start) > 6000) { timed_out = 1; break; } /* ~60s */
     }
     kprintf("vancfs.stress: done=%d/%d ops=%d fail=%d (create=%d write=%d readopen=%d readval=%d unlink=%d)\n",
             vfs_stress_done, n, vfs_stress_ops, vfs_stress_fail,
             vfs_stress_f_create, vfs_stress_f_write, vfs_stress_f_readopen,
             vfs_stress_f_readval, vfs_stress_f_unlink);
+    if(timed_out) {
+        /* Never run fsck while workers may still touch the filesystem. */
+        kprintf("vancfs.stress: timeout waiting for workers\n");
+        cmd_ps();
+        kprintf("vancfs.stress: FAIL\n");
+        return;
+    }
     extern int vancfs_fsck_cmd(void);
     int fr = vancfs_fsck_cmd();
     kprintf("vancfs.stress: fsck=%s (%d)\n", fr==0?"CLEAN":(fr>0?"REPAIRED":"ERROR"), fr);
@@ -313,6 +323,7 @@ static void run_cmd(char *line)
     if(kstrcmp(line,"vancfs.debug_dirty")==0) { cmd_vancfs_debug_dirty(); return; }
     if(kstrcmp(line,"vancfs.debug_corrupt")==0) { cmd_vancfs_debug_corrupt(); return; }
     if(kstrcmp(line,"vancfs.debug_badsb")==0) { cmd_vancfs_debug_badsb(); return; }
+    if(kstrcmp(line,"vancfs.debug_failcommit")==0) { cmd_vancfs_debug_failcommit(); return; }
     if(kstrcmp(line,"vancfs.stress")==0) { cmd_vancfs_stress(1); return; }
     if(kstarts(line,"vancfs.stress ")) { int n=1; const char *a=line+14; while(*a==' ')a++; while(*a>='0'&&*a<='9'){ n=n*10+(*a-'0'); a++; } cmd_vancfs_stress(n); return; }
     if(kstrcmp(line,"fssave")==0) { cmd_fssave(); return; }

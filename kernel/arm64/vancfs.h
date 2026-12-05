@@ -13,5 +13,6 @@ void cmd_fsck(void);
 void cmd_vancfs_debug_dirty(void);
 void cmd_vancfs_debug_corrupt(void);
 void cmd_vancfs_debug_badsb(void);
+void cmd_vancfs_debug_failcommit(void);
 
 #endif

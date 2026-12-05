@@ -43,7 +43,7 @@ Useful variables:
 | `run-smoke.sh` | 1 | Stage 01/02 smoke: MMU, PMM, syscalls, ELF, negative ELF tests, VFS/procfs basics |
 | `run-smp.sh` | 4 | CPU online, TLB shootdown, ASID, cross-CPU tasks, `fork/wait/spawn/exec` |
 | `run-vfs.sh` | 1 | VFS/ramfs/procfs, file operations, `fssave`/`fsload` |
-| `run-vancfs.sh` | 1 | VancFS format, mount, write, reboot persistence |
+| `run-vancfs.sh` | 1 | VancFS format, mount, write, reboot persistence, injected commit failure + journal replay |
 | `run-vancfs-modern.sh` | 4 | Modern virtio-mmio v2, `VIRTIO_F_VERSION_1`, VancFS stress/fsck |
 | `run-vancfs-smp.sh` | 4 | Nine boots: VancFS stress, journal replay, fsck repair, backup superblock recovery |
 
