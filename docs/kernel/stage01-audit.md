@@ -147,3 +147,12 @@ Evidence: `kernel/arm64/build.sh`, `kernel/arm64/test.sh`, `tests/kernel/run-smo
 - **Diagnostics**: `virtio_dump` selects and prints both feature words (`features=hi:lo`).
 - **Validation**: `tests/kernel/run-vancfs-modern.sh` boots with `-global virtio-mmio.force-legacy=false` under `-smp 4`, verifies `ver=2`, `virtio-blk: ready (mmio v2`, format/mount, 4-worker stress and clean fsck across a reboot. Legacy `run-vancfs.sh`, `run-vancfs-smp.sh`, `test.sh`, `run-smoke.sh`, `run-smp.sh` and `run-vfs.sh` still PASS.
 - **Still open**: optional features (indirect descriptors, event idx, multiqueue, IOMMU/ACCESS_PLATFORM) are not negotiated; virtio is still polled/best-effort and QEMU-only.
+
+## Update 2026-12-05 (ELF64 loader validation hardening)
+
+- **Entry validation**: `elf_load_into` now requires `e_entry` to be 4-byte aligned and to lie inside a file-backed (`p_filesz`), executable (`PF_X`) `PT_LOAD` segment. An entry in BSS, data, a non-executable segment, or outside every segment is rejected (`-21`) before EL0. The old check only verified the 1 MB user VA window.
+- **Strict W^X**: `load_segment` rejects `PF_W|PF_X` segments with `-20` instead of silently clearing the execute bit. This makes the policy explicit: RWX images are malformed/untrusted and never mapped.
+- **Header validation**: added `EI_DATA` little-endian, `EI_VERSION`, and `e_version` checks alongside the existing magic/class/machine/`ET_EXEC`/phdr bounds/alignment checks.
+- **Tests**: `cmd_elftest` now runs four negative images — `filesz>memsz`, entry outside all segments, entry inside an RW segment, and an RWX segment — and verifies every load is rejected with no page or ASID leak. `test.sh` and `run-smoke.sh` PASS.
+- **Stress diagnostics**: `vancfs.stress` now reports failure classes (`create/write/readopen/readval/unlink`); a one-off `fail=1` was observed once in an earlier heavy run, and six consecutive 4-worker rounds plus a full `run-vancfs-smp.sh` re-run were clean. This remains a QEMU smoke, not proof of race freedom.
+- **Still open**: no argv/env/relocation/dynamic linker, no guard pages, no COW/demand paging; the loader still relies on the kernel identity alias for cache maintenance and does not implement a general ELF transaction/ownership model.

@@ -188,6 +188,8 @@ static void cmd_ticks(void)
 static volatile int vfs_stress_done;
 static volatile int vfs_stress_fail;
 static volatile int vfs_stress_ops;
+static volatile int vfs_stress_f_create, vfs_stress_f_write, vfs_stress_f_readopen;
+static volatile int vfs_stress_f_readval, vfs_stress_f_unlink;
 
 static void vfs_stress_worker(void *arg)
 {
@@ -208,18 +210,18 @@ static void vfs_stress_worker(void *arg)
         path[p++]=(char)('0'+(iter%10)); path[p]=0;
         msg[0]='o'; msg[1]='k'; msg[2]=idc; msg[3]=(char)('0'+(iter%10)); msg[4]=0;
         if(vfs_open(path, VFS_O_WRITE|VFS_O_CREAT|VFS_O_TRUNC, &f)==0) {
-            if(vfs_write(&f, msg, 4) != 4) __sync_fetch_and_add(&vfs_stress_fail,1);
+            if(vfs_write(&f, msg, 4) != 4) { __sync_fetch_and_add(&vfs_stress_fail,1); __sync_fetch_and_add(&vfs_stress_f_write,1); }
             vfs_close(&f);
             __sync_fetch_and_add(&vfs_stress_ops,1);
-        } else __sync_fetch_and_add(&vfs_stress_fail,1);
+        } else { __sync_fetch_and_add(&vfs_stress_fail,1); __sync_fetch_and_add(&vfs_stress_f_create,1); }
         if(vfs_open(path, VFS_O_READ, &f)==0) {
             char buf[8]; int r=vfs_read(&f, buf, sizeof(buf));
             if(r != 4 || buf[0]!='o' || buf[1]!='k' || buf[2]!=idc || buf[3]!=(char)('0'+(iter%10)))
-                __sync_fetch_and_add(&vfs_stress_fail,1);
+                { __sync_fetch_and_add(&vfs_stress_fail,1); __sync_fetch_and_add(&vfs_stress_f_readval,1); }
             vfs_close(&f);
             __sync_fetch_and_add(&vfs_stress_ops,1);
-        } else __sync_fetch_and_add(&vfs_stress_fail,1);
-        vfs_unlink(path);
+        } else { __sync_fetch_and_add(&vfs_stress_fail,1); __sync_fetch_and_add(&vfs_stress_f_readopen,1); }
+        if(vfs_unlink(path) != 0) { __sync_fetch_and_add(&vfs_stress_fail,1); __sync_fetch_and_add(&vfs_stress_f_unlink,1); }
         sched_yield();
     }
     vfs_unlink(dir);
@@ -233,6 +235,8 @@ void cmd_vancfs_stress(int n)
     vfs_type_t t; size_t sz;
     if(vfs_stat("/mnt", &t, &sz) != 0 || t != VFS_DIR) { kprintf("vancfs.stress: /mnt not mounted\n"); return; }
     vfs_stress_done = 0; vfs_stress_fail = 0; vfs_stress_ops = 0;
+    vfs_stress_f_create = vfs_stress_f_write = vfs_stress_f_readopen = 0;
+    vfs_stress_f_readval = vfs_stress_f_unlink = 0;
     kprintf("vancfs.stress: spawning %d workers...\n", n);
     for(int i=0;i<n;i++) {
         char name[16]; name[0]='f'; name[1]='s'; name[2]=(char)('0'+i); name[3]=0;
@@ -245,7 +249,10 @@ void cmd_vancfs_stress(int n)
         for(volatile int z=0; z<50000; z++) {}
         if((timer_ticks() - start) > 2000) break; /* ~20s */
     }
-    kprintf("vancfs.stress: done=%d/%d ops=%d fail=%d\n", vfs_stress_done, n, vfs_stress_ops, vfs_stress_fail);
+    kprintf("vancfs.stress: done=%d/%d ops=%d fail=%d (create=%d write=%d readopen=%d readval=%d unlink=%d)\n",
+            vfs_stress_done, n, vfs_stress_ops, vfs_stress_fail,
+            vfs_stress_f_create, vfs_stress_f_write, vfs_stress_f_readopen,
+            vfs_stress_f_readval, vfs_stress_f_unlink);
     extern int vancfs_fsck_cmd(void);
     int fr = vancfs_fsck_cmd();
     kprintf("vancfs.stress: fsck=%s (%d)\n", fr==0?"CLEAN":(fr>0?"REPAIRED":"ERROR"), fr);

@@ -197,37 +197,84 @@ typedef struct __attribute__((packed)) {
     unsigned long offset, vaddr, paddr, filesz, memsz, align;
 } test_phdr_t;
 
-void cmd_elftest(void)
+static void elftest_hdr(unsigned char *buf, unsigned long entry, unsigned short phnum)
 {
-    unsigned char buf[256];
-    kmemset(buf, 0, sizeof(buf));
+    kmemset(buf, 0, 256);
     test_ehdr_t *eh = (test_ehdr_t*)buf;
     eh->ident[0]=0x7f; eh->ident[1]='E'; eh->ident[2]='L'; eh->ident[3]='F';
     eh->ident[4]=2; eh->ident[5]=1; eh->ident[6]=1;
     eh->type=2; eh->machine=183; eh->version=1;
-    eh->entry=MMU_USER_VA_BASE;
-    eh->phoff=64; eh->ehsize=64; eh->phentsize=sizeof(test_phdr_t); eh->phnum=2;
-    test_phdr_t *ph0 = (test_phdr_t*)(buf + 64);
-    ph0->type=1; ph0->flags=5; ph0->offset=176; ph0->vaddr=MMU_USER_VA_BASE;
-    ph0->filesz=8; ph0->memsz=MMU_PAGE_SIZE; ph0->align=1;
-    test_phdr_t *ph1 = (test_phdr_t*)(buf + 64 + sizeof(test_phdr_t));
-    ph1->type=1; ph1->flags=4; ph1->offset=184; ph1->vaddr=MMU_USER_VA_BASE + MMU_PAGE_SIZE;
-    ph1->filesz=16; ph1->memsz=8; ph1->align=1; /* invalid: filesz > memsz */
-    kmemset(buf + 176, 0x90, 8);
+    eh->entry=entry;
+    eh->phoff=64; eh->ehsize=64; eh->phentsize=sizeof(test_phdr_t); eh->phnum=phnum;
+}
 
-    if(fs_write("/tmp/badelf", (const char*)buf, 200, 0) != 0) {
-        kprintf("elftest: FAIL (fs write)\n"); return;
-    }
+static test_phdr_t *elftest_ph(unsigned char *buf, unsigned int i)
+{
+    return (test_phdr_t*)(buf + 64 + i*sizeof(test_phdr_t));
+}
+
+static int elftest_run(const char *path, unsigned char *buf, unsigned int len)
+{
+    if(fs_write(path, (const char*)buf, len, 0) != 0) return 1; /* treat write fail as failure */
+    int r = elf64_exec_ramfs(path);
+    fs_rm(path);
+    return r;
+}
+
+/* Negative ELF loader tests: each image must be rejected and must not leak
+ * pages/ASIDs. Covers filesz>memsz, entry outside an executable segment,
+ * entry inside a non-executable segment, and a strict-W^X (RWX) rejection. */
+void cmd_elftest(void)
+{
+    unsigned char buf[256];
     pmm_stats_t before; pmm_get_stats(&before);
     unsigned int asid_before = mmu_asid_in_use();
     mmu_as_t *before_as = mmu_current_as();
-    int r = elf64_exec_ramfs("/tmp/badelf");
+    int fails = 0;
+
+    /* 1: second segment has filesz > memsz (malformed). */
+    elftest_hdr(buf, MMU_USER_VA_BASE, 2);
+    test_phdr_t *p = elftest_ph(buf, 0);
+    p->type=1; p->flags=5; p->offset=176; p->vaddr=MMU_USER_VA_BASE;
+    p->filesz=8; p->memsz=MMU_PAGE_SIZE; p->align=1;
+    p = elftest_ph(buf, 1);
+    p->type=1; p->flags=4; p->offset=184; p->vaddr=MMU_USER_VA_BASE + MMU_PAGE_SIZE;
+    p->filesz=16; p->memsz=8; p->align=1;
+    kmemset(buf + 176, 0x90, 8);
+    if(elftest_run("/tmp/badelf0", buf, 200) >= 0) fails++;
+
+    /* 2: entry lies outside every PT_LOAD segment. */
+    elftest_hdr(buf, MMU_USER_VA_BASE + 0x2000, 1);
+    p = elftest_ph(buf, 0);
+    p->type=1; p->flags=5; p->offset=176; p->vaddr=MMU_USER_VA_BASE;
+    p->filesz=8; p->memsz=8; p->align=1;
+    kmemset(buf + 176, 0x90, 8);
+    if(elftest_run("/tmp/badelf1", buf, 200) >= 0) fails++;
+
+    /* 3: entry lies inside a non-executable (RW) segment. */
+    elftest_hdr(buf, MMU_USER_VA_BASE + MMU_PAGE_SIZE, 2);
+    p = elftest_ph(buf, 0);
+    p->type=1; p->flags=5; p->offset=176; p->vaddr=MMU_USER_VA_BASE;
+    p->filesz=8; p->memsz=8; p->align=1;
+    p = elftest_ph(buf, 1);
+    p->type=1; p->flags=4; p->offset=184; p->vaddr=MMU_USER_VA_BASE + MMU_PAGE_SIZE;
+    p->filesz=8; p->memsz=8; p->align=1;
+    kmemset(buf + 176, 0x90, 8);
+    if(elftest_run("/tmp/badelf2", buf, 200) >= 0) fails++;
+
+    /* 4: RWX segment must be rejected (strict W^X), not silently de-Xed. */
+    elftest_hdr(buf, MMU_USER_VA_BASE, 1);
+    p = elftest_ph(buf, 0);
+    p->type=1; p->flags=7; p->offset=176; p->vaddr=MMU_USER_VA_BASE;
+    p->filesz=8; p->memsz=8; p->align=1;
+    kmemset(buf + 176, 0x90, 8);
+    if(elftest_run("/tmp/badelf3", buf, 200) >= 0) fails++;
+
     pmm_stats_t after; pmm_get_stats(&after);
-    int ok = (r < 0) && (after.used == before.used) &&
+    int ok = (fails == 0) && (after.used == before.used) &&
              (mmu_asid_in_use() == asid_before) && (mmu_current_as() == before_as);
-    fs_rm("/tmp/badelf");
-    kprintf(ok ? "elftest: PASS (failed ELF load rolls back pages/ASID)\n"
-               : "elftest: FAIL (rollback leak)\n");
+    kprintf(ok ? "elftest: PASS (bad ELF rejected, no page/ASID leak)\n"
+               : "elftest: FAIL (acceptance or rollback leak)\n");
 }
 
 

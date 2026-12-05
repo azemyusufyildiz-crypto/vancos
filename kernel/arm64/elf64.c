@@ -55,6 +55,10 @@ static void clean_dcache_page(void *pg)
     __asm__ volatile("dsb ish" ::: "memory");
 }
 
+/* Strict W^X policy: a segment that requests both write and execute is
+ * rejected as a malformed/untrusted image instead of silently dropping the
+ * execute permission. This keeps the loader behaviour predictable: a PT_LOAD
+ * with PF_W|PF_X never reaches the mapping stage. */
 static int load_segment(mmu_as_t *as, unsigned long va, const char *data,
                         unsigned long filesz, unsigned long memsz, unsigned int flags)
 {
@@ -64,9 +68,9 @@ static int load_segment(mmu_as_t *as, unsigned long va, const char *data,
     unsigned long endva;
     if(__builtin_add_overflow(va, memsz, &endva)) return -1;
     if(endva > USER_L3_VA_BASE + USER_L3_VA_SPAN) return -1;
+    if((flags & PF_W) && (flags & PF_X)) return -6; /* strict W^X: reject RWX */
     int writable = (flags & PF_W) != 0;
     int executable = (flags & PF_X) != 0;
-    if(writable) executable = 0; /* W^X */
 
     unsigned long start = va & ~0xFFFUL;
     unsigned long end = (endva + 0xFFFUL) & ~0xFFFUL;
@@ -108,14 +112,19 @@ static int elf_load_into(mmu_as_t *as, const char *path, unsigned long *entry_ou
     const Elf64_Ehdr *eh = (const Elf64_Ehdr*)n->data;
     if(eh->e_ident[0]!=0x7f || eh->e_ident[1]!='E' || eh->e_ident[2]!='L' || eh->e_ident[3]!='F') { kprintf("%s: bad magic\n", tag); return -3; }
     if(eh->e_ident[4]!=2) { kprintf("%s: not ELF64\n", tag); return -4; }
+    if(eh->e_ident[5]!=1) { kprintf("%s: not little-endian\n", tag); return -4; }
+    if(eh->e_ident[6]!=1) { kprintf("%s: bad ELF version\n", tag); return -4; }
+    if(eh->e_version != 1) { kprintf("%s: bad e_version\n", tag); return -4; }
     if(eh->e_machine != EM_AARCH64) { kprintf("%s: not aarch64\n", tag); return -5; }
     if(eh->e_type != ET_EXEC) { kprintf("%s: only static ET_EXEC supported\n", tag); return -6; }
     if(eh->e_phentsize != sizeof(Elf64_Phdr) || eh->e_phnum == 0 || eh->e_phnum > ELF_MAX_PHNUM) { kprintf("%s: bad phdr table\n", tag); return -7; }
     unsigned long phend;
     if(__builtin_add_overflow(eh->e_phoff, (unsigned long)eh->e_phnum * eh->e_phentsize, &phend) || phend > (unsigned long)n->size) { kprintf("%s: phdr OOB\n", tag); return -8; }
     if(eh->e_entry < USER_L3_VA_BASE || eh->e_entry >= USER_L3_VA_BASE + USER_L3_VA_SPAN) { kprintf("%s: bad entry\n", tag); return -9; }
+    if(eh->e_entry & 3UL) { kprintf("%s: unaligned entry\n", tag); return -9; }
 
     int have_load = 0;
+    int entry_in_exec = 0;
     for(unsigned short i=0;i<eh->e_phnum;i++) {
         const Elf64_Phdr *ph = (const Elf64_Phdr*)(n->data + eh->e_phoff + i*eh->e_phentsize);
         if(ph->p_type != PT_LOAD) continue;
@@ -124,11 +133,22 @@ static int elf_load_into(mmu_as_t *as, const char *path, unsigned long *entry_ou
         unsigned long segend;
         if(__builtin_add_overflow(ph->p_offset, ph->p_filesz, &segend) || segend > (unsigned long)n->size) { kprintf("%s: seg OOB\n", tag); return -11; }
         if(ph->p_align > 1 && (ph->p_vaddr % ph->p_align) != (ph->p_offset % ph->p_align)) { kprintf("%s: bad align\n", tag); return -12; }
-        if(load_segment(as, ph->p_vaddr, n->data + ph->p_offset, ph->p_filesz, ph->p_memsz, ph->p_flags) != 0) {
-            kprintf("%s: load failed seg %u\n", tag, i); return -13;
+        /* The entry point must be file-backed code inside an executable
+         * PT_LOAD segment. Checking only the user VA window is not enough:
+         * an entry in BSS, data, or a non-executable segment must be refused
+         * before any page is mapped. */
+        if((ph->p_flags & PF_X) &&
+           eh->e_entry >= ph->p_vaddr &&
+           eh->e_entry < ph->p_vaddr + ph->p_filesz)
+            entry_in_exec = 1;
+        int sr = load_segment(as, ph->p_vaddr, n->data + ph->p_offset, ph->p_filesz, ph->p_memsz, ph->p_flags);
+        if(sr != 0) {
+            kprintf("%s: load failed seg %u (%d)\n", tag, i, sr);
+            return (sr == -6) ? -20 : -13; /* -20: RWX segment rejected */
         }
     }
     if(!have_load) { kprintf("%s: no PT_LOAD\n", tag); return -14; }
+    if(!entry_in_exec) { kprintf("%s: entry not in executable PT_LOAD\n", tag); return -21; }
 
     unsigned long stack_page = USER_L3_VA_BASE + USER_L3_VA_SPAN - 0x1000UL;
     if(mmu_as_present(as, stack_page)) { kprintf("%s: stack overlaps\n", tag); return -15; }
